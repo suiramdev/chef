@@ -375,12 +375,19 @@ export const GenerativeUiMode = Schema.Literals(["off", "when-asked", "auto"]);
 
 export type GenerativeUiMode = typeof GenerativeUiMode.Type;
 
+export const CompactionWindow = Schema.Literals(["200k", "400k", "model-max"]);
+
+export type CompactionWindow = typeof CompactionWindow.Type;
+
 export const ThreadSettings = Schema.Struct({
   // SAFETY: settings saved before this field existed decode without it; absent means "auto", the mode every new thread already started in.
   approvalMode: Schema.optional(ApprovalMode),
   // SAFETY: settings saved before generative UI existed decode without it; absent means "when-asked".
   generativeUi: Schema.optional(GenerativeUiMode),
   watchPullRequests: Schema.optional(Schema.Boolean),
+  suggestPrompts: Schema.optional(Schema.Boolean),
+  compactionWindow: Schema.optional(CompactionWindow),
+  backgroundCompaction: Schema.optional(Schema.Boolean),
 });
 
 export type ThreadSettings = typeof ThreadSettings.Type;
@@ -404,6 +411,18 @@ export function threadGenerativeUi(settings: ThreadSettings): GenerativeUiMode {
 
 export function threadWatchPullRequests(settings: ThreadSettings): boolean {
   return settings.watchPullRequests ?? false;
+}
+
+export function threadSuggestPrompts(settings: ThreadSettings): boolean {
+  return settings.suggestPrompts ?? true;
+}
+
+export function threadCompactionWindow(settings: ThreadSettings): CompactionWindow {
+  return settings.compactionWindow ?? "400k";
+}
+
+export function threadBackgroundCompaction(settings: ThreadSettings): boolean {
+  return settings.backgroundCompaction ?? false;
 }
 
 // SAFETY: an interface is an OpenUI Lang program the agent showed through Chef's show_ui tool; the daemon validates it and enforces these limits before it reaches a thread.
@@ -1433,6 +1452,7 @@ export const GenerationKind = Schema.Literals([
   "draft",
   "commit-message",
   "cook-assistant",
+  "prompt-suggestion",
 ]);
 
 export type GenerationKind = typeof GenerationKind.Type;
@@ -1618,11 +1638,19 @@ export type PiExtensionCatalog = typeof PiExtensionCatalog.Type;
 
 export const replyExcerptLimit = 600;
 
+export const McpServerName = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z0-9_-]+$/),
+  Schema.isMaxLength(64),
+);
+
+export type McpServerName = typeof McpServerName.Type;
+
 export const MentionTarget = Schema.Union([
   Schema.Struct({ type: Schema.Literal("repository"), repositoryId: UUID }),
   Schema.Struct({ type: Schema.Literal("file"), ...FileReference.fields }),
   Schema.Struct({ type: Schema.Literal("folder"), ...FileReference.fields }),
   Schema.Struct({ type: Schema.Literal("skill"), name: SkillName }),
+  Schema.Struct({ type: Schema.Literal("connector"), name: McpServerName }),
   Schema.Struct({ type: Schema.Literal("mission"), missionId: MissionId }),
   Schema.Struct({ type: Schema.Literal("project"), projectId: ProjectId }),
   Schema.Struct({
@@ -1813,13 +1841,6 @@ export function botUsesSkill(skills: BotSkills, name: string): boolean {
     }),
   );
 }
-
-export const McpServerName = Schema.String.check(
-  Schema.isPattern(/^[A-Za-z0-9_-]+$/),
-  Schema.isMaxLength(64),
-);
-
-export type McpServerName = typeof McpServerName.Type;
 
 export const McpExposure = Schema.Literals(["codemode", "deferred", "direct", "hidden"]);
 
@@ -2132,6 +2153,7 @@ export const ThreadEvent = Schema.Union([
     role: Schema.Literals(["user", "assistant"]),
     context: Schema.optional(MessageContext),
     sent: Schema.optional(Schema.Boolean),
+    workDone: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({
     ...ThreadIdentity,
@@ -2423,12 +2445,12 @@ export const MarketplaceUpstream = Schema.Struct({
 
 export type MarketplaceUpstream = typeof MarketplaceUpstream.Type;
 
-const MarketplaceSkillEntry = Schema.Struct({
+export const MarketplaceSkillEntry = Schema.Struct({
   ...MarketplaceEntry.fields,
   upstream: Schema.optional(MarketplaceUpstream),
 });
 
-const MarketplacePackEntry = Schema.Struct({
+export const MarketplacePackEntry = Schema.Struct({
   ...MarketplaceSkillEntry.fields,
   sections: Schema.Array(
     Schema.Struct({ label: Schema.NonEmptyString, prefix: Schema.optional(Schema.String) }),
@@ -2478,10 +2500,16 @@ export const CatalogTimestamp = Schema.String.check(
   Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
 );
 
-export const ConnectorListing = Schema.Struct({
+export const BundledConnectors = Schema.Struct({
   updatedAt: CatalogTimestamp,
   categories: Schema.Array(MarketplaceCategory),
   connectors: Schema.Array(MarketplaceConnector),
+});
+
+export type BundledConnectors = typeof BundledConnectors.Type;
+
+export const ConnectorListing = Schema.Struct({
+  ...BundledConnectors.fields,
   retired: Schema.Array(MarketplaceConnector),
 });
 
@@ -2494,27 +2522,13 @@ export const ConnectorUpdates = Schema.Struct({
 
 export type ConnectorUpdates = typeof ConnectorUpdates.Type;
 
-export const MarketplaceManifest = Schema.Struct({
-  schemaVersion: Schema.Literal(1),
-  catalogVersion: Schema.NonEmptyString,
-  categories: Schema.Array(MarketplaceCategory),
-  agents: Schema.Array(
-    Schema.Struct({
-      ...MarketplaceAgentEntry.fields,
-      previousNames: Schema.optional(Schema.Array(BotName)),
-      succeeds: Schema.optional(
-        Schema.Struct({ name: BotName, digests: Schema.Array(Schema.String) }),
-      ),
-    }),
-  ),
-  skills: Schema.Array(MarketplaceSkillEntry),
-  packs: Schema.Array(MarketplacePackEntry),
-  plugins: Schema.Array(MarketplacePlugin),
-  connectorsUpdatedAt: CatalogTimestamp,
-  connectors: Schema.Array(MarketplaceConnector),
+export const ListedAgent = Schema.Struct({
+  ...MarketplaceAgentEntry.fields,
+  previousNames: Schema.optional(Schema.Array(BotName)),
+  succeeds: Schema.optional(Schema.Struct({ name: BotName, digests: Schema.Array(Schema.String) })),
 });
 
-export type MarketplaceManifest = typeof MarketplaceManifest.Type;
+export type ListedAgent = typeof ListedAgent.Type;
 
 export const MarketplaceAgent = Schema.Struct({
   ...MarketplaceAgentEntry.fields,
@@ -2564,8 +2578,13 @@ export const MarketplaceInstall = Schema.Union([
 
 export type MarketplaceInstall = typeof MarketplaceInstall.Type;
 
+export const HostedCatalogState = Schema.Literals(["ready", "loading", "unavailable"]);
+
+export type HostedCatalogState = typeof HostedCatalogState.Type;
+
 export const MarketplaceCatalog = Schema.Struct({
   version: Schema.String,
+  hosted: Schema.optional(HostedCatalogState),
   categories: Schema.Array(MarketplaceCategory),
   agents: Schema.Array(MarketplaceAgent),
   skills: Schema.Array(MarketplaceSkill),

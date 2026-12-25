@@ -325,7 +325,12 @@ export async function executeRun(
             skills: ownerSkills,
           }),
           messaging: true,
-          keep: { sessions: host.sessions, threadId: run.threadId, missionId: run.mission.id },
+          keep: {
+            sessions: host.sessions,
+            threadId: run.threadId,
+            missionId: run.mission.id,
+            compacted: () => host.compacted(run),
+          },
           // SAFETY: only the thread's root reply can show interfaces; an agent answering in a child run replies through its own session.
           instructions: instructions || undefined,
           interfaces: interfaces?.interfaces,

@@ -1,8 +1,8 @@
+import { forgeCopy, forgeKind } from "@chef/client-runtime/forge-copy";
 import type { ForgeProvider } from "@chef/domain";
 import { Badge } from "@chef/ui/components/badge";
 import { IconPullRequest } from "@pixilui/icons/react/pull-request";
 
-import { forgeCopy, forgeKind } from "../../../shared/lib/forge-copy";
 import { RepositoryIcon } from "./RepositoryIcon";
 
 export function ForgeBadge({ provider }: { provider: ForgeProvider | null | undefined }) {

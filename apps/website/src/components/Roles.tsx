@@ -136,7 +136,10 @@ export function Roles() {
           ))}
         </div>
       </div>
-      <p className={styles.examples}>These five are examples. Yours can be anything.</p>
+      <p className={styles.examples}>
+        These five are examples. Yours can be anything. Correct an agent in its chat, and it
+        remembers.
+      </p>
     </section>
   );
 }

@@ -1,6 +1,6 @@
 # RFC 0001 — Environnements distants (daemon headless, multi-environnements)
 
-> **Superseded by [RFC 0006: servers and teams](./0006-servers-and-teams.md).** Kept for history.
+> **Superseded by [RFC 0006: servers and organizations](./0006-servers-and-organizations.md).** Kept for history.
 
 - Statut : brouillon, design uniquement (aucun code)
 - Périmètre : `apps/daemon`, `apps/desktop/src/main`, `packages/protocol`, `packages/database`, `packages/domain`

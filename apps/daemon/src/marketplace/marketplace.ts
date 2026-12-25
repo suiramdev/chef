@@ -19,8 +19,9 @@ import { BotError, type Bots } from "../agents/bots";
 import { hasErrorCode } from "../shared/errors";
 import { installedSkills, SkillError, type SkillLocation } from "../skills/catalog";
 import { copySkill } from "../skills/documents";
-import type { ConnectorCatalog } from "./connectors";
+import { type ConnectorCatalog, uniqueBySlug } from "./connectors";
 import { copyFolder, digestOf, replaceFolder } from "./folders";
+import type { HostedMarketplace } from "./hosted";
 import type { MarketplaceSource, SourceAgent, SourceSkill } from "./source";
 
 type Command<Type extends MarketplaceCommand["type"]> = Omit<
@@ -47,7 +48,7 @@ export interface MarketplaceOptions {
   >;
   readonly bots: Pick<Bots, "seed" | "create" | "update">;
   readonly location: SkillLocation;
-  readonly source: MarketplaceSource | null;
+  readonly hosted: Pick<HostedMarketplace, "current" | "state" | "retry">;
   readonly connectors: Pick<ConnectorCatalog, "current">;
 }
 
@@ -83,16 +84,28 @@ export class Marketplace {
 
   constructor(private readonly options: MarketplaceOptions) {}
 
-  async start(): Promise<void> {
-    const { database, bots, source } = this.options;
+  start(): Promise<void> {
+    return this.serial(() => this.addDefaults());
+  }
 
-    if (source === null) {
-      await bots.seed([]);
+  replaceSource(replace: () => Promise<void>): Promise<void> {
+    return this.serial(async () => {
+      await replace();
+      await this.addDefaults().catch((cause: unknown) =>
+        log.error({ action: "marketplace_defaults_failed", reason: String(cause) }),
+      );
+    });
+  }
 
-      return;
-    }
+  private get source(): MarketplaceSource | null {
+    return this.options.hosted.current();
+  }
 
-    if (await database.marketplaceReady()) return;
+  private async addDefaults(): Promise<void> {
+    const { database, bots } = this.options;
+    const { source } = this;
+
+    if (source === null || (await database.marketplaceReady())) return;
 
     const defaults = source.agents.filter((agent) => agent.default);
     const servers = await this.serverNames();
@@ -114,22 +127,24 @@ export class Marketplace {
     await database.setMarketplaceReady();
   }
 
-  async catalog(): Promise<MarketplaceCatalog> {
-    const { source } = this.options;
+  async catalog({ retry = false } = {}): Promise<MarketplaceCatalog> {
+    const { hosted } = this.options;
 
-    if (source === null)
-      throw new SkillError("The Marketplace catalog is missing from this copy of Chef.");
+    if (retry) await hosted.retry();
 
-    const { manifest, agents, skills, packs } = source;
+    const { source } = this;
     const listing = this.options.connectors.current();
 
     return {
-      version: manifest.catalogVersion,
-      categories: listing.categories,
-      agents: agents.map(({ succeeds: _succeeds, previousNames: _previous, ...agent }) => agent),
-      skills,
-      packs,
-      plugins: manifest.plugins,
+      version: source?.version ?? "",
+      hosted: hosted.state(),
+      categories: uniqueBySlug([...listing.categories, ...(source?.categories ?? [])]),
+      agents: (source?.agents ?? []).map(
+        ({ succeeds: _succeeds, previousNames: _previous, ...agent }) => agent,
+      ),
+      skills: source?.skills ?? [],
+      packs: source?.packs ?? [],
+      plugins: source?.plugins ?? [],
       connectors: listing.connectors,
       retiredConnectors: listing.retired,
       installs: await this.installs(),
@@ -137,13 +152,14 @@ export class Marketplace {
   }
 
   async readFile({ slug, path }: Command<"read-marketplace-file">): Promise<string> {
-    const entry = this.options.source?.skills.find((skill) => skill.slug === slug);
+    const { source } = this;
+    const entry = source?.skills.find((skill) => skill.slug === slug);
 
-    if (!this.options.source || !entry) throw unlisted();
+    if (!source || !entry) throw unlisted();
 
     if (!entry.files.includes(path)) throw new SkillError(`${slug} has no file named ${path}.`);
 
-    const content = await readFile(join(this.options.source.directory, "skills", slug, path));
+    const content = await readFile(join(source.directory, "skills", slug, path));
 
     if (content.length > fileLimit || content.includes(0))
       throw new SkillError("Chef can't show this file: it is too large or isn't text.");
@@ -153,7 +169,7 @@ export class Marketplace {
 
   async focusedAgents(): Promise<ReadonlySet<string>> {
     const focused = new Set(
-      this.options.source?.agents.flatMap((agent) => (agent.focused ? [agent.slug] : [])),
+      this.source?.agents.flatMap((agent) => (agent.focused ? [agent.slug] : [])),
     );
 
     return new Set(
@@ -240,7 +256,7 @@ export class Marketplace {
   }
 
   private agent(slug: string): SourceAgent {
-    const agent = this.options.source?.agents.find((item) => item.slug === slug);
+    const agent = this.source?.agents.find((item) => item.slug === slug);
 
     if (!agent) throw unlisted();
 
@@ -248,7 +264,7 @@ export class Marketplace {
   }
 
   private bundle(slug: string): ReadonlyArray<SourceSkill> {
-    const bundle = this.options.source?.bundles.get(slug);
+    const bundle = this.source?.bundles.get(slug);
 
     if (!bundle) throw unlisted();
 
@@ -256,7 +272,7 @@ export class Marketplace {
   }
 
   private skillsEntry(slug: string): { readonly kind: SkillsKind; readonly version: string } {
-    const { source } = this.options;
+    const { source } = this;
     const pack = source?.packs.find((item) => item.slug === slug);
     const skill = source?.skills.find((item) => item.slug === slug);
 

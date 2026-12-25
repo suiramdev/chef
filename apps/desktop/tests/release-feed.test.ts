@@ -2,7 +2,7 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { decodeRelease, isNewerVersion } from "../src/main/release-feed";
+import { decodeRelease, isNewerVersion, releaseFile } from "../src/main/release-feed";
 
 describe("isNewerVersion", () => {
   test.each([
@@ -16,6 +16,14 @@ describe("isNewerVersion", () => {
   ])("%p after %p is %p", (candidate, current, newer) => {
     expect(isNewerVersion(candidate, current)).toBe(newer);
   });
+});
+
+test.each([
+  ["darwin", "arm64", "Chef-darwin-arm64.zip"],
+  ["linux", "x64", "Chef-linux-x64.tar.gz"],
+  ["win32", "x64", "Chef-win32-x64.zip"],
+] as const)("Chef on %s-%s updates from %s", (platform, arch, file) => {
+  expect(releaseFile(platform, arch)).toBe(file);
 });
 
 test("a release feed can't name a version or a checksum that isn't one", () => {

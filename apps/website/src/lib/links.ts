@@ -1,9 +1,17 @@
 export const repository = "https://github.com/suiramdev/chef";
 
+export const license = `${repository}/blob/main/LICENSE`;
+
+export const pi = "https://pi.dev";
+
 export const releases = `${repository}/releases`;
 
-export const macDownload = `${releases}/latest/download/Chef-darwin-arm64.zip`;
+export type Platform = "macos" | "windows" | "linux";
 
-export const linuxDownload = `${releases}/latest/download/Chef-linux-x64.tar.gz`;
+export const downloads: Record<Platform, string> = {
+  macos: `${releases}/latest/download/Chef-darwin-arm64.zip`,
+  windows: `${releases}/latest/download/Chef-win32-x64.zip`,
+  linux: `${releases}/latest/download/Chef-linux-x64.tar.gz`,
+};
 
 export const newIssue = `${repository}/issues/new/choose`;

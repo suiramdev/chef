@@ -86,6 +86,7 @@ const Proof = Schema.Struct({
     echoResult: AgentAccountLogin,
     echoStored: Schema.Boolean,
   }),
+  googleUrl: Schema.String,
   published: Schema.Array(AgentAccountLogin),
 });
 
@@ -282,6 +283,10 @@ describe("Pi provider sign-in in Chef", () => {
       oauth: true,
       apiKey: true,
     });
+  });
+
+  test("the Google AI Ultra sign-in uses Chef's own Google client when one is set", () => {
+    expect(new URL(proof.googleUrl).searchParams.get("client_id")).toBe("chef-client");
   });
 
   test("a real ANTHROPIC_API_KEY in the environment configures Anthropic", () => {

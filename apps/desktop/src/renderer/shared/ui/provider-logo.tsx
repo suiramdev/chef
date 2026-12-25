@@ -1,4 +1,5 @@
 import anthropic from "@lobehub/icons-static-svg/icons/anthropic.svg";
+import antigravity from "@lobehub/icons-static-svg/icons/antigravity.svg";
 import azure from "@lobehub/icons-static-svg/icons/azure.svg";
 import baseten from "@lobehub/icons-static-svg/icons/baseten.svg";
 import bedrock from "@lobehub/icons-static-svg/icons/bedrock.svg";
@@ -33,6 +34,8 @@ const logos: Readonly<Record<string, string>> = {
   "amazon-bedrock": bedrock,
   "ant-ling": ling,
   anthropic,
+  antigravity,
+  "antigravity-bridge": antigravity,
   azure,
   baseten,
   cerebras,
@@ -42,6 +45,7 @@ const logos: Readonly<Record<string, string>> = {
   fireworks,
   "github-copilot": githubCopilot,
   google,
+  "google-ai-ultra": google,
   "google-vertex": vertexAi,
   groq,
   huggingface,

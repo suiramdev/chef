@@ -193,6 +193,18 @@ test("search finds exact numbers and pasted links, and puts open items first", a
   expect(await kinds("https://gitlab.com/group/sub/app/-/issues/12")).toEqual([]);
   expect(await calls()).toEqual([]);
 
+  await rm(log, { force: true });
+
+  const issues = async (query: string) =>
+    (await runPromise(gitlabAdapter.search(host, projects, query, "issue"))).items.map(
+      ({ kind }) => kind,
+    );
+
+  expect(await issues("12")).toEqual(["issue"]);
+  expect(await issues("log in")).toEqual(["issue"]);
+  expect(await issues(`${web}/merge_requests/12`)).toEqual([]);
+  expect((await calls()).some((endpoint) => endpoint.includes("merge_requests"))).toBe(false);
+
   expect(await kinds("log in & out")).toEqual(["issue", "pull-request"]);
   expect(await calls()).toContain(
     `${app}/issues?search=log%20in%20%26%20out&state=all&order_by=updated_at&sort=desc&per_page=20&with_labels_details=true`,

@@ -1,3 +1,5 @@
+import { assistsDrafts, type AssistantChoice } from "@chef/client-runtime/drafts";
+import { formatCompactRelativeTime } from "@chef/client-runtime/relative-time";
 import {
   defaultDraftTitle,
   draftTitleLimit,
@@ -26,8 +28,6 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-import { formatCompactRelativeTime } from "../../../shared/lib/relative-time";
-import { assistsDrafts, type AssistantChoice } from "../model/drafts";
 import { isLaunchable, unwrittenDraftMessage, useLaunchDraft } from "../model/launch";
 import { AskAiBar, type AskAiPhase, type AskAiRequest } from "./AskAiBar";
 import { DeleteDraftDialog } from "./DeleteDraftDialog";

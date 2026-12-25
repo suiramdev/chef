@@ -3,7 +3,7 @@ import { lstat, open, readFile, unlink } from "node:fs/promises";
 
 import { Effect, Option } from "effect";
 
-import { attempt, noneOnErrorCode } from "../shared/errors";
+import { attempt, hasErrorCode, noneOnErrorCode } from "../shared/errors";
 
 export const lstatIfPresent = (path: string) =>
   attempt(() => lstat(path)).pipe(noneOnErrorCode("ENOENT"));
@@ -27,7 +27,12 @@ const createLock = (path: string) =>
     (handle) => Effect.promise(() => handle.close()),
   );
 
-export const acquireLock = (path: string) =>
+const startupGrace = 30_000;
+
+export const acquireLock = (
+  path: string,
+  serving: () => Promise<boolean> = () => Promise.resolve(true),
+) =>
   Effect.gen(function* () {
     for (let round = 0; round < 20; round++) {
       const created = yield* createLock(path).pipe(noneOnErrorCode("EEXIST"));
@@ -69,9 +74,19 @@ export const acquireLock = (path: string) =>
           : yield* Effect.try({
               try: () => process.kill(pid, 0),
               catch: (cause) => cause,
-            }).pipe(noneOnErrorCode("ESRCH"));
+            }).pipe(
+              Effect.catchIf(
+                (cause) => hasErrorCode(cause, "EPERM"),
+                () => Effect.succeed(true as const),
+              ),
+              noneOnErrorCode("ESRCH"),
+            );
 
-      if (Option.isSome(signalled)) return Option.none();
+      if (
+        Option.isSome(signalled) &&
+        (Date.now() - lock.mtimeMs < startupGrace || (yield* attempt(serving)))
+      )
+        return Option.none();
 
       yield* unlinkIfUnchanged(path, lock);
     }

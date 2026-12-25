@@ -1,3 +1,4 @@
+import { forgeCopy } from "@chef/client-runtime/forge-copy";
 import type { ForgeItemFile, ForgeItemTarget } from "@chef/domain";
 import { Alert, AlertAction, AlertDescription } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
@@ -5,7 +6,6 @@ import { Skeleton } from "@chef/ui/components/skeleton";
 import { IconFile } from "@pixilui/icons/react/file";
 import { useId, useMemo, useState } from "react";
 
-import { forgeCopy } from "../../../shared/lib/forge-copy";
 import { useWide } from "../lib/use-wide";
 import { useReviewDrafts } from "../model/review-drafts";
 import { useItemFiles } from "../model/use-item-files";

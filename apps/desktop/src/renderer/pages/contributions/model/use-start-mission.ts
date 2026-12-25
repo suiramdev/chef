@@ -1,8 +1,8 @@
+import { withRepository, type ItemPrompt } from "@chef/client-runtime/forge-item-prompts";
 import type { ForgeItemDetail } from "@chef/domain";
 import { useNavigate } from "@tanstack/react-router";
 
 import { useDesktopState } from "../../../shared/api";
-import { withRepository, type ItemPrompt } from "../lib/prompts";
 
 export function useStartMission(detail: ForgeItemDetail): ((prompt: ItemPrompt) => void) | null {
   const navigate = useNavigate();

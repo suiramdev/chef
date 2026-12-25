@@ -1,3 +1,4 @@
+import { reuseEqual } from "@chef/client-runtime/reuse-equal";
 import type { Snapshot } from "@chef/protocol";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
@@ -10,7 +11,7 @@ import {
 } from "@chef/ui/components/empty";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@chef/ui/components/sidebar";
 import { LoadingText } from "@chef/ui/components/spinner";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { forgetWorkspaceRefreshes } from "../pages/mission";
 import {
@@ -21,8 +22,11 @@ import {
   type ServerInfo,
   type ServerView,
 } from "../shared/api";
-import { reuseEqual } from "../shared/lib/reuse-equal";
-import { environmentStore } from "../shared/model";
+import {
+  environmentStore,
+  usePendingMissionDeletionsStore,
+  withoutPendingDeletions,
+} from "../shared/model";
 import { AddAgentDialog } from "../widgets/agent-form";
 import { Navigation } from "./Navigation";
 import { Notifications } from "./Notifications";
@@ -41,6 +45,10 @@ function useRemoteServers(): ReadonlyArray<ServerView> {
     const receive = (serverId: string, snapshot: Snapshot) => {
       if (!active || snapshot.revision <= (revisions.get(serverId) ?? 0)) return;
       revisions.set(serverId, snapshot.revision);
+      usePendingMissionDeletionsStore
+        .getState()
+        .reconcileServer(serverId, new Set(snapshot.missions.map((mission) => mission.id)));
+
       environmentStore(serverId)
         .getState()
         .syncAccounts(snapshot.agentAccounts.map((account) => account.id));
@@ -101,6 +109,7 @@ function useRemoteServers(): ReadonlyArray<ServerView> {
 export function Layout() {
   const servers = useRemoteServers();
   const [view, setView] = useState<DesktopView>({ status: "loading" });
+  const pendingDeletions = usePendingMissionDeletionsStore((state) => state.pending);
   const [connectionLost, setConnectionLost] = useState(false);
   const hadConnected = useRef(false);
   const disconnected = useRef(false);
@@ -113,6 +122,10 @@ export function Layout() {
 
     if (snapshot.revision <= shownRevision.current) return;
     shownRevision.current = snapshot.revision;
+    usePendingMissionDeletionsStore
+      .getState()
+      .reconcileServer(localServerId, new Set(snapshot.missions.map((mission) => mission.id)));
+
     environmentStore()
       .getState()
       .syncAccounts(snapshot.agentAccounts.map((account) => account.id));
@@ -177,10 +190,45 @@ export function Layout() {
     };
   }, [refresh, show]);
 
-  usePageTabsSync(view, servers);
+  const visibleView = useMemo<DesktopView>(
+    () =>
+      view.status === "ready"
+        ? {
+            status: "ready",
+            snapshot: withoutPendingDeletions(view.snapshot, pendingDeletions),
+          }
+        : view,
+    [view, pendingDeletions],
+  );
+
+  const visibleServers = useMemo<ReadonlyArray<ServerView>>(() => {
+    if (pendingDeletions.size === 0) return servers;
+    let changed = false;
+    const next = servers.map((server) => {
+      if (!server.snapshot) return server;
+      const snapshot = withoutPendingDeletions(server.snapshot, pendingDeletions);
+
+      if (snapshot === server.snapshot) return server;
+      changed = true;
+
+      return { ...server, snapshot };
+    });
+
+    return changed ? next : servers;
+  }, [servers, pendingDeletions]);
+
+  usePageTabsSync(visibleView, visibleServers);
 
   return (
-    <DesktopStateContext.Provider value={{ view, refresh, connectionLost, servers, server: null }}>
+    <DesktopStateContext.Provider
+      value={{
+        view: visibleView,
+        refresh,
+        connectionLost,
+        servers: visibleServers,
+        server: null,
+      }}
+    >
       <UpdateSounds />
       <Notifications />
       <ReleaseToasts />
@@ -192,7 +240,7 @@ export function Layout() {
         >
           Skip to content
         </button>
-        <Navigation view={view} />
+        <Navigation view={visibleView} />
         <AddAgentDialog />
         <SidebarInset className="min-h-0 min-w-0">
           <header
@@ -200,15 +248,17 @@ export function Layout() {
             className="flex h-10 min-w-0 shrink-0 items-center gap-2 px-2 mac:max-md:pl-20 mac:md:[.peer[data-collapsible=icon]~*_&]:pl-8"
           >
             <SidebarTrigger aria-label="Toggle sidebar" />
-            {view.status === "ready" && <PageTabBar view={view} servers={servers} />}
+            {visibleView.status === "ready" && (
+              <PageTabBar view={visibleView} servers={visibleServers} />
+            )}
           </header>
           <div
             id="main-content"
             tabIndex={-1}
-            aria-busy={view.status === "loading"}
+            aria-busy={visibleView.status === "loading"}
             className="relative mx-2 mb-2 flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-muted/50 outline-none md:ml-0"
           >
-            {view.status === "ready" && connectionLost && (
+            {visibleView.status === "ready" && connectionLost && (
               <section aria-label="Service connection">
                 <Alert role="status">
                   <AlertTitle>Connection lost</AlertTitle>
@@ -229,11 +279,11 @@ export function Layout() {
                 </Alert>
               </section>
             )}
-            {view.status === "loading" ? (
+            {visibleView.status === "loading" ? (
               <div role="status" className="flex flex-1 items-center justify-center p-8">
                 <LoadingText>Connecting to your local workspace…</LoadingText>
               </div>
-            ) : view.status === "error" ? (
+            ) : visibleView.status === "error" ? (
               <Empty>
                 <EmptyHeader>
                   <EmptyTitle>

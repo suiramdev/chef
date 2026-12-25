@@ -1,0 +1,59 @@
+.examples {
+  padding: 8px 22px;
+  list-style: none;
+}
+
+.example {
+  display: grid;
+  grid-template:
+    "request request"
+    "effort bars" / minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px 16px;
+  padding-block: 18px;
+  line-height: 1.4;
+}
+
+.example + .example {
+  border-top: 1px solid color-mix(in oklab, var(--ink) 10%, transparent);
+}
+
+.request {
+  grid-area: request;
+  text-wrap: pretty;
+}
+
+.effort {
+  grid-area: effort;
+  font-weight: 600;
+}
+
+.bars {
+  grid-area: bars;
+  height: 24px;
+}
+
+.on {
+  fill: var(--ink);
+}
+
+.off {
+  fill: color-mix(in oklab, var(--ink) 14%, transparent);
+}
+
+@media (min-width: 761px) {
+  .examples {
+    padding: 16px 40px;
+  }
+
+  .example {
+    grid-template: "request bars effort" / minmax(0, 1fr) auto 104px;
+    gap: 24px;
+    padding-block: 24px;
+    font-size: 20px;
+  }
+
+  .bars {
+    height: 32px;
+  }
+}

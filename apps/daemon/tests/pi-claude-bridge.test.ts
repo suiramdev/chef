@@ -43,7 +43,10 @@ test("the Claude bridge installs from npm, toggles across restarts, skips restri
             env: {
               ...process.env,
               CHEF_TEST_BRIDGE: fileURLToPath(
-                new URL("../../../extensions/chef-claude-bridge", import.meta.url),
+                new URL(
+                  "../../../node_modules/chef-catalog/extensions/chef-claude-bridge",
+                  import.meta.url,
+                ),
               ),
             },
           });

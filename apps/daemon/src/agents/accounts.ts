@@ -100,6 +100,7 @@ export class AgentAccountManager {
         backend: "file",
         hasSealedSecrets: () => database.hasSealedSecrets(),
       }),
+      threadSettings: () => database.threadSettings(),
     }),
   ) {}
 

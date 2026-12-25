@@ -72,6 +72,7 @@ export const GenerationUsageKind = Schema.Literals([
   "draft",
   "commit-message",
   "cook-assistant",
+  "prompt-suggestion",
 ]);
 
 export type GenerationUsageKind = typeof GenerationUsageKind.Type;
@@ -79,6 +80,12 @@ export type GenerationUsageKind = typeof GenerationUsageKind.Type;
 export type GenerationUsage = {
   missionUsage: ReadonlyArray<RunUsageEvent>;
   standalone: ReadonlyArray<{ kind: GenerationUsageKind; createdAt: string; report: RunUsage }>;
+};
+
+export type RecentMessage = {
+  messageId: string;
+  role: "user" | "assistant";
+  text: string;
 };
 
 type WithoutSequence<T> = T extends unknown ? Omit<T, "sequence" | "createdAt"> : never;
@@ -676,6 +683,7 @@ export interface Database {
     threadId: string,
     after: number,
   ): Promise<{ events: ReadonlyArray<ThreadEvent>; cursor: number; watermark: number }>;
+  recentMessages(threadId: string): Promise<ReadonlyArray<RecentMessage>>;
   threadSession(
     threadId: string,
   ): Promise<{ sessionId: string; cwd: string | null; resumeAt: string | null } | null>;
@@ -1045,6 +1053,8 @@ const retiredStarterInstructions: ReadonlyArray<readonly [string, string]> = [
 export const schemaVersion = 30;
 
 export const agentChatPageRuns = 20;
+
+const recentMessageRuns = 4;
 
 export class NewerDatabaseError extends Error {
   override readonly name = "NewerDatabaseError";
@@ -2880,8 +2890,11 @@ export async function openDatabase(filename: string): Promise<Database> {
       }>`SELECT status, parent_run_id AS parentRunId, thread_id AS threadId
       FROM thread_runs WHERE id = ${input.runId} AND mission_id IS ${input.missionId}`;
 
-      if (!run || !["preparing", "running", "awaiting-approval"].includes(run.status))
-        return yield* Effect.fail(new Error("Invalid thread event transition"));
+      const accepts =
+        input.type === "context-usage" ||
+        (run !== undefined && ["preparing", "running", "awaiting-approval"].includes(run.status));
+
+      if (!run || !accepts) return yield* Effect.fail(new Error("Invalid thread event transition"));
 
       const event = yield* writeThreadEvent(input, run.threadId);
 
@@ -5309,6 +5322,48 @@ export async function openDatabase(filename: string): Promise<Database> {
               return { events, cursor: events.at(-1)?.sequence ?? after, watermark };
             }),
           );
+        }),
+      ),
+    recentMessages: (threadId) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const runs = yield* sql<{ id: string }>`SELECT e.run_id AS id
+            FROM thread_events e JOIN thread_runs r ON r.id = e.run_id
+            WHERE e.thread_id = ${threadId} AND r.parent_run_id IS NULL
+              AND e.run_id NOT IN (
+                SELECT dropped.value FROM thread_events rewind,
+                  json_each(rewind.event, '$.runIds') dropped
+                WHERE rewind.thread_id = ${threadId}
+                  AND json_extract(rewind.event, '$.type') = 'thread-rewound')
+            GROUP BY e.run_id ORDER BY MIN(e.sequence) DESC LIMIT ${recentMessageRuns}`;
+
+          if (runs.length === 0) return [];
+
+          const rows = yield* sql<{ event: string }>`SELECT event FROM thread_events
+            WHERE thread_id = ${threadId} AND run_id IN ${sql.in(runs.map((run) => run.id))}
+              AND json_extract(event, '$.type') IN ('message-start', 'message-delta')
+            ORDER BY sequence`;
+
+          const messages = new Map<string, RecentMessage>();
+
+          for (const row of rows) {
+            const event = Schema.decodeUnknownSync(Schema.fromJsonString(ThreadEvent))(row.event);
+
+            if (event.type === "message-start")
+              messages.set(event.messageId, {
+                messageId: event.messageId,
+                role: event.role,
+                text: "",
+              });
+
+            if (event.type !== "message-delta") continue;
+            const message = messages.get(event.messageId);
+
+            if (message) message.text += event.text;
+          }
+
+          return [...messages.values()];
         }),
       ),
     threadSession: (threadId) =>

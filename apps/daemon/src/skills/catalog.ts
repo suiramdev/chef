@@ -4,12 +4,12 @@ import { basename, join } from "node:path";
 import type { InstalledSkill, SkillCatalog, SkillSource } from "@chef/domain";
 import { Option, Schema } from "effect";
 
-import { execute } from "../forge/cli-tools";
 import { hasErrorCode } from "../shared/errors";
 import { builtinSkills, installBuiltinSkills, isBuiltinSkill } from "./builtin";
 import { projectSkills, skillEnabled, type SkillStates, userSkills } from "./discovery";
 import { type LocatedSkill, locateSkillsIn } from "./locate";
 import { marketplaceEntries } from "./marketplace-folders";
+import { npx } from "./npx";
 
 export class SkillError extends Error {
   constructor(
@@ -171,10 +171,9 @@ async function discoveredSkills(discovery: CatalogDiscovery): Promise<InstalledS
 }
 
 function skillsCliStatus(): Promise<SkillCatalog["skillsCli"]> {
-  return execute("npx", ["--version"], {
+  return npx(["--version"], {
     timeout: 5000,
     maxBuffer: 64 * 1024,
-    encoding: "utf8",
     env: { ...process.env, NO_COLOR: "1" },
   }).then(
     () => "available",

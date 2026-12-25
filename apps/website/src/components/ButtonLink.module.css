@@ -18,6 +18,12 @@
   scale: 0.98;
 }
 
+.square {
+  justify-content: center;
+  width: 56px;
+  padding: 0;
+}
+
 .ink {
   background: var(--ink);
   color: var(--cotton);

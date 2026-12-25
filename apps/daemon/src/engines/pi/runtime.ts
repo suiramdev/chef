@@ -1,11 +1,18 @@
 import { join, relative, resolve, isAbsolute } from "node:path";
 
+import {
+  threadBackgroundCompaction,
+  threadCompactionWindow,
+  type ThreadSettings,
+} from "@chef/domain";
 import type { CredentialStore, Provider } from "@earendil-works/pi-ai";
+import type { GoogleAiUltraClient } from "@earendil-works/pi-ai/providers/google-ai-ultra";
 
 import type { SecretStore } from "../../shared/secrets";
 import { skillLocation } from "../../skills/catalog";
 import type { SkillSources, SkillStates } from "../../skills/discovery";
 import { PiAccountRuntime } from "./account-runtime";
+import { defaultPiCompaction, type PiCompaction } from "./compaction";
 import { ChefCredentialStore } from "./credential-store";
 import type { PiMcpHost } from "./mcp";
 import { type ProviderAccountDatabase, ProviderAccounts } from "./provider-accounts";
@@ -17,10 +24,12 @@ export interface PiRuntimeOptions {
   readonly database: ProviderAccountDatabase;
   readonly secrets: SecretStore;
   readonly nativeProviders?: ReadonlyArray<Provider>;
+  readonly googleClient?: GoogleAiUltraClient;
   readonly mcp?: PiMcpHost;
   readonly extensions?: PiExtensionsHost;
   readonly stallWatch?: StallWatch;
   readonly skills?: PiSkillsHost;
+  readonly threadSettings?: () => Promise<ThreadSettings>;
 }
 
 export interface PiSkillsHost {
@@ -52,6 +61,7 @@ export class PiRuntime {
   readonly skillStates: () => Promise<SkillStates>;
 
   readonly nativeProviders: ReadonlyArray<Provider>;
+  readonly googleClient: GoogleAiUltraClient | undefined;
   readonly mcp: PiMcpHost | undefined;
   readonly extensions: PiExtensionsHost | undefined;
   readonly stallWatch: StallWatch;
@@ -74,9 +84,21 @@ export class PiRuntime {
     this.skillStates = options.skills?.states ?? (async () => new Map());
 
     this.nativeProviders = options.nativeProviders ?? [];
+    this.googleClient = options.googleClient;
     this.mcp = options.mcp;
     this.extensions = options.extensions;
     this.stallWatch = options.stallWatch ?? defaultStallWatch;
+  }
+
+  async compaction(): Promise<PiCompaction> {
+    const settings = await this.options.threadSettings?.();
+
+    return settings
+      ? {
+          window: threadCompactionWindow(settings),
+          background: threadBackgroundCompaction(settings),
+        }
+      : defaultPiCompaction;
   }
 
   // SAFETY: Pi keeps one account, so the daemon holds one model runtime; it is created on first use and kept for the daemon's life.

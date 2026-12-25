@@ -1,0 +1,21 @@
+.others {
+  display: inline-flex;
+  gap: 8px;
+}
+
+.visitor {
+  display: none;
+}
+
+.other,
+:root[data-platform="macos"] .visitor.macos,
+:root[data-platform="windows"] .visitor.windows,
+:root[data-platform="linux"] .visitor.linux {
+  display: contents;
+}
+
+:root[data-platform="macos"] .other.macos,
+:root[data-platform="windows"] .other.windows,
+:root[data-platform="linux"] .other.linux {
+  display: none;
+}

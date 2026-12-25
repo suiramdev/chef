@@ -24,7 +24,7 @@ import { IconHistory } from "@pixilui/icons/react/history";
 import { IconSettings } from "@pixilui/icons/react/settings";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, userEvent } from "storybook/test";
+import { expect, userEvent, waitFor } from "storybook/test";
 
 type Section = "Projects" | "Activity";
 
@@ -215,6 +215,39 @@ function SelectableNavigation() {
   );
 }
 
+function SortedNavigation() {
+  const [created, setCreated] = useState<string | null>(null);
+  const names = ["Bread", "Olives", "Soup", ...(created ? [created] : [])].sort();
+
+  return (
+    <TooltipProvider>
+      <SidebarProvider>
+        <Sidebar>
+          <SidebarContent>
+            <SidebarMenu aria-label="Missions">
+              {names.map((name) => (
+                <SidebarMenuItem key={name === created ? "created" : name}>
+                  <SidebarMenuButton type="button">
+                    <span>{name}</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
+            </SidebarMenu>
+          </SidebarContent>
+        </Sidebar>
+        <SidebarInset>
+          <button type="button" onClick={() => setCreated("New mission")}>
+            Create
+          </button>
+          <button type="button" onClick={() => setCreated("Apples")}>
+            Rename
+          </button>
+        </SidebarInset>
+      </SidebarProvider>
+    </TooltipProvider>
+  );
+}
+
 const meta = {
   title: "Primitives/Sidebar",
   component: Sidebar,
@@ -282,5 +315,46 @@ export const SelectedRows: Story = {
 
     await expect(background("Members")).toBe(background("Billing"));
     await expect(background("Members")).not.toBe(background("Overview"));
+  },
+};
+
+export const ReorderedRows: Story = {
+  render: () => <SortedNavigation />,
+  play: async ({ canvas, canvasElement }) => {
+    const row = (name: string) => canvas.getByRole("button", { name });
+
+    const pointAt = (name: string) => {
+      const { left, top, width, height } = row(name).getBoundingClientRect();
+
+      return userEvent.pointer({
+        target: row(name),
+        coords: { clientX: left + width / 2, clientY: top + height / 2 },
+      });
+    };
+
+    const expectHighlighted = (name: string) =>
+      waitFor(() => {
+        const highlights = [
+          ...canvasElement.querySelectorAll('[data-slot="fluid-hover-highlight"]'),
+        ].map((highlight) => Math.round(highlight.getBoundingClientRect().top));
+
+        return expect(highlights).toEqual([Math.round(row(name).getBoundingClientRect().top)]);
+      });
+
+    await pointAt("Olives");
+    await expectHighlighted("Olives");
+
+    row("Create").click();
+    await expect(await canvas.findByRole("button", { name: "New mission" })).toBeVisible();
+    await expectHighlighted("New mission");
+
+    row("Rename").click();
+    await expect(await canvas.findByRole("button", { name: "Apples" })).toBeVisible();
+    await expectHighlighted("Bread");
+
+    for (const name of ["Apples", "Olives", "Soup", "Bread"]) {
+      await pointAt(name);
+      await expectHighlighted(name);
+    }
   },
 };

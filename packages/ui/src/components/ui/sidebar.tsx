@@ -613,6 +613,8 @@ function retargetAll(
   return changed ? targets : previous
 }
 
+const menuOpen = () => document.querySelector('[role="menu"]') !== null
+
 const ROW_NAVIGATION_KEYS = new Set(["ArrowDown", "ArrowUp", "Home", "End"])
 
 function useMenuScope(containerRef: React.RefObject<HTMLDivElement | null>, enabled: boolean) {
@@ -624,6 +626,7 @@ function useMenuScope(containerRef: React.RefObject<HTMLDivElement | null>, enab
   const registeredRef = React.useRef<HTMLElement[]>([])
   const rowsRef = React.useRef<HTMLElement[]>([])
   const queuedRef = React.useRef(false)
+  const pointerRef = React.useRef<{ x: number; y: number } | null>(null)
   const [rows, setRows] = React.useState<HTMLElement[]>([])
   const [activeRows, setActiveRows] = React.useState<HTMLElement[]>([])
   const [focusedRow, setFocusedRow] = React.useState<HTMLElement | null>(null)
@@ -636,12 +639,13 @@ function useMenuScope(containerRef: React.RefObject<HTMLDivElement | null>, enab
     visible.sort((a, b) => byDomOrder(a.button, b.button))
     const previous = registeredRef.current
     const buttons = visible.map(({ button }) => button)
-    buttons.forEach((button, index) => {
-      if (previous[index] === button) return
-      if (previous[index]) registerItem(index, null)
-      registerItem(index, button)
+    const moved = !sameElements(previous, buttons)
+    previous.forEach((button, index) => {
+      if (buttons[index] !== button) registerItem(index, null)
     })
-    for (let index = buttons.length; index < previous.length; index++) registerItem(index, null)
+    buttons.forEach((button, index) => {
+      if (previous[index] !== button) registerItem(index, button)
+    })
     registeredRef.current = buttons
     const ordered = visible.map(({ row }) => row)
     rowsRef.current = ordered
@@ -650,6 +654,13 @@ function useMenuScope(containerRef: React.RefObject<HTMLDivElement | null>, enab
       .filter(({ row, button }) => entriesRef.current.get(row)?.active && !rowSkipped(button))
       .map(({ row }) => row)
     setActiveRows((current) => (sameElements(current, active) ? current : active))
+    const pointer = pointerRef.current
+    if (moved && pointer && !menuOpen()) {
+      const target = document.elementFromPoint(pointer.x, pointer.y)
+      const index = buttons.findIndex((button) => button.contains(target) && !rowSkipped(button))
+      setActiveIndex(index === -1 ? null : index)
+      return
+    }
     setActiveIndex((current) => {
       if (current === null) return current
       const button = buttons[current]
@@ -668,7 +679,12 @@ function useMenuScope(containerRef: React.RefObject<HTMLDivElement | null>, enab
     if (!enabled || !container || typeof ResizeObserver === "undefined") return
     const observer = new ResizeObserver(schedule)
     observer.observe(container)
-    return () => observer.disconnect()
+    const reorders = new MutationObserver(schedule)
+    reorders.observe(container, { childList: true, subtree: true })
+    return () => {
+      observer.disconnect()
+      reorders.disconnect()
+    }
   }, [enabled, containerRef, schedule])
 
   const value = React.useMemo<MenuScopeValue>(
@@ -686,13 +702,15 @@ function useMenuScope(containerRef: React.RefObject<HTMLDivElement | null>, enab
     [schedule],
   )
 
-  const menuOpen = () => document.querySelector('[role="menu"]') !== null
-
   const containerProps = {
     onMouseEnter: handlers.onMouseEnter,
-    onMouseLeave: handlers.onMouseLeave,
+    onMouseLeave: () => {
+      pointerRef.current = null
+      handlers.onMouseLeave()
+    },
     onClick: handlers.onClick,
     onMouseMove: (event: React.MouseEvent) => {
+      pointerRef.current = { x: event.clientX, y: event.clientY }
       if (menuOpen()) return
       handlers.onMouseMove(event)
     },
@@ -700,10 +718,10 @@ function useMenuScope(containerRef: React.RefObject<HTMLDivElement | null>, enab
       if (!(event.target instanceof HTMLElement)) return
       const index = registeredRef.current.indexOf(event.target)
       if (index === -1) return
+      const focusVisible = event.target.matches(":focus-visible")
+      if (focusVisible) pointerRef.current = null
       setActiveIndex(index)
-      setFocusedRow(
-        event.target.matches(":focus-visible") ? (rowsRef.current[index] ?? null) : null,
-      )
+      setFocusedRow(focusVisible ? (rowsRef.current[index] ?? null) : null)
     },
     onBlur: (event: React.FocusEvent) => {
       const next = event.relatedTarget

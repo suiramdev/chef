@@ -14,6 +14,7 @@ import { Bots } from "../agents/bots";
 import { LiveSessions } from "../agents/live-sessions";
 import type { DaemonConfig } from "../cli/options";
 import { PiExtensions } from "../engines/pi/extensions";
+import { googleClient } from "../engines/pi/google-client";
 import { PiRuntime } from "../engines/pi/runtime";
 import { watchWorkspace } from "../forge/pull-requests";
 import { CommitMessageWriter } from "../generation/commit-message";
@@ -21,9 +22,10 @@ import { CookAssistant } from "../generation/cook-assistant";
 import { DraftAssistant } from "../generation/draft-assistant";
 import { PullRequestWriter } from "../generation/pull-request-text";
 import { PromptRephraser } from "../generation/rephrase";
-import { ConnectorCatalog } from "../marketplace/connectors";
+import { PromptSuggester } from "../generation/suggest-prompt";
+import { ConnectorCatalog, readBundledConnectors } from "../marketplace/connectors";
+import { HostedMarketplace } from "../marketplace/hosted";
 import { Marketplace } from "../marketplace/marketplace";
-import { marketplaceDirectory, readMarketplace } from "../marketplace/source";
 import { McpServers } from "../mcp/servers";
 import { missionDeletion } from "../missions/deletion";
 import { PullRequestWatcher } from "../missions/pull-request-watcher";
@@ -44,7 +46,7 @@ import { serveConnection } from "./request";
 import type { Services } from "./services";
 import { displayedProjectsDirectory, snapshotReader } from "./snapshot";
 import { SnapshotFeed } from "./snapshot-feed";
-import { recoverSocket, closeServer, listen } from "./unix-socket";
+import { recoverSocket, closeServer, isNamedPipe, listen } from "./unix-socket";
 
 function watchInterval(value: string | undefined): number | undefined {
   const parsed = Number(value);
@@ -120,30 +122,35 @@ export const serve = (
         log.warn({ action: "pi_package_update_check_failed", error: String(cause) }),
       );
 
-    const sessions = new LiveSessions();
+    const sessions = new LiveSessions({
+      compactionChanged: () =>
+        void snapshots
+          .changed()
+          .catch((cause: unknown) => reportError("compaction_state_failed", cause)),
+    });
+
     const refreshSessions = () =>
       void sessions
         .refresh()
         .catch((cause: unknown) => reportError("thread_sessions_refresh_failed", cause));
 
     const bots = new Bots(store);
-    const catalogDirectory = marketplaceDirectory(dirname(fileURLToPath(import.meta.url)));
 
-    const source = catalogDirectory
-      ? yield* attempt(() => readMarketplace(catalogDirectory)).pipe(
-          Effect.catch((cause) =>
-            Effect.sync(() => {
-              reportError("marketplace_catalog_failed", cause);
+    const bundled = yield* attempt(() =>
+      readBundledConnectors(dirname(fileURLToPath(import.meta.url))),
+    ).pipe(
+      Effect.catch((cause) =>
+        Effect.sync(() => {
+          reportError("connector_copy_failed", cause);
 
-              return null;
-            }),
-          ),
-        )
-      : null;
+          return null;
+        }),
+      ),
+    );
 
     const connectors: ConnectorCatalog = new ConnectorCatalog({
       database: store,
-      bundled: source?.manifest ?? null,
+      bundled,
       follow: () => mcpServers.followCatalog(),
       changed: () =>
         void snapshots.changed().catch((cause: unknown) => reportError("connectors_failed", cause)),
@@ -153,11 +160,24 @@ export const serve = (
 
     yield* attempt(() => connectors.open());
 
-    const marketplace = new Marketplace({
+    const hosted: HostedMarketplace = new HostedMarketplace({
+      directory: join(dataDir, "marketplace-catalog"),
+      replace: (work) => marketplace.replaceSource(work),
+      changed: () =>
+        void snapshots
+          .changed()
+          .catch((cause: unknown) => reportError("marketplace_failed", cause)),
+      url: process.env.CHEF_MARKETPLACE_URL || undefined,
+      intervalMs: watchInterval(process.env.CHEF_MARKETPLACE_INTERVAL_MS),
+    });
+
+    yield* attempt(() => hosted.open());
+
+    const marketplace: Marketplace = new Marketplace({
       database: store,
       bots,
       location: skillLocation(dataDir),
-      source,
+      hosted,
       connectors,
     });
 
@@ -179,9 +199,14 @@ export const serve = (
         dataDirectory: dataDir,
         database: store,
         secrets,
+        googleClient: googleClient(
+          process.env.CHEF_GOOGLE_CLIENT_ID,
+          process.env.CHEF_GOOGLE_CLIENT_SECRET,
+        ),
         mcp: mcpServers,
         extensions: piExtensions,
         skills: { home: daemonHome(), states: () => store.skillStates() },
+        threadSettings: () => store.threadSettings(),
       }),
     );
 
@@ -216,6 +241,7 @@ export const serve = (
     });
 
     const rephraser = new PromptRephraser(store, dataDir, accounts, threads);
+    const promptSuggester = new PromptSuggester(store, dataDir, accounts);
     const draftAssistant = new DraftAssistant(store, dataDir, accounts, threads, {
       changed: async () => broadcast({ type: "snapshot-changed", snapshot: await readSnapshot() }),
       reportError: (cause) => reportError("draft_assist_failed", cause),
@@ -232,6 +258,7 @@ export const serve = (
       draftAssistant,
       mcpServers,
       connectors,
+      hosted,
       projectsDirectory: displayedProjectsDirectory(projectsDir),
     });
 
@@ -251,6 +278,7 @@ export const serve = (
       connectors,
       refreshSessions,
       rephraser,
+      promptSuggester,
       draftAssistant,
       commitMessages,
       pullRequestTexts,
@@ -299,6 +327,7 @@ export const serve = (
       scope,
       Effect.sync(() => {
         connectors.close();
+        hosted.close();
         mcpServers.close();
       }),
     );
@@ -315,6 +344,7 @@ export const serve = (
       Effect.sync(() => {
         shutdownController.abort(new RepositoryError("The local service is shutting down."));
         rephraser.close();
+        promptSuggester.close();
         const draftJobs = draftAssistant.close();
         commitMessages.close();
         pullRequestTexts.close();
@@ -333,7 +363,8 @@ export const serve = (
     sockets.on("connection", (socket) => serveConnection(services, connections, requests, socket));
 
     yield* attempt(() => listen(server, socketPath));
-    yield* attempt(() => chmod(socketPath, 0o600));
+
+    if (!isNamedPipe(socketPath)) yield* attempt(() => chmod(socketPath, 0o600));
 
     yield* attempt(() => listener.boot(listenAddress));
     const tcp = listener.status();
@@ -349,6 +380,7 @@ export const serve = (
       });
 
     connectors.start();
+    hosted.start();
     log.info({ action: "Chef daemon ready" });
 
     // SAFETY: delivers the hand-offs, held messages, answers, reports and wake-ups the stopped daemon left waiting, once the snapshot and the listeners exist.

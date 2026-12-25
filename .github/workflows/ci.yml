@@ -65,6 +65,9 @@ jobs:
       - name: Client runtime tests
         run: bun run --cwd packages/client-runtime test
 
+      - name: Avatar tests
+        run: bun run --cwd packages/avatars test
+
       - name: Mobile tests
         run: bun run --cwd apps/mobile test
 

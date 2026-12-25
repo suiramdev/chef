@@ -20,7 +20,7 @@ test("Marketplace > Connectors adds a stdio server whose tool a Pi Thread calls 
   const node = execFileSync("which", ["node"], { encoding: "utf8" }).trim();
   const serverScript = path.join(process.cwd(), "tests", "fixtures", "mcp-echo-server.mjs");
   const secret = `mcp-${randomBytes(12).toString("hex")}`;
-  const prompt = "Plate it with the pantry tools";
+  const prompt = "Plate it with @pantry-tools";
   const tool = "mcp__pantry_tools__echo";
   const server = await startPiModelServer();
 
@@ -127,7 +127,45 @@ test("Marketplace > Connectors adds a stdio server whose tool a Pi Thread calls 
 
     await setApprovalMode(window, "ask");
 
-    await thread.getByLabel("Prompt", { exact: true }).fill(prompt);
+    const composer = thread.getByLabel("Prompt", { exact: true });
+    const connector = window
+      .getByRole("listbox", { name: "Context suggestions", exact: true })
+      .getByRole("group", { name: "Connectors", exact: true })
+      .getByRole("option", { name: /^pantry-tools/ });
+
+    await composer.click();
+    await window.keyboard.type("/");
+    const slashGroups = window
+      .getByRole("listbox", { name: "Skills, connectors and actions", exact: true })
+      .getByRole("group");
+
+    await expect(slashGroups).toHaveCount(2);
+    await expect(slashGroups.first()).toHaveAccessibleName("Skills");
+    await expect(slashGroups.last()).toHaveAccessibleName("Connectors");
+    await expect(slashGroups.last().getByRole("option", { name: /^pantry-tools/ })).toHaveCount(1);
+
+    await desktop.screenshot(test.info().outputPath("slash-menu.png"));
+    await window.keyboard.press("Backspace");
+    await request(window, { type: "set-mcp-server-enabled", name: "pantry-tools", enabled: false });
+    await window.keyboard.type("Plate it with @pantry");
+
+    await expect(connector).toHaveCount(0);
+
+    await request(window, { type: "set-mcp-server-enabled", name: "pantry-tools", enabled: true });
+
+    await expect(connector).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("connector-menu.png"));
+    await window.keyboard.press("Enter");
+
+    await expect(composer.locator('[data-kind="connector"]')).toContainText("@pantry-tools");
+
+    await request(window, { type: "set-mcp-server-enabled", name: "pantry-tools", enabled: false });
+    await thread.getByRole("button", { name: "Start mission", exact: true }).click();
+
+    await expect(thread).toContainText('The connector "pantry-tools" is no longer available.');
+
+    await request(window, { type: "set-mcp-server-enabled", name: "pantry-tools", enabled: true });
     await thread.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window).toHaveURL(/#\/missions\//);
@@ -148,12 +186,22 @@ test("Marketplace > Connectors adds a stdio server whose tool a Pi Thread calls 
       window.getByRole("article", { name: "Pi message", exact: true }).last(),
     ).toContainText("Plated with MCP.", { timeout: 30_000 });
 
+    await expect(
+      window
+        .getByRole("article", { name: "You message", exact: true })
+        .locator('[data-kind="connector"]'),
+    ).toContainText("pantry-tools");
+
     const turns = server
       .conversationRequests()
       .filter((sent) => lastUserText(sent).includes(prompt));
 
     expect(turns).toHaveLength(2);
     expect(turns[0]?.tools).toContain(tool);
+    expect(turns[0] && lastUserText(turns[0])).toContain(
+      '"@pantry-tools" means the connector "pantry-tools"',
+    );
+
     expect(turns[1] && lastToolResult(turns[1])).toContain(`echo:plating secret:${secret}`);
 
     await desktop.screenshot(test.info().outputPath("mcp-thread.png"));

@@ -5,6 +5,7 @@ import { Effect, Exit, Option, Scope } from "effect";
 
 import { acquireLock } from "../server/daemon-lock";
 import { serve } from "../server/serve";
+import { isNamedPipe, socketIsLive } from "../server/unix-socket";
 import { attempt } from "../shared/errors";
 import type { DaemonConfig } from "./options";
 import { toolPath } from "./tool-path";
@@ -24,7 +25,10 @@ export const startDaemon = (config: DaemonConfig) =>
 
     yield* attempt(() => mkdir(config.dataDir, { recursive: true, mode: 0o700 }));
     yield* attempt(() => chmod(config.dataDir, 0o700));
-    const releaseLock = yield* acquireLock(join(config.dataDir, "daemon.lock"));
+    const releaseLock = yield* acquireLock(
+      join(config.dataDir, "daemon.lock"),
+      isNamedPipe(config.socketPath) ? () => socketIsLive(config.socketPath) : undefined,
+    );
 
     if (Option.isNone(releaseLock)) {
       console.error(

@@ -1,3 +1,4 @@
+import { Button } from "@chef/ui/components/button";
 import {
   Composer,
   ComposerChip,
@@ -17,6 +18,8 @@ import {
   ComposerMenuNote,
   ComposerMenuPopover,
   ComposerSubmit,
+  ComposerToast,
+  ComposerToasts,
   ComposerUsage,
 } from "@chef/ui/components/composer";
 import {
@@ -25,6 +28,7 @@ import {
   type ComposerEditorValue,
   type ComposerTrigger,
 } from "@chef/ui/components/composer-editor";
+import { Spinner } from "@chef/ui/components/spinner";
 import { TooltipProvider } from "@chef/ui/components/tooltip";
 import { IconAddImage } from "@pixilui/icons/react/add-image";
 import { IconAgent } from "@pixilui/icons/react/agent";
@@ -34,6 +38,7 @@ import { IconAttach } from "@pixilui/icons/react/attach";
 import { IconBolt } from "@pixilui/icons/react/bolt";
 import { IconBrandClaude } from "@pixilui/icons/react/brand-claude";
 import { IconChat } from "@pixilui/icons/react/chat";
+import { IconConnector } from "@pixilui/icons/react/connector";
 import { IconFile } from "@pixilui/icons/react/file";
 import { IconFolderOpen } from "@pixilui/icons/react/folder-open";
 import { IconFolders } from "@pixilui/icons/react/folders";
@@ -226,6 +231,19 @@ const skills: ComposerMentionData[] = [
   payload: { type: "skill", name: skill.name },
 }));
 
+const connectors: ComposerMentionData[] = [
+  { name: "linear", description: "Issues, projects and cycles" },
+  { name: "notion", description: "Pages and databases" },
+].map((connector) => ({
+  key: `connector:${connector.name}`,
+  kind: "connector",
+  text: `@${connector.name}`,
+  label: connector.name,
+  title: connector.name,
+  description: connector.description,
+  payload: { type: "connector", name: connector.name },
+}));
+
 const agents: ComposerMentionData[] = [
   { id: "pi", name: "Pi", title: "Default agent" },
   { id: "dev", name: "Dev", title: "Software developer" },
@@ -256,6 +274,7 @@ const mentionIcons = {
   folder: <IconFolderOpen />,
   file: <IconFile />,
   skill: <IconAi />,
+  connector: <IconConnector />,
   mission: <IconChat />,
   message: <IconReply />,
   image: <IconAddImage />,
@@ -290,6 +309,7 @@ type MenuGroup = {
     | "Folders"
     | "Files"
     | "Skills"
+    | "Connectors"
     | "Missions"
     | "Pull requests"
     | "Issues";
@@ -319,9 +339,19 @@ function menuGroups(trigger: NonNullable<ComposerTrigger>): MenuGroup[] {
 
   const groups: MenuGroup[] =
     trigger.character === "/"
-      ? [{ label: "Skills", options: skills.filter((skill) => skill.label.includes(needle)) }]
+      ? [
+          { label: "Skills", options: skills.filter((skill) => skill.label.includes(needle)) },
+          {
+            label: "Connectors",
+            options: connectors.filter((connector) => connector.label.includes(needle)),
+          },
+        ]
       : trigger.character === "#"
         ? [
+            {
+              label: "Issues",
+              options: matchingForgeItems(needle).filter((item) => item.kind === "issue"),
+            },
             {
               label: "Missions",
               options: missions.filter((mission) => mission.label.toLowerCase().includes(needle)),
@@ -353,6 +383,10 @@ function menuGroups(trigger: NonNullable<ComposerTrigger>): MenuGroup[] {
             {
               label: "Projects",
               options: projects.filter((project) => project.label.toLowerCase().includes(needle)),
+            },
+            {
+              label: "Connectors",
+              options: connectors.filter((connector) => connector.label.includes(needle)),
             },
           ];
 
@@ -416,7 +450,9 @@ function InlineComposerDemo({
   const groups = trigger && !dismissed ? menuGroups(trigger) : [];
   const options = groups.flatMap((group) => group.options);
   const open = options.length > 0;
-  const unmatched = trigger?.character === "!" && !dismissed && !open;
+  const unmatched =
+    (trigger?.character === "!" || trigger?.character === "#") && !dismissed && !open;
+
   const activeIndex = Math.min(active, options.length - 1);
   const optionId = (option: ComposerMentionData) => `${id}-${option.key}`;
 
@@ -527,7 +563,7 @@ function InlineComposerDemo({
             aria-expanded={open}
             aria-controls={open ? `${id}-menu` : undefined}
             aria-activedescendant={open ? optionId(options[activeIndex]!) : undefined}
-            placeholder="Ask Chef… @ to mention, / for skills, # for missions, ! for issues and pull requests"
+            placeholder="Ask Chef… @ to mention, / for skills and connectors, # for issues, ! for pull requests"
             onChange={setValue}
             onSubmit={send}
             onPasteFiles={attach}
@@ -557,7 +593,8 @@ function InlineComposerDemo({
           >
             {unmatched && (
               <ComposerMenuNote>
-                No issue or pull request matches “{trigger?.query}”
+                No issue or {trigger?.character === "#" ? "mission" : "pull request"} matches “
+                {trigger?.query}”
               </ComposerMenuNote>
             )}
             {open && (
@@ -565,9 +602,9 @@ function InlineComposerDemo({
                 id={`${id}-menu`}
                 aria-label={
                   trigger?.character === "/"
-                    ? "Skills"
+                    ? "Skills and connectors"
                     : trigger?.character === "#"
-                      ? "Missions"
+                      ? "Issues and missions"
                       : trigger?.character === "!"
                         ? "Issues and pull requests"
                         : "Mentions"
@@ -884,9 +921,15 @@ export const PickSkill: Story = {
     const input = canvas.getByRole("combobox", { name: "Message" });
     const body = within(canvasElement.ownerDocument.body);
 
-    await userEvent.keyboard("/bet");
-    const menu = await body.findByRole("listbox", { name: "Skills" });
-    await expect(within(menu).getAllByRole("option")).toHaveLength(1);
+    await userEvent.keyboard("/");
+    const menu = await body.findByRole("listbox", { name: "Skills and connectors" });
+    const groups = within(menu).getAllByRole("group");
+    await expect(groups).toHaveLength(2);
+    await expect(groups[0]).toHaveAccessibleName("Skills");
+    await expect(groups[1]).toHaveAccessibleName("Connectors");
+
+    await userEvent.keyboard("bet");
+    await waitFor(() => expect(within(menu).getAllByRole("option")).toHaveLength(1));
     await userEvent.click(within(menu).getByRole("option", { name: /better-ui/ }));
 
     await waitFor(() => expect(body.queryByRole("listbox")).not.toBeInTheDocument());
@@ -948,8 +991,12 @@ export const PickMission: Story = {
     const body = within(canvasElement.ownerDocument.body);
 
     await userEvent.keyboard("#");
-    const menu = await body.findByRole("listbox", { name: "Missions" });
-    await expect(within(menu).getAllByRole("option")).toHaveLength(3);
+    const menu = await body.findByRole("listbox", { name: "Issues and missions" });
+    const groups = within(menu).getAllByRole("group");
+    await expect(groups).toHaveLength(2);
+    await expect(groups[0]).toHaveAccessibleName("Issues");
+    await expect(groups[1]).toHaveAccessibleName("Missions");
+    await expect(within(groups[1]!).getAllByRole("option")).toHaveLength(3);
 
     await userEvent.keyboard("pol");
     await waitFor(() => expect(within(menu).getAllByRole("option")).toHaveLength(1));
@@ -1049,7 +1096,7 @@ export const MultilineOffsets: Story = {
     await body.findByRole("listbox", { name: "Mentions" });
     await userEvent.keyboard("{Tab}");
     await userEvent.keyboard("{Shift>}{Enter}{/Shift}then /tdd");
-    await body.findByRole("listbox", { name: "Skills" });
+    await body.findByRole("listbox", { name: "Skills and connectors" });
     await userEvent.keyboard("{Enter}please");
 
     await expectSerialized(canvas, {
@@ -1348,6 +1395,73 @@ export const ContextUsage: Story = {
   },
 };
 
+function ToastsDemo() {
+  const [working, setWorking] = useState(false);
+  const [notice, setNotice] = useState(true);
+
+  return (
+    <div className="flex w-full max-w-2xl flex-col">
+      <ComposerToasts className="mx-6">
+        {working && (
+          <ComposerToast
+            key="working"
+            icon={<Spinner role={undefined} aria-label={undefined} />}
+            title="Working on it…"
+          />
+        )}
+        {notice && (
+          <ComposerToast
+            key="notice"
+            icon={<IconChat />}
+            title="Two things to know"
+            action={
+              <Button type="button" size="sm" variant="outline" onClick={() => setNotice(false)}>
+                Got it
+              </Button>
+            }
+          >
+            <ul className="list-disc pl-10">
+              <li>A toast can hold a list.</li>
+              <li>It can also hold an action.</li>
+            </ul>
+          </ComposerToast>
+        )}
+      </ComposerToasts>
+      <Composer>
+        <ComposerFooter>
+          <ComposerFooterStart>
+            <ComposerControl aria-pressed={working} onClick={() => setWorking(!working)}>
+              Work
+            </ComposerControl>
+          </ComposerFooterStart>
+          <ComposerFooterEnd>
+            <ComposerSubmit label="Send message" />
+          </ComposerFooterEnd>
+        </ComposerFooter>
+      </Composer>
+    </div>
+  );
+}
+
+export const Toasts: Story = {
+  render: () => <ToastsDemo />,
+  play: async ({ canvas }) => {
+    const work = canvas.getByRole("button", { name: "Work" });
+
+    await expect(canvas.getByText("A toast can hold a list.")).toBeVisible();
+
+    await userEvent.click(work);
+    await waitFor(() => expect(canvas.getByText("Working on it…")).toBeVisible());
+
+    await userEvent.click(canvas.getByRole("button", { name: "Got it" }));
+    await waitFor(() => expect(canvas.queryByText("Two things to know")).toBeNull());
+    await expect(canvas.getByText("Working on it…")).toBeVisible();
+
+    await userEvent.click(work);
+    await waitFor(() => expect(canvas.queryByText("Working on it…")).toBeNull());
+  },
+};
+
 export const Rephrasing: Story = {
   render: () => <RephraseDemo />,
   play: async ({ canvas, canvasElement }) => {
@@ -1367,5 +1481,64 @@ export const Rephrasing: Story = {
     await waitFor(() => expect(input).toHaveTextContent(/Add a Rephrase action/));
     await expect(input).not.toHaveAttribute("aria-busy");
     await waitFor(() => expect(input).toHaveAttribute("contenteditable", "true"));
+  },
+};
+
+function SuggestionDemo() {
+  const [value, setValue] = useState(emptyValue);
+
+  return (
+    <div className="w-full max-w-md">
+      <Composer>
+        <ComposerEditor
+          aria-label="Message"
+          value={value}
+          onChange={setValue}
+          placeholder="Write a message…"
+          suggestion="Run the full test suite, then open a pull request with a summary of the changes"
+        />
+        <ComposerFooter>
+          <ComposerFooterEnd>
+            <ComposerSubmit label="Send message" />
+          </ComposerFooterEnd>
+        </ComposerFooter>
+      </Composer>
+    </div>
+  );
+}
+
+export const Suggestion: Story = {
+  render: () => <SuggestionDemo />,
+  play: async ({ canvas }) => {
+    const suggestion =
+      "Run the full test suite, then open a pull request with a summary of the changes";
+
+    const input = canvas.getByRole("combobox", { name: "Message" });
+    const send = canvas.getByRole("button", { name: "Send message" });
+
+    await expect(input).toHaveAttribute("aria-placeholder", suggestion);
+    await expect(canvas.getByText("Tab")).toBeVisible();
+
+    await userEvent.click(input);
+    await userEvent.tab({ shift: true });
+    await expect(input).not.toHaveFocus();
+    await expect(input).toHaveTextContent("");
+
+    await userEvent.click(input);
+    await userEvent.keyboard("Hi");
+    await userEvent.tab();
+    await expect(input).toHaveTextContent(/^Hi$/);
+    await expect(send).toHaveFocus();
+
+    await userEvent.click(input);
+    await userEvent.keyboard("{Backspace}{Backspace}");
+    await waitFor(() => expect(canvas.getByText("Tab")).toBeVisible());
+    await userEvent.tab();
+    await waitFor(() => expect(input).toHaveTextContent(suggestion));
+    await expect(input).toHaveFocus();
+    await expect(canvas.queryByText("Tab")).toBeNull();
+
+    await userEvent.tab();
+    await expect(send).toHaveFocus();
   },
 };

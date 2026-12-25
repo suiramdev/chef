@@ -1,10 +1,10 @@
+import { connectTerminal, type TerminalConnection } from "@chef/client-runtime/terminal-stream";
 import type { TerminalSession } from "@chef/domain";
 import { terminalInputLimit } from "@chef/protocol";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 
 import { desktop, userMessage } from "../../../shared/api";
-import { connectTerminal, type TerminalConnection } from "../model/terminal-stream";
 
 export type TerminalViewState = {
   connection: TerminalConnection;
@@ -415,7 +415,7 @@ export class TerminalInstance {
     this.cleanup.push(() => written.dispose());
 
     const writes = new Set<() => void>();
-    const stream = connectTerminal(this.session, {
+    const stream = connectTerminal(desktop, this.session, {
       write(data) {
         return new Promise<void>((resolve) => {
           writes.add(resolve);

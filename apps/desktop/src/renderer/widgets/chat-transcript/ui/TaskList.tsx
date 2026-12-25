@@ -1,11 +1,10 @@
+import type { ThreadTasks } from "@chef/client-runtime/thread-projection";
 import type { AgentTaskStatus } from "@chef/domain";
 import { Spinner } from "@chef/ui/components/spinner";
 import { IconChecklist } from "@pixilui/icons/react/checklist";
 import { IconDone } from "@pixilui/icons/react/done";
 import { IconProgress } from "@pixilui/icons/react/progress";
 import { useId, useState, type ReactNode } from "react";
-
-import type { ThreadTasks } from "../model/thread-projection";
 
 const statuses: Record<AgentTaskStatus, { label: string; tone: string; icon: ReactNode }> = {
   done: {

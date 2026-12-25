@@ -60,6 +60,7 @@ const pullRequest = {
 };
 
 const issue = { __typename: "Issue", ...listed(7, "Crash on empty config"), state: "OPEN" };
+const otherIssue = { ...issue, ...listed(9, "Keep names short") };
 
 const shared = {
   createdAt: "2026-10-01T09:00:00Z",
@@ -220,7 +221,7 @@ const save = () => fs.writeFileSync(statePath, JSON.stringify(state));
 const reply = (body) => process.stdout.write(JSON.stringify(body));
 const valueOf = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
 const text = args.join("\\n");
-const fixtures = ${JSON.stringify({ pullRequest, issue, issueItem, pullRequestItem, choices, files, pullRequestFields, checks })};
+const fixtures = ${JSON.stringify({ pullRequest, issue, otherIssue, issueItem, pullRequestItem, choices, files, pullRequestFields, checks })};
 const repository = (extra) => ({
   data: { viewer: { login: "ada" }, repository: { nameWithOwner: "${repositoryName}", viewerPermission: "WRITE", isArchived: false, ...extra } },
 });
@@ -250,7 +251,7 @@ if (args[0] === "--version") {
     const wanted = text.includes("is:closed")
       ? []
       : issues
-        ? [fixtures.issue]
+        ? [fixtures.issue, fixtures.otherIssue]
         : [fixtures.pullRequest];
     const mine = text.includes("repo:") || text.includes("review-requested:@me") || (issues && text.includes("assignee:@me"));
     reply({ data: { search: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: mine || !text.includes("@me") ? wanted : [] } } });
@@ -502,6 +503,19 @@ test("an issue starts a mission with the issue tagged, shows it, hands off to an
     for (let index = 0; index < "@cache".length; index += 1)
       await window.keyboard.press("Backspace");
 
+    await window.keyboard.type("#");
+    const issues = window.getByRole("listbox", { name: "Issues and missions", exact: true });
+
+    await expect(
+      issues
+        .getByRole("group", { name: "Issues", exact: true })
+        .getByRole("option", { name: /Keep names short/ }),
+    ).toBeVisible();
+
+    await expect(issues.getByRole("option", { name: /Fix cache invalidation/ })).toHaveCount(0);
+
+    await desktop.screenshot(test.info().outputPath("issue-menu.png"));
+    await window.keyboard.press("Backspace");
     await window.keyboard.type("!cache");
 
     await window.getByRole("option", { name: /Fix cache invalidation/ }).click();

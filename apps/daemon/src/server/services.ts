@@ -10,6 +10,7 @@ import type { CookAssistant } from "../generation/cook-assistant";
 import type { DraftAssistant } from "../generation/draft-assistant";
 import type { PullRequestWriter } from "../generation/pull-request-text";
 import type { PromptRephraser } from "../generation/rephrase";
+import type { PromptSuggester } from "../generation/suggest-prompt";
 import type { ConnectorCatalog } from "../marketplace/connectors";
 import type { Marketplace } from "../marketplace/marketplace";
 import type { McpServers } from "../mcp/servers";
@@ -37,6 +38,7 @@ export interface Services {
   // SAFETY: MCP servers, Pi extensions or skills changed; each thread's next run opens a session that loads them anew.
   readonly refreshSessions: () => void;
   readonly rephraser: PromptRephraser;
+  readonly promptSuggester: PromptSuggester;
   readonly draftAssistant: DraftAssistant;
   readonly commitMessages: CommitMessageWriter;
   readonly pullRequestTexts: PullRequestWriter;

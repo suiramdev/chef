@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
 import { createConnection } from "node:net";
@@ -9,7 +10,7 @@ import { test, expect } from "@playwright/test";
 import { _electron as electron, type ElectronApplication } from "playwright";
 import WebSocket from "ws";
 
-import { openMoreLink } from "./desktop-fixture";
+import { endDaemon, killTree, openMoreLink } from "./desktop-fixture";
 
 const desktopRoot = process.cwd();
 const packageName = `Chef-${process.platform}-${process.arch}`;
@@ -71,12 +72,7 @@ async function stopDaemon(dataDir: string): Promise<void> {
     throw new Error("Invalid test daemon PID");
   }
 
-  try {
-    process.kill(pid, "SIGTERM");
-  } catch (error) {
-    if (isErrno(error) && error.code === "ESRCH") return;
-    throw error;
-  }
+  endDaemon(pid);
 
   await expect
     .poll(
@@ -96,10 +92,16 @@ async function stopDaemon(dataDir: string): Promise<void> {
 }
 
 test("packaged local daemon survives desktop close and keeps machine identity", async () => {
+  test.setTimeout(120_000);
   const testDir = await mkdtemp(path.join(tmpdir(), "chef-desktop-e2e-"));
   const dataDir = path.join(testDir, "data");
   const packageDir = path.join(testDir, packageName);
-  const socketPath = path.join(dataDir, "daemon.sock");
+
+  const socketPath =
+    process.platform === "win32"
+      ? `\\\\.\\pipe\\chef-${createHash("sha256").update(dataDir).digest("hex").slice(0, 16)}`
+      : path.join(dataDir, "daemon.sock");
+
   let app: ElectronApplication | undefined;
   const env: Record<string, string> = {};
 
@@ -110,6 +112,7 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
   env.CHEF_DATA_DIR = dataDir;
   env.CHEF_SECRET_STORE = "file";
   env.CHEF_CONNECTOR_CATALOG_URL = "http://127.0.0.1:9/catalog.json";
+  env.CHEF_MARKETPLACE_URL = "http://127.0.0.1:9/marketplace.json";
   env.CHEF_UPDATE_URL = "http://127.0.0.1:9/releases";
   env.CHEF_HIDE_WINDOW = "1";
   env.CHEF_PROJECTS_DIR = path.join(testDir, "projects");
@@ -117,6 +120,8 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
   env.GLAB_CONFIG_DIR = path.join(testDir, "glab");
   env.HOME = path.join(testDir, "home");
   env.USERPROFILE = env.HOME;
+
+  if (process.platform === "win32") delete env.HOME;
   env.XDG_CONFIG_HOME = path.join(testDir, "config");
   env.APPDATA = env.XDG_CONFIG_HOME;
   env.XDG_DATA_HOME = path.join(testDir, "share");
@@ -267,7 +272,18 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
     await expect(window.getByText("chef.")).toBeVisible();
     await expect(prompt).toBeFocused();
 
-    await prompt.blur();
+    await expect(async () => {
+      await prompt.blur();
+      await window.evaluate(
+        () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          ),
+      );
+
+      expect(await prompt.evaluate((element) => element === document.activeElement)).toBe(false);
+    }, "The editor can take focus back while it settles its selection").toPass({ timeout: 10_000 });
+
     await window.keyboard.press("Meta+b");
 
     await expect(window.getByText("chef.")).toBeHidden();
@@ -458,14 +474,14 @@ test("packaged local daemon survives desktop close and keeps machine identity", 
 
       if (child && child.exitCode === null && child.signalCode === null) {
         const exited = once(child, "exit");
-        child.kill("SIGKILL");
+        killTree(child);
         await exited;
       }
     } finally {
       try {
         await stopDaemon(dataDir);
       } finally {
-        await rm(testDir, { recursive: true, force: true });
+        await rm(testDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
       }
     }
   }

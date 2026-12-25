@@ -18,7 +18,9 @@ How a maintainer releases Chef, and what a release publishes.
    gh workflow run release.yml --ref main -f version=0.2.0
    ```
 
-There is no version bump commit: the workflow stamps the version into the daemon and the desktop app as it builds them.
+There is no version bump commit: the workflow stamps the version into the daemon, the desktop app and the phone app as it builds them.
+
+The first release with the Android app also needs [its signing key](#sign-the-android-app).
 
 ## Thumbnail and release notes
 
@@ -61,20 +63,24 @@ node tooling/release/check.mjs 0.3.0
 `.github/workflows/release.yml`:
 
 1. `prepare` refuses any branch but `main`, a version that is not `X.Y.Z` or `X.Y.Z-pre`, a tag that already exists, and a version without a [valid thumbnail and notes](#thumbnail-and-release-notes).
-2. `desktop` packages the desktop app with its own Node.js, [signs the macOS app](#sign-and-notarize-the-macos-app), starts it with `bootstrap.e2e.ts`, and packages the macOS daemon.
+2. `desktop` packages the desktop app with its own Node.js, [signs the macOS app](#sign-and-notarize-the-macos-app), starts it with `bootstrap.e2e.ts`, runs the update and Windows tests on Windows, and packages the macOS daemon.
 3. `daemon` builds the Linux tarballs, installs one on each architecture and checks that it answers, then pushes the image by digest.
-4. `publish` tags the image and the commit, then creates the GitHub release.
+4. `android` builds the phone app from `apps/mobile`, checks its version and permissions, and starts it on an emulator.
+5. `android-sign` signs that build with [our key](#sign-the-android-app). It is the only job that can read the key, and it runs no code from our dependencies.
+6. `publish` tags the image and the commit, then creates the GitHub release.
 
 Nothing is tagged until every build has passed. If a job fails, re-run the failed jobs from the run page. If the fix needs a commit, merge it into `main` and run the workflow again with the same version, provided the tag does not exist yet: the `Release tags` ruleset does not let anyone delete or move a `v*` tag.
 
-A pull request that changes the packaging runs the same builds and publishes nothing. It never receives the Apple secrets, so it signs the macOS app ad hoc, then signs it again with the hardened runtime and the release's entitlements to check that it still starts.
+A pull request that changes the packaging runs the same builds and publishes nothing. It never receives the Apple secrets, so it signs the macOS app ad hoc, then signs it again with the hardened runtime and the release's entitlements to check that it still starts. It doesn't receive the Android key either: its APK, in the run's `android-debug-signed` artifact, has the debug key every Expo project shares. Use it to try a change on a phone, never as a release: it can't be updated to one.
 
 ## What a release contains
 
 | Artifact                                                  | For                                           |
 | --------------------------------------------------------- | --------------------------------------------- |
 | `Chef-darwin-arm64.zip`                                   | Desktop app, macOS on Apple silicon           |
+| `Chef-win32-x64.zip`                                      | Desktop app, Windows on x86-64                |
 | `Chef-linux-x64.tar.gz`                                   | Desktop app, Linux on x86-64                  |
+| `Chef-android.apk`                                        | Phone app, Android 7 or later on ARM          |
 | `chef-daemon-{linux-x64,linux-arm64,darwin-arm64}.tar.gz` | [Daemon](../apps/daemon/README.md)            |
 | `install.sh`                                              | Installs or updates the daemon                |
 | `thumbnail.png`                                           | The picture at the top of the release         |
@@ -86,9 +92,38 @@ The newest stable release gets the image tags `X.Y.Z`, `X.Y`, `X` and `latest`. 
 
 ## How installed apps update
 
-Every four hours, the desktop app reads `release.json` from the newest stable release. Pre-releases and patches to older versions are not offered. When the user accepts, it downloads the archive, checks it against `release.json`, replaces itself and restarts. An app signed with a Developer ID only accepts an update signed by the same team.
+Every four hours, the desktop app reads `release.json` from the newest stable release. Pre-releases and patches to older versions are not offered. When the user accepts, it downloads the archive, checks it against `release.json`, replaces itself and restarts. On Windows, a script replaces the files once Chef has exited, and puts them back if it fails. An app signed with a Developer ID only accepts an update signed by the same team.
+
+The Android app doesn't look for updates. People install the new APK over the old one, which keeps their paired servers.
 
 An app that can't replace itself, for example because its folder is read-only, links to the GitHub release instead.
+
+## The Windows app
+
+The Windows app is not signed, so SmartScreen can stop its first launch; the release notes say how to open it. It is a portable folder, not an installer: Chef adds its own Start menu shortcut when it starts.
+
+## Sign the Android app
+
+Android only updates an app when the new version has the same signature. One key signs every release, for as long as Chef exists: without it, people have to uninstall Chef and pair their servers again.
+
+Create it once, before the first release with the Android app. You need a JDK, for `keytool`, and `gh` signed in as an admin of the repository.
+
+```bash
+apps/mobile/tooling/create-android-key.sh
+```
+
+The script creates the key and its password, then the `android-signing` environment, which only `main` can use, with two secrets:
+
+| Secret                      | Value                            |
+| --------------------------- | -------------------------------- |
+| `ANDROID_KEYSTORE`          | The PKCS #12 keystore, in base64 |
+| `ANDROID_KEYSTORE_PASSWORD` | Its password                     |
+
+It refuses to replace a key that is already there. Copy the two files it leaves in your home folder to a password manager, then delete them: GitHub can't give a secret back.
+
+Without the key, `android-sign` fails and nothing is published. Create it, then re-run the failed jobs: the other builds are kept.
+
+Android compares version codes, not names. `apps/mobile/tooling/version-code.mjs` derives one from the version, so `0.3.0-rc.1` updates to `0.3.0`, then to `0.3.1`. It stops at 99 for the minor and the patch, and at 98 for a pre-release.
 
 ## Sign and notarize the macOS app
 

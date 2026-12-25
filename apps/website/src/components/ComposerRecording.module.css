@@ -1,0 +1,19 @@
+.recording {
+  position: relative;
+  display: block;
+  border-radius: 24px;
+  overflow: hidden;
+}
+
+.recording::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--line);
+  border-radius: inherit;
+}
+
+.picture {
+  width: 100%;
+  height: auto;
+}

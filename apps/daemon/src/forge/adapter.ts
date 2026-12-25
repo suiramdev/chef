@@ -4,6 +4,7 @@ import type {
   ForgeItemAction,
   ForgeItemDetail,
   ForgeItemFile,
+  ForgeItemKind,
   ForgeItems,
   ForgeItemScope,
   ForgeItemTarget,
@@ -32,6 +33,7 @@ export interface ForgeAdapter {
     hostname: string,
     projects: ReadonlyMap<string, string>,
     query: string,
+    kind?: ForgeItemKind,
   ): Effect.Effect<ItemList>;
   item(target: ForgeItemTarget): Effect.Effect<ItemContent, unknown>;
   files(

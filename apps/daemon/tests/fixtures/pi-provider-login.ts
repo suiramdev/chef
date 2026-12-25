@@ -145,6 +145,26 @@ const ambientAnthropic = async (
   };
 };
 
+async function googleSignInUrl(accounts: AgentAccountManager, agentAccountId: string) {
+  const runtime = await (await accounts.piAccount(agentAccountId)).models();
+  const controller = new AbortController();
+  const shown = Promise.withResolvers<string>();
+  const signIn = runtime.login("google-ai-ultra", "oauth", {
+    signal: controller.signal,
+    prompt: () => Promise.withResolvers<string>().promise,
+    notify: (event) => {
+      if (event.type === "auth_url") shown.resolve(event.url);
+    },
+  });
+
+  const url = await Promise.race([shown.promise, signIn.then(() => "")]);
+
+  controller.abort();
+  await signIn.catch(() => undefined);
+
+  return url;
+}
+
 const scenarios = async (database: Database, filename: string, dataDirectory: string) => {
   const managerFor = () =>
     new AgentAccountManager(
@@ -159,6 +179,7 @@ const scenarios = async (database: Database, filename: string, dataDirectory: st
           hasSealedSecrets: () => database.hasSealedSecrets(),
         }),
         nativeProviders: [pantry, larder],
+        googleClient: { clientId: "chef-client", clientSecret: "chef-secret" },
       }),
     );
 
@@ -301,6 +322,7 @@ const scenarios = async (database: Database, filename: string, dataDirectory: st
   const echoResult = await settledAfter(echoMark);
 
   await logins.close();
+  const googleUrl = await googleSignInUrl(accounts, agentAccountId);
   const leak = {
     gatewayPrompt,
     gatewayResult,
@@ -324,6 +346,7 @@ const scenarios = async (database: Database, filename: string, dataDirectory: st
     ambient,
     concurrent,
     leak,
+    googleUrl,
     published,
   };
 };

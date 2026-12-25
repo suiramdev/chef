@@ -12,7 +12,7 @@ export type Release = typeof Release.Type;
 export const decodeRelease = Schema.decodeUnknownSync(Schema.fromJsonString(Release));
 
 export function releaseFile(platform: NodeJS.Platform, arch: string): string {
-  return `Chef-${platform}-${arch}.${platform === "darwin" ? "zip" : "tar.gz"}`;
+  return `Chef-${platform}-${arch}.${platform === "linux" ? "tar.gz" : "zip"}`;
 }
 
 export function isNewerVersion(candidate: string, current: string): boolean {

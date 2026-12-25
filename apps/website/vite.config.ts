@@ -26,13 +26,23 @@ const linkPreview: Plugin = {
       property("og:image:height", "630"),
       property(
         "og:image:alt",
-        "Cook up your next feature. A desktop app for working with coding agents on your own projects.",
+        "The whole kitchen in one app. Your agents, models, tools and projects, together.",
       ),
     ];
   },
 };
 
-for (const name of ["desktop.webp", "desktop-small.webp", "phone.webp"]) {
+const captures = [
+  "desktop.webp",
+  "desktop-small.webp",
+  "phone.webp",
+  "composer.gif",
+  "composer-still.webp",
+  "composer-phone.gif",
+  "composer-phone-still.webp",
+];
+
+for (const name of captures) {
   if (!existsSync(new URL(`./src/assets/app/${name}`, import.meta.url)))
     throw new Error("The pictures of the app are missing. Run `bun run showcase` first.");
 }

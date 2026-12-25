@@ -1,3 +1,4 @@
+import { plural } from "@chef/client-runtime/plural";
 import type { ForgeHost, ForgeProvider, LocalTool } from "@chef/domain";
 import type { SnapshotCommand } from "@chef/protocol";
 import { Badge } from "@chef/ui/components/badge";
@@ -14,7 +15,6 @@ import { toast } from "sonner";
 
 import { RepositoryIcon } from "../../../entities/repository";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-import { plural } from "../../../shared/lib/plural";
 import { useEnvironmentStore, type ForgeStatusLoad } from "../../../shared/model";
 import { forgePages, type ForgePage } from "../config/sections";
 import { releaseNumber, ToolStatusBadge, ToolStatusIcon } from "../lib/tools";

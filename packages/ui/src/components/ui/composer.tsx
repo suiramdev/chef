@@ -12,6 +12,7 @@ import { IconAi } from "@pixilui/icons/react/ai"
 import { IconArrowUp } from "@pixilui/icons/react/arrow-up"
 import { IconAttach } from "@pixilui/icons/react/attach"
 import { IconChat } from "@pixilui/icons/react/chat"
+import { IconConnector } from "@pixilui/icons/react/connector"
 import { IconClose } from "@pixilui/icons/react/close"
 import { IconDisclosure } from "@pixilui/icons/react/disclosure"
 import { IconFile } from "@pixilui/icons/react/file"
@@ -59,6 +60,69 @@ function Composer({ className, render, children, ...props }: useRender.Component
     ),
     state: { slot: "composer" },
   })
+}
+
+function ComposerToasts({ className, children, ...props }: React.ComponentProps<"div">) {
+  return (
+    <div
+      data-slot="composer-toasts"
+      aria-live="polite"
+      className={cn("flex flex-col", className)}
+      {...props}
+    >
+      <AnimatePresence initial={false}>{children}</AnimatePresence>
+    </div>
+  )
+}
+
+type ComposerToastProps = {
+  icon: React.ReactNode
+  title: React.ReactNode
+  action?: React.ReactNode
+  children?: React.ReactNode
+}
+
+function ComposerToast({ icon, title, action, children }: ComposerToastProps) {
+  const present = useIsPresent()
+  const shape = useShape()
+  const level = Math.min(Math.max(2, useSurface() + 1), 8)
+
+  return (
+    <motion.div
+      data-slot="composer-toast"
+      aria-hidden={present ? undefined : true}
+      inert={!present}
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: 8, transition: spring.moderate.exit }}
+      transition={spring.moderate}
+      className="pb-2"
+    >
+      <div
+        className={cn(
+          "flex flex-col gap-2 px-3 py-2 text-foreground",
+          surfaceClasses(level, 2),
+          shape.container,
+          typeClass("body", "compact"),
+        )}
+      >
+        <SurfaceProvider value={level}>
+          <div className="flex min-h-6 min-w-0 items-center gap-2">
+            <span
+              data-slot="composer-toast-icon"
+              aria-hidden="true"
+              className="inline-flex size-4 shrink-0 items-center justify-center text-muted-foreground [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4"
+            >
+              {icon}
+            </span>
+            <div className="min-w-0 flex-1">{title}</div>
+            {action ? <div className="flex shrink-0 items-center gap-1.5">{action}</div> : null}
+          </div>
+          {children}
+        </SurfaceProvider>
+      </div>
+    </motion.div>
+  )
 }
 
 function ComposerFooter({ className, ...props }: React.ComponentProps<"div">) {
@@ -423,6 +487,7 @@ type ComposerMentionKind =
   | "folder"
   | "file"
   | "skill"
+  | "connector"
   | "mission"
   | "message"
   | "image"
@@ -446,6 +511,7 @@ const mentionIcons: Record<ComposerMentionKind, React.ReactNode> = {
   folder: <IconFolderOpen aria-hidden="true" />,
   file: <IconFile aria-hidden="true" />,
   skill: <IconAi aria-hidden="true" />,
+  connector: <IconConnector aria-hidden="true" />,
   mission: <IconChat aria-hidden="true" />,
   message: <IconReply aria-hidden="true" />,
   image: <IconAddImage aria-hidden="true" />,
@@ -941,6 +1007,8 @@ export {
   ComposerMenuNote,
   ComposerMenuPopover,
   ComposerSubmit,
+  ComposerToast,
+  ComposerToasts,
   ComposerUsage,
   ComposerWave,
 }
@@ -957,5 +1025,6 @@ export type {
   ComposerMenuItemProps,
   ComposerMenuPopoverProps,
   ComposerSubmitProps,
+  ComposerToastProps,
   ComposerUsageProps,
 }

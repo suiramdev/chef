@@ -1,3 +1,20 @@
+import { effortLabels } from "@chef/client-runtime/agent-models";
+import {
+  agentTrace,
+  formatDuration,
+  type AgentTraceView,
+  kindOf,
+  type TraceKind,
+  type TraceStep,
+} from "@chef/client-runtime/agent-trace";
+import { cookingPhrase } from "@chef/client-runtime/cooking-phrases";
+import { effortStepText } from "@chef/client-runtime/effort-step";
+import type {
+  Delegation,
+  FoldedEntry,
+  PrimaryActivity,
+  StartedMission,
+} from "@chef/client-runtime/thread-projection";
 import {
   type AgentAvatarId,
   type AgentReference,
@@ -72,27 +89,10 @@ import {
   type ReactNode,
 } from "react";
 
-import { effortLabels } from "../../../entities/agent-model";
 import { StartedMissionRow } from "../../../entities/mission";
 import { useDesktopState } from "../../../shared/api";
 import { AgentAvatar, botAvatarById } from "../../../shared/ui/agent-avatar";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
-import {
-  agentTrace,
-  formatDuration,
-  type AgentTraceView,
-  kindOf,
-  type TraceKind,
-  type TraceStep,
-} from "../model/agent-trace";
-import { cookingPhrase } from "../model/cooking-phrases";
-import { effortStepText } from "../model/effort-step";
-import type {
-  Delegation,
-  FoldedEntry,
-  PrimaryActivity,
-  StartedMission,
-} from "../model/thread-projection";
 import { useRevealedText } from "../model/use-revealed-text";
 import { AgentLearnedRow } from "./AgentLearnedRow";
 import { AgentLink, AgentMessageRow } from "./AgentMessageRow";

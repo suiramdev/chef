@@ -93,7 +93,12 @@ function expandHome(shell: Shell, path: string): string {
 }
 
 function located(shell: Shell, path: string): string | null {
-  const expanded = expandHome(shell, path);
+  const home = expandHome(shell, path);
+
+  const expanded =
+    process.platform === "win32"
+      ? home.replace(/^\/([a-z])(?=\/|$)/i, (_, drive: string) => `${drive.toUpperCase()}:/`)
+      : home;
 
   if (isAbsolute(expanded)) return resolve(expanded);
 

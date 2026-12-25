@@ -1,3 +1,8 @@
+import {
+  modelPreferences,
+  visibleModels,
+  type VisibleModel,
+} from "@chef/client-runtime/agent-models";
 import type { AgentAccountSettings } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
@@ -10,7 +15,6 @@ import { IconDelete } from "@pixilui/icons/react/delete";
 import { IconStar } from "@pixilui/icons/react/star";
 import { useEffect, useId, useRef, useState } from "react";
 
-import { modelPreferences, visibleModels, type VisibleModel } from "../../../entities/agent-model";
 import { desktop, userMessage } from "../../../shared/api";
 import { useEnvironmentStore } from "../../../shared/model";
 import { SettingsSection, SettingsCard } from "./SettingsLayout";

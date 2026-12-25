@@ -1,3 +1,4 @@
+import { plural } from "@chef/client-runtime/plural";
 import { isMissionUnread, type Bot, type Mission, type Project } from "@chef/domain";
 import {
   AlertDialog,
@@ -41,7 +42,7 @@ import {
   useDesktopState,
   userMessage,
 } from "../shared/api";
-import { plural } from "../shared/lib/plural";
+import { usePendingMissionDeletionsStore } from "../shared/model";
 import { MissionsHandOffContextMenu } from "../widgets/mission-actions";
 import { listedServers } from "./ServerScope";
 import { type BulkAction, useSidebarSelectionStore } from "./sidebar-selection";
@@ -299,11 +300,20 @@ function BulkConfirmation({
 
   async function remove() {
     const deleting = [...missions, ...archived];
+    const token = usePendingMissionDeletionsStore
+      .getState()
+      .beginDeletion(deleting.map((mission) => mission.id));
 
     if (showing(deleting)) void navigate({ to: "/" });
 
     const doneMissions = await runInOrder(deleting, "delete", "mission", async (mission) => {
-      await desktop.request({ type: "delete-mission", missionId: mission.id });
+      try {
+        await desktop.request({ type: "delete-mission", missionId: mission.id });
+      } catch (failure) {
+        usePendingMissionDeletionsStore.getState().revertDeletion([mission.id], token);
+
+        throw failure;
+      }
     });
 
     const doneAgents = await runInOrder(agents, "delete", "agent", async (agent) => {

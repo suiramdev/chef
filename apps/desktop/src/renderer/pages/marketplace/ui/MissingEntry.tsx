@@ -11,7 +11,7 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { useDesktopState } from "../../../shared/api";
-import { useMarketplaceStore } from "../model/store";
+import { hosted, useMarketplaceStore } from "../model/store";
 import { Loaded } from "./MarketplaceLayout";
 
 export function MissingEntry({
@@ -30,13 +30,15 @@ export function MissingEntry({
 
   if (details) return details;
 
-  if (catalog.status !== "ready")
+  const listed = section === "connectors" ? catalog : hosted(catalog);
+
+  if (listed.status !== "ready")
     return (
       <div className="mx-auto w-full max-w-4xl px-6 pt-12">
         <Loaded
-          resource={catalog}
+          resource={listed}
           title="Couldn’t load the Marketplace"
-          retry={() => useMarketplaceStore.getState().refreshCatalog()}
+          retry={() => useMarketplaceStore.getState().retryCatalog()}
         >
           {() => null}
         </Loaded>

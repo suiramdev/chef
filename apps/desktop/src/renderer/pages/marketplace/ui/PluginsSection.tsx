@@ -1,3 +1,5 @@
+import { listNames, matches, pluginState } from "@chef/client-runtime/marketplace-entries";
+import { packageName } from "@chef/client-runtime/pi-package-name";
 import type {
   MarketplacePlugin,
   PiExtensionCatalog,
@@ -28,8 +30,6 @@ import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { pluginIcon } from "../config/icons";
-import { listNames, matches, pluginState } from "../lib/entries";
-import { packageName } from "../lib/pi-package-name";
 import type { SectionSearch } from "../lib/search";
 import { togglePlugin, updatePlugins } from "../model/actions";
 import { ready, useMarketplaceStore } from "../model/store";

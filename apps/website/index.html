@@ -1,20 +1,26 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-platform="macos">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Chef · Cook up your next feature</title>
+    <script>
+      if (/Windows NT/.test(navigator.userAgent))
+        document.documentElement.dataset.platform = "windows";
+      else if (/Linux|X11/.test(navigator.userAgent) && !/Android|CrOS/.test(navigator.userAgent))
+        document.documentElement.dataset.platform = "linux";
+    </script>
+    <title>Chef · The whole kitchen in one app</title>
     <meta
       name="description"
-      content="A desktop app for building software with coding agents. Ask for a feature, follow the work and review every change."
+      content="A desktop app that brings your agents, models, tools and projects together. Ask for something, follow the work and check what comes back."
     />
     <meta name="theme-color" content="#fafafa" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="128x128" href="/favicon.png" />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="Chef · Cook up your next feature" />
+    <meta property="og:title" content="Chef · The whole kitchen in one app" />
     <meta
       property="og:description"
-      content="A desktop app for building software with coding agents. Ask for a feature, follow the work and review every change."
+      content="A desktop app that brings your agents, models, tools and projects together. Ask for something, follow the work and check what comes back."
     />
     <meta name="twitter:card" content="summary_large_image" />
   </head>

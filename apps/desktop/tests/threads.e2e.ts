@@ -3421,7 +3421,10 @@ test("the follow-up composer sends inline repository, file and skill mentions wi
     await expect.poll(() => textOutsideMentions(draft)).not.toContain("@recipe");
 
     await draft.pressSequentially("in red /better");
-    const skills = window.getByRole("listbox", { name: "Skills and actions", exact: true });
+    const skills = window.getByRole("listbox", {
+      name: "Skills, connectors and actions",
+      exact: true,
+    });
 
     await expect(skills.getByRole("option", { name: /^better-ui/ })).toBeVisible();
 
@@ -3671,7 +3674,7 @@ test("the composer mentions a folder with @ and another Mission with #, and the 
     await expect.poll(() => textOutsideMentions(draft)).not.toContain("@packages");
 
     await draft.pressSequentially("like #soup");
-    const missions = window.getByRole("listbox", { name: "Missions", exact: true });
+    const missions = window.getByRole("listbox", { name: "Issues and missions", exact: true });
 
     await expect(missions.getByRole("option")).toHaveCount(1);
     await expect(missions.getByRole("option", { name: /^Soup tasting/ })).toBeVisible();

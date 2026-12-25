@@ -5152,6 +5152,265 @@ test("a sidebar Mission is deleted permanently from its context menu and leaves 
   });
 });
 
+async function installDeleteMissionGate(desktop: {
+  application(): import("playwright").ElectronApplication;
+}) {
+  await desktop.application().evaluate(({ BrowserWindow, ipcMain }) => {
+    const registry = Object.getOwnPropertyDescriptor(ipcMain, "_invokeHandlers")?.value;
+
+    if (!(registry instanceof Map))
+      throw new Error("Electron no longer exposes its invoke handlers");
+
+    const original = registry.get("chef:command");
+    const held = new Map<string, () => void>();
+    const arrived = new Set<string>();
+    const failures = new Map<string, string>();
+
+    Object.assign(globalThis, { __chefDeleteGate: { held, arrived, failures } });
+
+    for (const window of BrowserWindow.getAllWindows())
+      window.webContents.ipc.handle("chef:command", async (event, command) => {
+        if (command.type === "delete-mission") {
+          const missionId = String(command.missionId);
+          arrived.add(missionId);
+          const failure = failures.get(missionId);
+
+          if (held.has(missionId))
+            await new Promise<void>((resolve) => {
+              held.set(missionId, resolve);
+            });
+
+          if (failure !== undefined)
+            return { id: "e2e-delete-error", type: "error", message: failure };
+        }
+
+        return original(event, command);
+      });
+  });
+
+  return {
+    hold: async (missionId: string) => {
+      await desktop.application().evaluate((_electron, id) => {
+        const gate = Object.getOwnPropertyDescriptor(globalThis, "__chefDeleteGate")?.value;
+
+        gate.held.set(id, () => {});
+      }, missionId);
+    },
+    release: async (missionId: string) => {
+      await desktop.application().evaluate((_electron, id) => {
+        const gate = Object.getOwnPropertyDescriptor(globalThis, "__chefDeleteGate")?.value;
+        const resolve = gate.held.get(id);
+
+        gate.held.delete(id);
+        resolve?.();
+      }, missionId);
+    },
+    fail: async (missionId: string, message: string) => {
+      await desktop.application().evaluate(
+        (_electron, payload) => {
+          const gate = Object.getOwnPropertyDescriptor(globalThis, "__chefDeleteGate")?.value;
+
+          gate.failures.set(payload.missionId, payload.message);
+        },
+        { missionId, message },
+      );
+    },
+    arrived: (missionId: string) =>
+      desktop.application().evaluate((_electron, id) => {
+        const gate = Object.getOwnPropertyDescriptor(globalThis, "__chefDeleteGate")?.value;
+
+        return Boolean(gate.arrived.has(id));
+      }, missionId),
+  };
+}
+
+async function deleteSidebarMission(window: Page, name: string) {
+  const sidebar = window.getByRole("navigation").first();
+  const row = sidebar.getByRole("link", { name, exact: true });
+
+  await row.click({ button: "right" });
+  await window.getByRole("menuitem", { name: "Delete", exact: true }).click();
+  const confirm = window.getByRole("alertdialog", {
+    name: `Delete “${name}” permanently?`,
+  });
+
+  await confirm.getByRole("button", { name: "Delete permanently", exact: true }).click();
+
+  await expect(confirm).toBeHidden();
+}
+
+test("deleting a sidebar Mission hides it before the delete-mission reply arrives", async () => {
+  await withPiDesktop(async (desktop) => {
+    const window = await desktop.launch();
+
+    const empty = await project(window, []);
+    const keptId = await start(window, empty, "Plan the menu", []);
+    const doomedId = await start(window, empty, "Plan the dessert", []);
+    await finished(window, keptId);
+    await finished(window, doomedId);
+    await request(window, { type: "rename-mission", missionId: keptId, name: "Menu planning" });
+    await request(window, { type: "rename-mission", missionId: doomedId, name: "Dessert service" });
+
+    await window.evaluate((id) => {
+      location.hash = `/missions/${id}`;
+    }, doomedId);
+
+    const gate = await installDeleteMissionGate(desktop);
+    await gate.hold(doomedId);
+
+    const sidebar = window.getByRole("navigation").first();
+    const doomedRow = sidebar.getByRole("link", { name: "Dessert service", exact: true });
+
+    await deleteSidebarMission(window, "Dessert service");
+
+    await expect.poll(() => gate.arrived(doomedId)).toBe(true);
+
+    await expect(doomedRow).toBeHidden();
+    await expect(window).not.toHaveURL(new RegExp(`#/missions/${doomedId}$`));
+    await expect(window.getByText("“Dessert service” deleted", { exact: true })).toBeHidden();
+    expect((await snapshot(window)).missions.some((mission) => mission.id === doomedId)).toBe(true);
+
+    await gate.release(doomedId);
+
+    await expect(window.getByText("“Dessert service” deleted", { exact: true })).toBeVisible();
+    await expect(doomedRow).toBeHidden();
+    await expect(sidebar.getByRole("link", { name: "Menu planning", exact: true })).toBeVisible();
+    await expect
+      .poll(async () =>
+        (await snapshot(window)).missions.some((mission) => mission.id === doomedId),
+      )
+      .toBe(false);
+  });
+});
+
+test("deleting three Missions in quick succession hides all three right away and keeps them hidden", async () => {
+  await withPiDesktop(async (desktop) => {
+    const window = await desktop.launch();
+
+    const empty = await project(window, []);
+    const keptId = await start(window, empty, "Keep this mission", []);
+    const firstId = await start(window, empty, "First mission", []);
+    const secondId = await start(window, empty, "Second mission", []);
+    const thirdId = await start(window, empty, "Third mission", []);
+
+    await Promise.all([keptId, firstId, secondId, thirdId].map((id) => finished(window, id)));
+    await request(window, { type: "rename-mission", missionId: keptId, name: "Kept" });
+    await request(window, { type: "rename-mission", missionId: firstId, name: "First" });
+    await request(window, { type: "rename-mission", missionId: secondId, name: "Second" });
+    await request(window, { type: "rename-mission", missionId: thirdId, name: "Third" });
+
+    await window.evaluate((id) => {
+      location.hash = `/missions/${id}`;
+    }, keptId);
+
+    const gate = await installDeleteMissionGate(desktop);
+    await gate.hold(firstId);
+    await gate.hold(secondId);
+    await gate.hold(thirdId);
+
+    const sidebar = window.getByRole("navigation").first();
+    const row = (name: string) => sidebar.getByRole("link", { name, exact: true });
+
+    await deleteSidebarMission(window, "First");
+
+    await expect(row("First")).toBeHidden();
+
+    await deleteSidebarMission(window, "Second");
+
+    await expect(row("First")).toBeHidden();
+    await expect(row("Second")).toBeHidden();
+
+    await deleteSidebarMission(window, "Third");
+
+    await expect(row("First")).toBeHidden();
+    await expect(row("Second")).toBeHidden();
+    await expect(row("Third")).toBeHidden();
+    await expect(row("Kept")).toBeVisible();
+
+    await expect.poll(() => gate.arrived(firstId)).toBe(true);
+    await expect.poll(() => gate.arrived(secondId)).toBe(true);
+    await expect.poll(() => gate.arrived(thirdId)).toBe(true);
+
+    await gate.release(firstId);
+
+    await expect(window.getByText("“First” deleted", { exact: true })).toBeVisible();
+    await expect(row("First")).toBeHidden();
+    await expect(row("Second")).toBeHidden();
+    await expect(row("Third")).toBeHidden();
+
+    await gate.release(secondId);
+
+    await expect(window.getByText("“Second” deleted", { exact: true })).toBeVisible();
+    await expect(row("First")).toBeHidden();
+    await expect(row("Second")).toBeHidden();
+    await expect(row("Third")).toBeHidden();
+
+    await gate.release(thirdId);
+
+    await expect(window.getByText("“Third” deleted", { exact: true })).toBeVisible();
+    await expect(row("First")).toBeHidden();
+    await expect(row("Second")).toBeHidden();
+    await expect(row("Third")).toBeHidden();
+    await expect(row("Kept")).toBeVisible();
+
+    await expect
+      .poll(async () => (await snapshot(window)).missions.map((mission) => mission.id))
+      .toEqual([keptId]);
+  });
+});
+
+test("a failed deletion brings the Mission back and shows the error toast without restoring other pending deletions", async () => {
+  await withPiDesktop(async (desktop) => {
+    const window = await desktop.launch();
+
+    const empty = await project(window, []);
+    const keptId = await start(window, empty, "Keep this mission", []);
+    const lockedId = await start(window, empty, "Locked mission", []);
+    const deletingId = await start(window, empty, "Deleting mission", []);
+
+    await Promise.all([keptId, lockedId, deletingId].map((id) => finished(window, id)));
+    await request(window, { type: "rename-mission", missionId: keptId, name: "Kept" });
+    await request(window, { type: "rename-mission", missionId: lockedId, name: "Locked" });
+    await request(window, { type: "rename-mission", missionId: deletingId, name: "Deleting" });
+
+    await window.evaluate((id) => {
+      location.hash = `/missions/${id}`;
+    }, keptId);
+
+    const errorMessage =
+      "Couldn't remove the worktrees. Close programs using them, then try again.";
+
+    const gate = await installDeleteMissionGate(desktop);
+    await gate.hold(deletingId);
+    await gate.fail(lockedId, errorMessage);
+
+    const sidebar = window.getByRole("navigation").first();
+    const row = (name: string) => sidebar.getByRole("link", { name, exact: true });
+
+    await deleteSidebarMission(window, "Deleting");
+
+    await expect(row("Deleting")).toBeHidden();
+    await expect.poll(() => gate.arrived(deletingId)).toBe(true);
+
+    await deleteSidebarMission(window, "Locked");
+
+    await expect(window.getByText(errorMessage, { exact: true })).toBeVisible();
+    await expect(row("Locked")).toBeVisible();
+    await expect(row("Deleting")).toBeHidden();
+
+    await gate.release(deletingId);
+
+    await expect(window.getByText("“Deleting” deleted", { exact: true })).toBeVisible();
+    await expect(row("Deleting")).toBeHidden();
+    await expect(row("Locked")).toBeVisible();
+    await expect(row("Kept")).toBeVisible();
+
+    await expect
+      .poll(async () => (await snapshot(window)).missions.map((mission) => mission.id).toSorted())
+      .toEqual([keptId, lockedId].toSorted());
+  });
+});
+
 test("sidebar Mission rows keep hover actions clear of their title and hide a collapsed Project's count", async () => {
   await withPiDesktop(async (desktop) => {
     const window = await desktop.launch();

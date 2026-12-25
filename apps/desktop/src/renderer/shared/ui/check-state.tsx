@@ -25,13 +25,6 @@ const checkColors: Record<PullRequestCheck["state"], string> = {
   skipped: "text-muted-foreground",
 };
 
-export function overallCheck(checks: ReadonlyArray<PullRequestCheck>): PullRequestCheck["state"] {
-  if (checks.some((check) => check.state === "failure")) return "failure";
-  if (checks.some((check) => check.state === "pending")) return "pending";
-
-  return checks.some((check) => check.state === "success") ? "success" : "skipped";
-}
-
 export function CheckStateIcon({
   state,
   className = "size-4",

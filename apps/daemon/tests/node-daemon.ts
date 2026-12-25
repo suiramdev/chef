@@ -52,6 +52,12 @@ export function runNodeDaemonFixture(fixture: string): Promise<void> {
           const { stdout } = await execute("node", [outfile, daemon], {
             timeout: 60_000,
             maxBuffer: 1024 * 1024,
+            env: {
+              ...process.env,
+              CHEF_TEST_MARKETPLACE: fileURLToPath(
+                new URL("../../../node_modules/chef-catalog/marketplace", import.meta.url),
+              ),
+            },
           });
 
           process.stdout.write(stdout);

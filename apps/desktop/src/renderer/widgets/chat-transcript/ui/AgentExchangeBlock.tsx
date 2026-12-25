@@ -1,3 +1,13 @@
+import {
+  type AgentExchange as Exchange,
+  exchangeItemId,
+  exchangeParticipants,
+  exchangeRecipient,
+  exchangeSender,
+  exchangeSummary,
+  type ExchangeItem,
+} from "@chef/client-runtime/agent-exchange";
+import { formatFullDate } from "@chef/client-runtime/relative-time";
 import { type AgentReference, type Bot, piAvatar } from "@chef/domain";
 import {
   AgentExchange,
@@ -10,18 +20,8 @@ import { Match } from "effect";
 import { memo, useState, type ReactNode } from "react";
 
 import { useDesktopState } from "../../../shared/api";
-import { formatFullDate } from "../../../shared/lib/relative-time";
 import { AgentAvatar, botAvatarById } from "../../../shared/ui/agent-avatar";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
-import {
-  type AgentExchange as Exchange,
-  exchangeItemId,
-  exchangeParticipants,
-  exchangeRecipient,
-  exchangeSender,
-  exchangeSummary,
-  type ExchangeItem,
-} from "../model/agent-exchange";
 import { sentTime } from "./MessageActions";
 import { MissionReports } from "./MissionReports";
 import { ownerChangeParts, OwnerChangeRow } from "./OwnerChangeRow";

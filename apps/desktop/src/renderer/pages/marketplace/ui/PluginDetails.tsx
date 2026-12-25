@@ -1,3 +1,4 @@
+import { pluginState } from "@chef/client-runtime/marketplace-entries";
 import type { MarketplacePlugin } from "@chef/domain";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
@@ -8,7 +9,6 @@ import { IconGuardrail } from "@pixilui/icons/react/guardrail";
 import { Link } from "@tanstack/react-router";
 
 import { pluginIcon } from "../config/icons";
-import { pluginState } from "../lib/entries";
 import { entryKey, installPlugin, updatePlugins } from "../model/actions";
 import { ready, useMarketplaceStore } from "../model/store";
 import {

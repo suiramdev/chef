@@ -1,36 +1,38 @@
-import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 
 import type { Database } from "@chef/database";
 import {
+  BundledConnectors,
   CatalogTimestamp,
   type ConnectorListing,
   type ConnectorUpdates,
   MarketplaceCategory,
   MarketplaceConnector,
-  type MarketplaceManifest,
 } from "@chef/domain";
 import { Option, Schema } from "effect";
 import { log } from "evlog";
 
+import { digest, download, isTrusted } from "./download";
+
 export const connectorCatalogUrl = "https://suiramdev.github.io/chef-catalog/v1/catalog.json";
 
 const checkIntervalMs = 4 * 60 * 60 * 1000;
-const requestTimeoutMs = 20_000;
 const catalogLimit = 1024 * 1024;
 const logoLimit = 64 * 1024;
 
-const isLoopback = ({ protocol, hostname }: URL) =>
-  protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(hostname);
+const decodeBundled = Schema.decodeUnknownSync(Schema.fromJsonString(BundledConnectors));
 
-const isTrusted = (value: string) => {
-  if (!URL.canParse(value)) return false;
+export async function readBundledConnectors(from: string): Promise<BundledConnectors | null> {
+  for (let directory = from; ; directory = dirname(directory)) {
+    const file = join(directory, "marketplace", "connectors.json");
 
-  const url = new URL(value);
+    if (existsSync(file)) return decodeBundled(await readFile(file, "utf8"));
 
-  return (
-    url.username === "" && url.password === "" && (url.protocol === "https:" || isLoopback(url))
-  );
-};
+    if (dirname(directory) === directory) return null;
+  }
+}
 
 const decodeCatalog = Schema.decodeUnknownSync(
   Schema.fromJsonString(
@@ -58,12 +60,11 @@ type HostedConnector = typeof HostedConnector.Type;
 const decodeCategory = Schema.decodeUnknownOption(MarketplaceCategory);
 const decodeConnector = Schema.decodeUnknownOption(HostedConnector);
 
-const digest = (content: Buffer) => createHash("sha256").update(content).digest("hex");
-
 const digestOfLogo = (logo: string) => digest(Buffer.from(logo.split(",")[1] ?? "", "base64"));
 
-const uniqueBySlug = <Entry extends { readonly slug: string }>(entries: ReadonlyArray<Entry>) =>
-  [...new Map(entries.toReversed().map((entry) => [entry.slug, entry])).values()].toReversed();
+export const uniqueBySlug = <Entry extends { readonly slug: string }>(
+  entries: ReadonlyArray<Entry>,
+) => [...new Map(entries.toReversed().map((entry) => [entry.slug, entry])).values()].toReversed();
 
 function withRetired(
   listing: Omit<ConnectorListing, "retired">,
@@ -79,34 +80,12 @@ function withRetired(
   };
 }
 
-async function download(url: string, limit: number, signal: AbortSignal): Promise<Buffer> {
-  const response = await fetch(url, {
-    redirect: "error",
-    credentials: "omit",
-    signal: AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs)]),
-  });
-
-  if (!response.ok || !response.body) throw new Error(`The catalog answered ${response.status}.`);
-
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-
-  for await (const chunk of response.body) {
-    size += chunk.length;
-
-    if (size > limit) throw new Error("The catalog sent more than Chef accepts.");
-    chunks.push(chunk);
-  }
-
-  return Buffer.concat(chunks);
-}
-
 export interface ConnectorCatalogOptions {
   readonly database: Pick<
     Database,
     "connectorCatalog" | "setConnectorUpdates" | "saveConnectorListing"
   >;
-  readonly bundled: MarketplaceManifest | null;
+  readonly bundled: BundledConnectors | null;
   readonly follow: () => Promise<void>;
   readonly changed: () => void;
   readonly url?: string;
@@ -129,7 +108,7 @@ export class ConnectorCatalog {
 
     this.url = url;
     this.listing = {
-      updatedAt: bundled?.connectorsUpdatedAt ?? "1970-01-01T00:00:00.000Z",
+      updatedAt: bundled?.updatedAt ?? "1970-01-01T00:00:00.000Z",
       categories: bundled?.categories ?? [],
       connectors: bundled?.connectors ?? [],
       retired: [],

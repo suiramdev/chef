@@ -302,7 +302,7 @@ describe("EventProjector", () => {
     const { writes, reply } = await project(
       [
         message("Noting the order."),
-        { type: "message.sent", text: "On it." },
+        { type: "message.sent", text: "On it.", workDone: true },
         tool,
         { type: "message.sent", text: long },
         message("Afterthought."),
@@ -332,7 +332,14 @@ describe("EventProjector", () => {
 
     expect(new Set([messageId, ...ids]).size).toBe(3);
     expect(sent[0]).toEqual([
-      { type: "message-start", messageId: ids[0], role: "assistant", author, sent: true },
+      {
+        type: "message-start",
+        messageId: ids[0],
+        role: "assistant",
+        author,
+        sent: true,
+        workDone: true,
+      },
       { type: "message-delta", messageId: ids[0], text: "On it." },
       { type: "message-end", messageId: ids[0] },
     ]);

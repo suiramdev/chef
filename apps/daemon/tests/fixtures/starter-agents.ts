@@ -1,12 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { type Bot, MarketplaceManifest } from "@chef/domain";
-import { Schema } from "effect";
-
-import recruiter from "../../../../marketplace/agents/dr-eggbot.md" with { type: "text" };
-import catalog from "../../../../marketplace/catalog.json";
-
-const { agents } = Schema.decodeUnknownSync(MarketplaceManifest)(catalog);
+import type { Bot } from "@chef/domain";
 
 const team = [
   {
@@ -33,19 +27,18 @@ const team = [
     avatar: "alien",
     skills: { type: "all" },
   },
+  {
+    name: "Recruiter",
+    title: "Agent designer",
+    description: "Designs an agent for a job the user describes.",
+    instructions: "Ask a few questions about the job, then create the agent.",
+    avatar: "chick",
+    skills: { type: "selected", names: ["manage-agents"] },
+  },
 ] as const;
 
-const listed = agents.map(({ name, title, description, avatar, builtinSkills }) => ({
-  name,
-  title,
-  description,
-  instructions: recruiter.trim(),
-  avatar,
-  skills: { type: "selected", names: builtinSkills } as const,
-}));
-
 export const starterAgents = (): ReadonlyArray<Omit<Bot, "position">> =>
-  [...team, ...listed].map((agent) => ({
+  team.map((agent) => ({
     ...agent,
     id: randomUUID(),
     image: null,

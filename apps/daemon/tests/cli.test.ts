@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -255,5 +255,22 @@ describe("daemon lock", () => {
       expect(await readFile(lock, "utf8")).toBe(String(process.pid));
 
       if (Option.isSome(release)) await Effect.runPromise(release.value);
+    }));
+
+  test("a lock whose PID now belongs to a process that isn't a daemon is stale", () =>
+    withDirectory("chef-lock-", async (directory) => {
+      const lock = path.join(directory, "daemon.lock");
+      const minuteAgo = new Date(Date.now() - 60_000);
+      await writeFile(lock, String(process.ppid));
+      await utimes(lock, minuteAgo, minuteAgo);
+
+      const refused = await Effect.runPromise(acquireLock(lock, () => Promise.resolve(true)));
+
+      expect(Option.isNone(refused)).toBe(true);
+
+      const release = await Effect.runPromise(acquireLock(lock, () => Promise.resolve(false)));
+
+      expect(Option.isSome(release)).toBe(true);
+      expect(await readFile(lock, "utf8")).toBe(String(process.pid));
     }));
 });

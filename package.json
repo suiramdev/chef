@@ -4,8 +4,7 @@
   "license": "AGPL-3.0-only",
   "workspaces": [
     "apps/*",
-    "packages/*",
-    "extensions/*"
+    "packages/*"
   ],
   "scripts": {
     "start": "bun run build:daemon && bun run --cwd apps/desktop start",
@@ -34,6 +33,7 @@
     "@feature-sliced/steiger-plugin": "^0.7.0",
     "@shadcn/lint": "^0.2.0",
     "bun-types": "^1.4.4",
+    "chef-catalog": "github:suiramdev/chef-catalog#e3fd9dd4876095f8c660d46c21e848cf86819b84",
     "effect": "4.0.5",
     "lefthook": "2.1.10",
     "oxfmt": "^0.70.0",

@@ -1,7 +1,7 @@
+import { agentInstall } from "@chef/client-runtime/marketplace-entries";
 import type { MarketplaceAgent, MarketplaceCatalog } from "@chef/domain";
 
 import { useDesktopState } from "../../../shared/api";
-import { agentInstall } from "../lib/entries";
 import { useEntryUpdate } from "./UpdateEntryDialog";
 
 export function useAgentUpdate(catalog: MarketplaceCatalog, agent: MarketplaceAgent) {

@@ -239,14 +239,15 @@ In the desktop app, open **Settings > Servers > Add server**, enter the server's
 
 Set these in the environment, or in `~/.config/chef/daemon.env` for the service and in the `env_file` for Docker.
 
-| Variable                      | Meaning                                                                                                      |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `CHEF_DATA_DIR`               | Data directory: database, socket, lock and secrets key. Default `~/.chef`.                                   |
-| `CHEF_PROJECTS_DIR`           | Where projects are cloned. Default `~/.chef/projects`.                                                       |
-| `CHEF_DAEMON_TCP`             | `host:port` of the HTTP and WebSocket listener for remote clients. Off by default.                           |
-| `CHEF_DAEMON_TOKEN`           | Static bearer token for remote clients, at least 32 characters.                                              |
-| `CHEF_DAEMON_TOKEN_SCOPES`    | Comma-separated scopes of that token: `read`, `operate`, `git`, `terminal`, `admin`. Default `read,operate`. |
-| `CHEF_DAEMON_ALLOWED_ORIGINS` | Comma-separated browser origins allowed besides the daemon's own.                                            |
+| Variable                      | Meaning                                                                                                                                   |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `CHEF_DATA_DIR`               | Data directory: database, socket, lock and secrets key. Default `~/.chef`.                                                                |
+| `CHEF_PROJECTS_DIR`           | Where projects are cloned. Default `~/.chef/projects`.                                                                                    |
+| `CHEF_DAEMON_TCP`             | `host:port` of the HTTP and WebSocket listener for remote clients. Off by default.                                                        |
+| `CHEF_DAEMON_TOKEN`           | Static bearer token for remote clients, at least 32 characters.                                                                           |
+| `CHEF_DAEMON_TOKEN_SCOPES`    | Comma-separated scopes of that token: `read`, `operate`, `git`, `terminal`, `admin`. Default `read,operate`.                              |
+| `CHEF_DAEMON_ALLOWED_ORIGINS` | Comma-separated browser origins allowed besides the daemon's own.                                                                         |
+| `CHEF_GOOGLE_CLIENT_ID`       | OAuth client for the Google AI Ultra plan sign-in, with `CHEF_GOOGLE_CLIENT_SECRET`. Can also be set when building. Default: Pi's client. |
 
 ## Build the artifacts
 

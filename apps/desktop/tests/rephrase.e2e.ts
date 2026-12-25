@@ -105,7 +105,7 @@ test("Rephrase rewrites the prompt with its image and mentions, can be stopped a
     await prompt.press("End");
     await prompt.pressSequentially(" /reph");
     const action = window
-      .getByRole("listbox", { name: "Skills and actions" })
+      .getByRole("listbox", { name: "Skills, connectors and actions" })
       .getByRole("group", { name: "Actions" })
       .getByRole("option", { name: /rephrase/ });
 

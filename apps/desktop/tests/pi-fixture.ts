@@ -66,6 +66,8 @@ export const fixtureGenerations: Record<PiGenerationKind, (request: PiModelReque
     submit({
       prompt: `Rephrased with ${images(request).length} image(s): ${tagged(request, "prompt").replace("tidy", "clean up")}`,
     }),
+  suggestion: () => submit({ prompt: "" }, { usage: { input: 0, output: 0 } }),
+  compaction: () => ({ text: "Earlier messages, summarized." }),
 };
 
 export function fixtureReply(request: PiModelRequest): PiTurn {
@@ -88,7 +90,7 @@ export async function startPiFixtureServer(
 ): Promise<PiModelServer> {
   const server = await startPiModelServer({ ...options, respond: fixtureReply });
 
-  for (const kind of ["title", "commit-message", "draft", "rephrase"] as const)
+  for (const kind of ["title", "commit-message", "draft", "rephrase", "suggestion"] as const)
     server.generate(kind, fixtureGenerations[kind]);
 
   return server;

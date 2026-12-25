@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { lstat, mkdir, realpath, rm, rmdir } from "node:fs/promises";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 
 import { worktreeFolderName, type Repository, type MissionWorkspace } from "@chef/domain";
 import { Effect, Result, Option } from "effect";
@@ -241,7 +241,7 @@ export function withWorktree(
               git(repository.repositoryPath, ["worktree", "list", "--porcelain", "-z"]),
             );
 
-            if (worktrees.split("\0").includes(`worktree ${workspacePath}`))
+            if (worktrees.split("\0").includes(`worktree ${workspacePath.replaceAll(sep, "/")}`))
               yield* attempt(() =>
                 git(repository.repositoryPath, ["worktree", "remove", "--force", workspacePath]),
               );

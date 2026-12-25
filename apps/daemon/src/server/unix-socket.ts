@@ -7,7 +7,9 @@ import { Effect, Option } from "effect";
 import { attempt, hasErrorCode } from "../shared/errors";
 import { lstatIfPresent } from "./daemon-lock";
 
-function socketIsLive(path: string): Promise<boolean> {
+export const isNamedPipe = (path: string): boolean => path.startsWith("\\\\.\\pipe\\");
+
+export function socketIsLive(path: string): Promise<boolean> {
   const { promise, resolve, reject } = Promise.withResolvers<boolean>();
   const socket = connect(path);
   const finish = (error?: Error) => {
@@ -29,6 +31,7 @@ function socketIsLive(path: string): Promise<boolean> {
 
 export const recoverSocket = (path: string) =>
   Effect.gen(function* () {
+    if (isNamedPipe(path)) return;
     const existing = yield* lstatIfPresent(path);
 
     if (Option.isNone(existing)) return;

@@ -1,4 +1,9 @@
-import type { ForgeItemRelation, ForgeItemScope, ForgeItemState } from "@chef/domain";
+import type {
+  ForgeItemKind,
+  ForgeItemRelation,
+  ForgeItemScope,
+  ForgeItemState,
+} from "@chef/domain";
 import { Effect, Match, Result, Schema } from "effect";
 
 import type { ItemList, ListedItem } from "../adapter";
@@ -372,6 +377,7 @@ export function searchGithubItems(
   hostname: string,
   projects: ReadonlyMap<string, string>,
   query: string,
+  kind?: ForgeItemKind,
 ): Effect.Effect<ItemList> {
   const text = query.trim();
   const repositories = repositoriesOn(hostname, projects);
@@ -383,7 +389,12 @@ export function searchGithubItems(
 
   const numbered = (within: ReadonlyArray<string>, value: string) =>
     within.length
-      ? collect(hostname, projects, [numberedItems(hostname, within, Number(value))])
+      ? collect(hostname, projects, [numberedItems(hostname, within, Number(value))]).pipe(
+          Effect.map((list) => ({
+            ...list,
+            items: list.items.filter((item) => kind === undefined || item.kind === kind),
+          })),
+        )
       : Effect.succeed<ItemList>({ items: [] });
 
   if (link) {
@@ -410,17 +421,18 @@ export function searchGithubItems(
     );
 
   const states = text ? (["open", "closed"] as const) : (["open"] as const);
+  const only = kind ? `is:${kind === "issue" ? "issue" : "pr"} ` : "";
   const order = text ? "" : " sort:updated-desc";
   const terms = text ? `${text.slice(0, 200)} ` : "";
 
   return collect(
     hostname,
     projects,
-    repositoryQualifiers(repositories, `is:closed${order}`.length).flatMap((group) =>
+    repositoryQualifiers(repositories, `${only}is:closed${order}`.length).flatMap((group) =>
       states.map((state) =>
         runSearch(
           hostname,
-          { query: `${terms}is:${state} ${group}${order}`, relation: null },
+          { query: `${terms}${only}is:${state} ${group}${order}`, relation: null },
           { size: searchLimit, pages: 1 },
         ),
       ),

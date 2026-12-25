@@ -1,3 +1,4 @@
+import { listNames, skillEntries, skillsInstall } from "@chef/client-runtime/marketplace-entries";
 import { botNameLimit, type MarketplaceAgent, type MarketplaceCatalog } from "@chef/domain";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
@@ -19,7 +20,6 @@ import { toast } from "sonner";
 import { RequestError, useDesktopState, userMessage } from "../../../shared/api";
 import { CommandError } from "../../../shared/ui/command-error";
 import { packIcon, skillIcon } from "../config/icons";
-import { listNames, skillEntries, skillsInstall } from "../lib/entries";
 import { entryKey } from "../model/actions";
 import { useMarketplaceStore } from "../model/store";
 import { EntryIcon, EntryRow } from "./MarketplaceLayout";

@@ -1,3 +1,4 @@
+import { changeRequestReference, forgeCopy } from "@chef/client-runtime/forge-copy";
 import type { Project, PullRequest, Repository, Mission, WorkspacePullRequest } from "@chef/domain";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
@@ -21,7 +22,6 @@ import { IconPullRequest } from "@pixilui/icons/react/pull-request";
 import { IconRegenerate } from "@pixilui/icons/react/regenerate";
 import { useId, useState } from "react";
 
-import { changeRequestReference, forgeCopy } from "../../../shared/lib/forge-copy";
 import { usePullRequestStore } from "../../../shared/model";
 import type { MissionPrompt } from "../model/use-mission-prompt";
 import { missionForge, useMissionPullRequests } from "../model/use-mission-pull-requests";

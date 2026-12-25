@@ -1,3 +1,4 @@
+import { plural } from "@chef/client-runtime/plural";
 import type { Mission } from "@chef/domain";
 import {
   AlertDialog,
@@ -18,7 +19,6 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, serverOf, userMessage } from "../shared/api";
-import { plural } from "../shared/lib/plural";
 
 export function PruneAllArchived({
   missions,

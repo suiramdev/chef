@@ -32,6 +32,7 @@ const streamingApis: ReadonlySet<string> = new Set<KnownApi>([
   "anthropic-messages",
   "bedrock-converse-stream",
   "google-generative-ai",
+  "google-interactions",
   "google-vertex",
   "pi-messages",
 ]);

@@ -1,3 +1,6 @@
+import { clockTime, describeAccount } from "@chef/client-runtime/model-accounts";
+import { plural } from "@chef/client-runtime/plural";
+import { formatCompactRelativeTime } from "@chef/client-runtime/relative-time";
 import type { AgentAccountProvider, ProviderAccount } from "@chef/domain";
 import {
   AlertDialog,
@@ -31,12 +34,10 @@ import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { userMessage } from "../../../shared/api";
-import { plural } from "../../../shared/lib/plural";
-import { formatCompactRelativeTime, useMinuteClock } from "../../../shared/lib/relative-time";
+import { useMinuteClock } from "../../../shared/lib/relative-time";
 import { useEnvironmentStore } from "../../../shared/model";
 import { ProviderMark } from "../../../shared/ui/provider-logo";
 import { RenameDialog } from "../../../shared/ui/rename-dialog";
-import { clockTime, describeAccount } from "../model/model-accounts";
 import { SettingsCard, SettingsSection } from "./SettingsLayout";
 import { UsageMeter } from "./UsageMeter";
 

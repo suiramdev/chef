@@ -204,6 +204,7 @@ export class RunService {
       learn: (run, input) => this.learn(run, input),
       closing: () => this.stopping,
       emit: (run, events) => this.emit(run, events),
+      compacted: (run) => this.emit(run, [{ type: "context-usage", usage: null }]),
       endResponse: (run, messageId, text) => this.endResponse(run, messageId, text),
       exclusively: (missionId, work) => this.exclusively(missionId, work),
       steerable: (run) => this.deliverable?.(run.threadId),
@@ -243,6 +244,10 @@ export class RunService {
         ? [{ missionId: run.mission.id, threadId: run.threadId, status }]
         : [];
     });
+  }
+
+  compactingThreadIds(): string[] {
+    return this.sessions.compactingThreadIds();
   }
 
   chatActivity(): AgentChatActivity[] {

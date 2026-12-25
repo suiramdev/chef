@@ -13,7 +13,7 @@ async function pointConnectorsAt(directory: string, urls: ReadonlyMap<string, st
       ? path.join(directory, name, "Chef.app", "Contents", "Resources")
       : path.join(directory, name, "resources");
 
-  const file = path.join(resources, "marketplace", "catalog.json");
+  const file = path.join(resources, "marketplace", "connectors.json");
   const catalog = JSON.parse(await readFile(file, "utf8"));
 
   for (const connector of catalog.connectors) {

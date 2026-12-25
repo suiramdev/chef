@@ -1,8 +1,8 @@
+import { forgeRepositoryKey, forgeRepositoryTarget } from "@chef/client-runtime/forge-repository";
 import type { ForgeRepositoryTarget, Mission, Project } from "@chef/domain";
 import { Option } from "effect";
 
 import { useDesktopState } from "../../../shared/api";
-import { forgeRepositoryKey, forgeRepositoryTarget } from "../../../shared/lib/forge";
 
 export type ProjectForgeRepository = {
   key: string;

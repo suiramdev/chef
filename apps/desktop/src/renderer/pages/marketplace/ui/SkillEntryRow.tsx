@@ -1,9 +1,9 @@
+import { outdated, type SkillEntry, skillsInstall } from "@chef/client-runtime/marketplace-entries";
 import type { MarketplaceCatalog } from "@chef/domain";
 import { Badge } from "@chef/ui/components/badge";
 import { Link } from "@tanstack/react-router";
 
 import { packIcon, skillIcon } from "../config/icons";
-import { outdated, type SkillEntry, skillsInstall } from "../lib/entries";
 import { entryKey, installSkills } from "../model/actions";
 import { useMarketplaceStore } from "../model/store";
 import { EntryAction, EntryIcon, EntryRow } from "./MarketplaceLayout";

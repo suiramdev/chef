@@ -14,6 +14,7 @@ import {
   type ForgeItemAction,
   type ForgeItemDetail,
   type ForgeItemFile,
+  type ForgeItemKind,
   type ForgeItems,
   type ForgeItemScope,
   type ForgeItemTarget,
@@ -501,9 +502,10 @@ export const desktop = {
   searchForgeItems: async (
     projectId: string | null,
     query: string,
+    kind?: ForgeItemKind,
     serverId?: string,
   ): Promise<ForgeItems> => {
-    const response = await send({ type: "search-forge-items", projectId, query }, serverId);
+    const response = await send({ type: "search-forge-items", projectId, query, kind }, serverId);
 
     if (response.type !== "forge-items")
       throw new Error("Unexpected response from the local service");
@@ -802,8 +804,8 @@ export const desktop = {
 
     return response.catalog;
   },
-  marketplace: async (): Promise<MarketplaceCatalog> =>
-    marketplaceReply(await send({ type: "marketplace" })),
+  marketplace: async (retry = false): Promise<MarketplaceCatalog> =>
+    marketplaceReply(await send({ type: "marketplace", retry })),
   changeMarketplace: async (
     command: Exclude<MarketplaceCommand, { type: "marketplace" | "read-marketplace-file" }>,
   ): Promise<MarketplaceCatalog> =>
@@ -841,6 +843,14 @@ export const desktop = {
       throw new Error("Unexpected response from the local service");
 
     return response;
+  },
+  suggestPrompt: async (threadId: string): Promise<string | null> => {
+    const response = await send({ type: "suggest-prompt", threadId });
+
+    if (response.type !== "prompt-suggested")
+      throw new Error("Unexpected response from the local service");
+
+    return response.prompt;
   },
   improveDraft: async (command: Omit<ImproveDraftCommand, "type">): Promise<Snapshot> => {
     const response = await send({ type: "improve-draft", ...command });

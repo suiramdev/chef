@@ -92,7 +92,10 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
     );
 
   const attribution = options.author ? { author: options.author } : undefined;
-  const messageStart = (id: string, extra: { sent?: true } = {}): EventBody => ({
+  const messageStart = (
+    id: string,
+    extra: { sent?: true; workDone?: boolean } = {},
+  ): EventBody => ({
     type: "message-start",
     messageId: id,
     role: "assistant",
@@ -117,7 +120,7 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
   const emitNow = (events: ReadonlyArray<EventBody>) =>
     Semaphore.withPermit(lock, Effect.andThen(persistBuffer, options.emit(events)));
 
-  const sendMessage = (text: string) =>
+  const sendMessage = (text: string, workDone?: boolean) =>
     Semaphore.withPermit(
       lock,
       Effect.gen(function* () {
@@ -133,7 +136,7 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
           ? yield* options.end(id, text)
           : { type: "message-end" as const, messageId: id };
 
-        yield* options.emit([messageStart(id, { sent: true }), ...chunks, end]);
+        yield* options.emit([messageStart(id, { sent: true, workDone }), ...chunks, end]);
       }),
     );
 
@@ -197,7 +200,7 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
             : Effect.void,
         "turn.started": () => flush,
         "message.delta": ({ text }) => append({ type: "message-delta" }, text, scope, failed),
-        "message.sent": ({ text }) => sendMessage(text),
+        "message.sent": ({ text, workDone }) => sendMessage(text, workDone),
         "reasoning.delta": ({ text }) => append({ type: "thinking-delta" }, text, scope, failed),
         "tool.updated": ({ activity }) => emitNow([{ type: "tool-activity", ...activity }]),
         "interface.started": ({ callId, title }) =>

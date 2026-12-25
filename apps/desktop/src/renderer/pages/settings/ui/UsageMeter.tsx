@@ -1,6 +1,5 @@
+import { clockTime } from "@chef/client-runtime/model-accounts";
 import type { ProviderUsageWindow } from "@chef/domain";
-
-import { clockTime } from "../model/model-accounts";
 
 export function UsageMeter({ window, now }: { window: ProviderUsageWindow; now: number }) {
   const used = Math.min(100, Math.max(0, window.usedPercent));

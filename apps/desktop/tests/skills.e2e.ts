@@ -167,7 +167,7 @@ test("Marketplace > Skills lists project skills to turn off, and creates, edits 
 
     await expect(
       window
-        .getByRole("listbox", { name: "Skills and actions" })
+        .getByRole("listbox", { name: "Skills, connectors and actions" })
         .getByRole("option", { name: /plate-check/ }),
     ).toBeVisible();
 
@@ -181,7 +181,7 @@ test("Marketplace > Skills lists project skills to turn off, and creates, edits 
 
     await expect(
       window
-        .getByRole("listbox", { name: "Skills and actions" })
+        .getByRole("listbox", { name: "Skills, connectors and actions" })
         .getByRole("option", { name: /mise-en-place/ }),
     ).toBeVisible();
 

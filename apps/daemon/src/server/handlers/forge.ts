@@ -87,8 +87,8 @@ export const forgeItemCommand: Handler<CommandOf<(typeof itemTypes)[number]>> = 
         Effect.map((found) => ({ id, type: "forge-items", forgeItems: found })),
       ),
     ),
-    Match.when({ type: "search-forge-items" }, ({ projectId, query }) =>
-      attempt(() => searchForgeItems(store, projectId, query)).pipe(
+    Match.when({ type: "search-forge-items" }, ({ projectId, query, kind }) =>
+      attempt(() => searchForgeItems(store, projectId, query, kind)).pipe(
         Effect.map((found) => ({ id, type: "forge-items", forgeItems: found })),
       ),
     ),

@@ -1,22 +1,16 @@
-# Marketplace catalog
+# Marketplace
 
-`catalog.json` lists what the Marketplace offers. The daemon reads this folder when it starts, so adding or changing an entry needs no code.
+What the Marketplace lists lives in [suiramdev/chef-catalog](https://github.com/suiramdev/chef-catalog): the agents, skills, packs, plug-ins and connectors, and the source of Chef's own plug-ins. Change them there. They reach people without a Chef release.
 
-Connectors also change without a Chef release: the daemon follows the hosted list in [suiramdev/chef-catalog](https://github.com/suiramdev/chef-catalog), and the ones here are the copy for a first start or offline use. Change a connector there first.
+- **Agents, skills, packs and plug-ins** aren't in this repository or in the app. The daemon downloads [the published bundle](https://suiramdev.github.io/chef-catalog/v1/marketplace.json) when it starts and every 4 hours, and keeps the last good one in `<data>/marketplace-catalog`. A first start without a connection has none until Chef gets online. `CHEF_MARKETPLACE_URL` points a daemon at another copy.
+- **Connectors** also come from there. `connectors.json` is the copy for a first start or offline use.
 
-| Entry     | Files                                                                   |
-| --------- | ----------------------------------------------------------------------- |
-| Agent     | Its instructions, in `agents/<slug>.md`                                 |
-| Skill     | Its folder, in `skills/<slug>/`, with a `SKILL.md` named after the slug |
-| Pack      | `packs/<slug>/skills/<name>/`, with a `LICENSE` and a `NOTICE.md`       |
-| Plug-in   | None: it installs from a Pi package source                              |
-| Connector | None: it is the address of an MCP server                                |
+## Refresh the connectors before a release
 
-- Raise `version` whenever an entry or its files change. Installed copies offer the update when their version differs.
-- To rename an agent, change its `name`, keep its slug and add the old name to `previousNames`. Updating an installed copy that still has an old name renames it.
-- Never reuse a slug. To retire an entry, remove it: installed copies keep working.
-- An entry with `upstream` is copied from another repository at a pinned commit. Change the commit, then run `node tooling/marketplace/vendor.mjs <slug>`. Don't edit those files by hand.
-- `default: true` installs an entry once, on the first start.
-- To refresh the connectors before a release, copy `connectors` (without `logo`) from [the published list](https://suiramdev.github.io/chef-catalog/v1/catalog.json), its `updatedAt` as `connectorsUpdatedAt`, and any new category. Chef uses whichever list is newer, so never set `connectorsUpdatedAt` to a later time than the published one.
-- A connector signs in with OAuth when `signIn` is true, and `setup` says what to do before connecting. Its logo is `apps/desktop/assets/connectors/<slug>.svg`, listed in the Marketplace page's `config/icons.ts`; without one it shows a plug.
-- The `dr-eggbot` agent and the `agent-designer` skill adapt [dr eggbot v2](https://grok.com/marketplace/bots/dr-eggbot-v2) by Lauren Tan (poteto). Its parts that need webhooks or routines are left out, because Chef has neither. The template states no license.
+Copy `connectors` (without `logo`), `updatedAt` and any new category from [the published list](https://suiramdev.github.io/chef-catalog/v1/catalog.json). Chef uses whichever list is newer, so never set `updatedAt` to a later time than the published one.
+
+A connector's bundled logo is `apps/desktop/assets/connectors/<slug>.svg`, listed in the Marketplace page's `config/icons.ts`; without one it shows a plug.
+
+## Tests
+
+Tests run on the commit of `chef-catalog` that the root `package.json` pins, installed in `node_modules/chef-catalog`, so they need no network. To test a change to a plug-in or an agent against Chef, push it there, pin its commit and run `bun install`.

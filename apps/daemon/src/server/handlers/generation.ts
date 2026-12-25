@@ -6,6 +6,7 @@ import { commandsOf, sent, type CommandOf, type Handler } from "../exchange";
 const types = [
   "rephrase-prompt",
   "cancel-rephrase",
+  "suggest-prompt",
   "improve-draft",
   "cancel-draft-improvement",
   "generate-commit-message",
@@ -21,6 +22,7 @@ export const isGenerationCommand = commandsOf(types);
 export const generationCommand: Handler<CommandOf<(typeof types)[number]>> = (
   {
     rephraser,
+    promptSuggester,
     draftAssistant,
     commitMessages,
     pullRequestTexts,
@@ -42,6 +44,13 @@ export const generationCommand: Handler<CommandOf<(typeof types)[number]>> = (
     if (command.type === "cancel-rephrase") {
       rephraser.cancel(command.rephraseId);
       send({ id, type: "rephrase-cancelled" });
+
+      return sent;
+    }
+
+    if (command.type === "suggest-prompt") {
+      const prompt = yield* attempt(() => promptSuggester.suggest(command.threadId));
+      send({ id, type: "prompt-suggested", prompt });
 
       return sent;
     }

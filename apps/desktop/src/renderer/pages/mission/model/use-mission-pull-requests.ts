@@ -1,7 +1,7 @@
+import { forgeKindOf, type ForgeCopyKind } from "@chef/client-runtime/forge-copy";
 import type { Repository, Mission, WorkspacePullRequest } from "@chef/domain";
 import { useEffect } from "react";
 
-import { forgeKindOf, type ForgeCopyKind } from "../../../shared/lib/forge-copy";
 import { pullRequestsFreshFor, usePullRequestStore, workspacesKey } from "../../../shared/model";
 
 export type MissionPullRequests = {

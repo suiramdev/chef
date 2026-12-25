@@ -1,3 +1,4 @@
+import { plural } from "@chef/client-runtime/plural";
 import type { Mission } from "@chef/domain";
 import {
   AlertDialog,
@@ -17,7 +18,6 @@ import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
 import { desktop, useBusyMissionIds, userMessage } from "../../../shared/api";
-import { plural } from "../../../shared/lib/plural";
 
 export function DeleteArchivedMissions({
   missions,

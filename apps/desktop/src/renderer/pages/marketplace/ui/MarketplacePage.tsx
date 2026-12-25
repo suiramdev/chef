@@ -1,3 +1,10 @@
+import { connectorMatches, connectorServer } from "@chef/client-runtime/marketplace-connectors";
+import {
+  agentMatches,
+  pluginMatches,
+  skillEntries,
+  skillMatches,
+} from "@chef/client-runtime/marketplace-entries";
 import type { MarketplaceCatalog } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -15,10 +22,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
 
 import { useDesktopState } from "../../../shared/api";
-import { connectorMatches, connectorServer } from "../lib/connectors";
-import { agentMatches, pluginMatches, skillEntries, skillMatches } from "../lib/entries";
 import type { SectionSearch } from "../lib/search";
-import { ready, useMarketplaceStore } from "../model/store";
+import { hosted, ready, useMarketplaceStore } from "../model/store";
 import { AgentEntry } from "./AgentEntry";
 import { ConnectorEntry } from "./ConnectorEntry";
 import { EntrySection, Loaded } from "./MarketplaceLayout";
@@ -54,13 +59,15 @@ export function useMarketplaceData() {
 
   const connectors = view.status === "ready" ? view.snapshot.connectorUpdates?.revision : undefined;
 
+  const marketplace = view.status === "ready" ? view.snapshot.marketplaceRevision : undefined;
+
   const revision = agents
     .map((bot) => `${bot.id}:${bot.title}:${bot.description}:${bot.instructions}`)
     .join("\n");
 
   useEffect(() => {
     if (view.status === "ready") useMarketplaceStore.getState().refreshCatalog();
-  }, [view.status, revision, connectors]);
+  }, [view.status, revision, connectors, marketplace]);
 
   useEffect(() => {
     if (view.status !== "ready") return;
@@ -87,7 +94,7 @@ export function MarketplacePage({
   const navigate = useNavigate();
   const catalog = useMarketplaceStore((state) => state.catalog);
   const query = useMarketplaceStore((state) => state.query);
-  const { searched, refreshCatalog } = useMarketplaceStore.getState();
+  const { searched, retryCatalog } = useMarketplaceStore.getState();
   const { title, description } = sections[section];
   const tab = search.view ?? "browse";
   const searchLabel =
@@ -154,7 +161,11 @@ export function MarketplacePage({
         {tab === "installed" ? (
           installed(typed)
         ) : (
-          <Loaded resource={catalog} title="Couldn’t load the Marketplace" retry={refreshCatalog}>
+          <Loaded
+            resource={section === "connectors" ? catalog : hosted(catalog)}
+            title="Couldn’t load the Marketplace"
+            retry={retryCatalog}
+          >
             {(value) =>
               typed ? (
                 <SearchResults catalog={value} query={typed} section={section} />

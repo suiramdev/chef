@@ -71,7 +71,7 @@ export type EngineEvent =
     }
   | { readonly type: "turn.started" }
   | { readonly type: "message.delta"; readonly text: string }
-  | { readonly type: "message.sent"; readonly text: string }
+  | { readonly type: "message.sent"; readonly text: string; readonly workDone?: boolean }
   | { readonly type: "reasoning.delta"; readonly text: string }
   | {
       readonly type: "interface.started";
@@ -161,6 +161,7 @@ export interface OpenSessionInput {
   readonly instructions?: string;
   readonly tools?: readonly string[];
   readonly schema?: AgentRequest["schema"];
+  readonly onCompacting?: (compacting: boolean) => void;
 }
 
 export interface TurnInput {
@@ -187,6 +188,7 @@ export interface EngineSession {
   readonly steer?: (input: TurnInput) => Effect.Effect<void, EngineError>;
   readonly setOptions?: (options: EngineRunOptions) => Effect.Effect<void, EngineError>;
   readonly turnEffort?: TurnEffortControl;
+  readonly compactIdle?: Effect.Effect<boolean, unknown>;
   readonly interrupt: (reason?: AbortSignal["reason"]) => Effect.Effect<void>;
   readonly respond: (
     requestId: EngineRequestId,
@@ -199,7 +201,13 @@ export interface EngineSession {
   readonly contextCurrent: Effect.Effect<boolean>;
 }
 
-export type GenerateKind = "title" | "rephrase" | "draft" | "commit-message" | "cook-assistant";
+export type GenerateKind =
+  | "title"
+  | "rephrase"
+  | "draft"
+  | "commit-message"
+  | "cook-assistant"
+  | "prompt-suggestion";
 
 export type GenerationProgress = Extract<
   EngineEvent,

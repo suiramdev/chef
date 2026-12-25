@@ -3,9 +3,9 @@ import { basename } from "node:path";
 
 import { Option, Schema } from "effect";
 
-import { execute } from "../forge/cli-tools";
 import { hasErrorCode } from "../shared/errors";
 import { type SkillLocation, SkillError, builtinSkillError, installedSkills } from "./catalog";
+import { npx } from "./npx";
 
 const terminalEscape = new RegExp(String.raw`\u001b\[[0-9;?]*[A-Za-z]`, "g");
 
@@ -53,11 +53,10 @@ async function runSkillsCli(
   };
 
   const run = cliQueue.then(() =>
-    execute("npx", ["--yes", "skills@1", ...args], {
+    npx(["--yes", "skills@1", ...args], {
       cwd: location.cliDirectory,
       timeout: 170_000,
       maxBuffer: 4 * 1024 * 1024,
-      encoding: "utf8",
       signal,
       env,
     }),

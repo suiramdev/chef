@@ -133,6 +133,7 @@ try {
     name: "Chef",
     appVersion: desktopManifest.version,
     electronVersion,
+    win32metadata: { CompanyName: "Chef" },
     icon:
       process.platform === "darwin"
         ? [

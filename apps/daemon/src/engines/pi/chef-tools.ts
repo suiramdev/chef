@@ -49,9 +49,13 @@ export const chefTools: ReadonlyMap<string, readonly string[]> = new Map([
   ["Write", ["write"]],
 ]);
 
-const chefNames: ReadonlyMap<string, string> = new Map(
-  [...chefTools].flatMap(([chef, names]) => names.map((name) => [name, chef] as const)),
-);
+const chefNames: ReadonlyMap<string, string> = new Map([
+  ...[...chefTools].flatMap(([chef, names]) => names.map((name) => [name, chef] as const)),
+  ["antigravity_command", "Bash"],
+  ["antigravity_edit", "Edit"],
+  ["antigravity_read", "Read"],
+  ["antigravity_search", "Grep"],
+]);
 
 const questionToolName = "ask_user_question";
 const effortToolName = "set_effort";
@@ -60,10 +64,10 @@ export const messageToolName = "send_message";
 
 const sentMessageLimit = 32768;
 
-const commandTools: ReadonlySet<string> = new Set(["bash", "powershell"]);
-const editTools: ReadonlySet<string> = new Set(["edit", "write"]);
-const lookupTools: ReadonlySet<string> = new Set(["read", "ls"]);
-const searchTools: ReadonlySet<string> = new Set(["grep", "find"]);
+const commandTools: ReadonlySet<string> = new Set(["bash", "powershell", "antigravity_command"]);
+const editTools: ReadonlySet<string> = new Set(["edit", "write", "antigravity_edit"]);
+const lookupTools: ReadonlySet<string> = new Set(["read", "ls", "antigravity_read"]);
+const searchTools: ReadonlySet<string> = new Set(["grep", "find", "antigravity_search"]);
 
 // SAFETY: showing an interface only adds to the thread, so, like the reference, it never waits on an approval. Starting sub-agents doesn't either: each sub-agent's own commands and edits ask under the chat's approval mode.
 const answeredTools: ReadonlySet<string> = new Set([
@@ -465,12 +469,13 @@ export const tasksTool = (
 });
 
 export interface ChefMessenger {
-  readonly send: (text: string) => string | undefined;
+  readonly send: (text: string, workDone?: boolean) => string | undefined;
 }
 
 const SentMessage = Schema.Struct({
   text: Schema.String,
   final: Schema.optional(Schema.Boolean),
+  workDone: Schema.optional(Schema.Boolean),
 });
 
 const decodeSentMessage = Schema.decodeUnknownEffect(SentMessage);
@@ -498,19 +503,24 @@ export const messageTool = (messenger: ChefMessenger): PiTool => ({
         description:
           "true for your last message of this reply; the run ends right after it. Leave it out for an acknowledgement or a message mid-task.",
       },
+      workDone: {
+        type: "boolean",
+        description:
+          "true, together with final, when you consider the work you were assigned finished: Chef then suggests opening or merging its pull request. Keep setting it on later replies while the work stays finished. Leave it out when work remains, you are blocked, or you need an answer from the user.",
+      },
     },
   },
   execute: (_toolCallId, params) =>
     runPromise(
       Effect.gen(function* () {
-        const { text: message } = yield* decodeSentMessage(params);
+        const { text: message, workDone } = yield* decodeSentMessage(params);
         const trimmed = message.trim();
 
         const refusal = !trimmed
           ? "The message is empty, so nothing was sent. Write the message in text."
           : trimmed.length > sentMessageLimit
             ? `The message is longer than ${sentMessageLimit} characters, so nothing was sent. Split it into several ${messageToolName} calls, one topic each.`
-            : messenger.send(trimmed);
+            : messenger.send(trimmed, workDone);
 
         // SAFETY: final is read where the batch finishes (openPiSession), which ends the run once every message of the batch is delivered.
         return refusal === undefined
@@ -527,7 +537,7 @@ ${messageToolName} is your only way to talk to the user: each call shows one cha
 - When the request needs work (reading files, running commands, several steps), send a short acknowledgement of what you'll do in the same response as your first other tool call, not as a step of its own. When you can answer at once, skip it and send only the answer.
 - While you work, do not report progress. Message the user only when you need their attention: a blocker you cannot resolve yourself, or something they must see or do.
 - Finish with your result in ${messageToolName}. Split a long result into a few messages, one topic each. Never repeat what an earlier message already said.
-- Send your last message with final set to true: the run ends right after it, so nothing you write afterwards is read.
+- Send your last message with final set to true: the run ends right after it, so nothing you write afterwards is read. Add workDone when you consider the work you were assigned finished.
 - To ask the user for a decision, use ${questionToolName} instead.
 </system_reminder>`;
 

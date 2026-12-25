@@ -1,5 +1,7 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -7,6 +9,9 @@ import { promisify } from "node:util";
 
 import { app, net } from "electron";
 import { constants, createWriteStream, promises as fs } from "original-fs";
+
+import { spawnInBackground } from "./background-process";
+import { windowsInstallScript } from "./windows-install-script";
 
 const run = promisify(execFile);
 const stagingPrefix = ".chef-update-";
@@ -29,19 +34,21 @@ export async function findInstallation(): Promise<Installation | null> {
           app: path.resolve(executable, "../.."),
           directory: path.resolve(executable, "../../.."),
         }
-      : process.platform === "linux"
-        ? { app: executable, directory: executable }
-        : null;
-
-  if (!installation) return null;
+      : { app: executable, directory: executable };
 
   return Promise.all([
     fs.access(installation.app, constants.W_OK),
-    fs.access(installation.directory, constants.W_OK),
+    canWriteTo(installation.directory),
   ]).then(
     () => installation,
     () => null,
   );
+}
+
+async function canWriteTo(directory: string): Promise<void> {
+  if (process.platform === "win32")
+    await fs.rmdir(await fs.mkdtemp(path.join(directory, stagingPrefix)));
+  else await fs.access(directory, constants.W_OK);
 }
 
 export async function clearStagedUpdates({ directory }: Installation): Promise<void> {
@@ -79,12 +86,25 @@ async function unpack(
   if (process.platform === "darwin") {
     await run("ditto", ["-x", "-k", archive, unpacked]);
     await checkSignature(installation.app, path.join(unpacked, "Chef.app"));
-  } else await run("tar", ["-xzf", archive, "-C", unpacked, "--strip-components=1"]);
+  } else if (process.platform === "win32")
+    await run(
+      path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe"),
+      ["-xf", archive, "-C", unpacked, "--strip-components=1"],
+      { windowsHide: true },
+    );
+  else await run("tar", ["-xzf", archive, "-C", unpacked, "--strip-components=1"]);
 
   await fs.rm(archive);
 }
 
 export function restartAfterExit(): void {
+  if (process.platform === "win32") {
+    app.relaunch();
+    app.exit();
+
+    return;
+  }
+
   spawn(
     "/bin/sh",
     [
@@ -147,6 +167,44 @@ async function checkSignature(installed: string, update: string): Promise<void> 
 
   if (team && team !== (await signingTeam(update)))
     throw new Error("The update isn't signed by the developer of this app");
+}
+
+export async function replaceAfterExit(
+  installation: Installation,
+  staging: string,
+  failure: { readonly file: string; readonly content: string },
+): Promise<void> {
+  const script = path.join(staging, "install.ps1");
+
+  await fs.mkdir(path.join(staging, "old"));
+  await fs.writeFile(script, windowsInstallScript);
+
+  const helper = spawnInBackground(
+    path.join(
+      process.env.SystemRoot ?? "C:\\Windows",
+      "System32/WindowsPowerShell/v1.0/powershell.exe",
+    ),
+    ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script],
+    {
+      cwd: tmpdir(),
+      env: {
+        ...process.env,
+        CHEF_UPDATE_PID: String(process.pid),
+        CHEF_UPDATE_APP: installation.app,
+        CHEF_UPDATE_STAGING: staging,
+        CHEF_UPDATE_EXECUTABLE: process.execPath,
+        CHEF_UPDATE_ARGUMENTS: process.argv
+          .slice(1)
+          .map((argument) => `"${argument}"`)
+          .join(" "),
+        CHEF_UPDATE_FAILURE_FILE: failure.file,
+        CHEF_UPDATE_FAILURE: failure.content,
+      },
+    },
+  );
+
+  await once(helper, "spawn");
+  app.exit();
 }
 
 export async function applyUpdate(installation: Installation, staging: string): Promise<void> {

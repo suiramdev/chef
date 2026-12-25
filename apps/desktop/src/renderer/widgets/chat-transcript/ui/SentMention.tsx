@@ -5,6 +5,7 @@ import { IconAddImage } from "@pixilui/icons/react/add-image";
 import { IconAgent } from "@pixilui/icons/react/agent";
 import { IconAi } from "@pixilui/icons/react/ai";
 import { IconChat } from "@pixilui/icons/react/chat";
+import { IconConnector } from "@pixilui/icons/react/connector";
 import { IconFile } from "@pixilui/icons/react/file";
 import { IconFolderOpen } from "@pixilui/icons/react/folder-open";
 import { IconFolders } from "@pixilui/icons/react/folders";
@@ -24,6 +25,7 @@ const kindIcons: Record<ComposerMentionData["kind"], ReactNode> = {
   folder: <IconFolderOpen />,
   file: <IconFile />,
   skill: <IconAi />,
+  connector: <IconConnector />,
   mission: <IconChat />,
   message: <IconReply />,
   image: <IconAddImage />,

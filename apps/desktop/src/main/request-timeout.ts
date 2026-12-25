@@ -30,6 +30,7 @@ const timeouts: Partial<Record<Command["type"], number>> = {
   "read-workspace-file": 30_000,
   "write-workspace-file": 30_000,
   "rephrase-prompt": 120_000,
+  "suggest-prompt": 75_000,
   "generate-commit-message": 120_000,
   "cook-assistant-turn": 150_000,
   "install-skill": 180_000,

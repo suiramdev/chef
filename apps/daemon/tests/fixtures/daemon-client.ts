@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
+import { cp } from "node:fs/promises";
 import { createConnection } from "node:net";
 import path from "node:path";
 
@@ -24,6 +25,15 @@ export type Daemon = {
 };
 
 const daemonEntry = process.argv[2]!;
+const marketplace = process.env.CHEF_TEST_MARKETPLACE;
+
+export const downloadedMarketplace = (dataDir: string) => path.join(dataDir, "marketplace-catalog");
+
+async function addMarketplace(dataDir: string): Promise<void> {
+  if (marketplace !== undefined)
+    await cp(marketplace, downloadedMarketplace(dataDir), { recursive: true });
+}
+
 const decodeId = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String }));
 
 async function stopDaemon(daemon: ChildProcess): Promise<void> {
@@ -112,17 +122,20 @@ export const withDaemon = <A, E>(
   use: (daemon: Daemon) => Effect.Effect<A, E>,
 ) =>
   Effect.acquireUseRelease(
-    Effect.sync(() =>
-      spawn(process.execPath, [daemonEntry], {
+    Effect.promise(async () => {
+      if (environment.CHEF_MARKETPLACE_URL === undefined) await addMarketplace(dataDir);
+
+      return spawn(process.execPath, [daemonEntry], {
         stdio: "ignore",
         env: {
           CHEF_CONNECTOR_CATALOG_URL: "http://127.0.0.1:9/catalog.json",
+          CHEF_MARKETPLACE_URL: "http://127.0.0.1:9/marketplace.json",
           ...environment,
           CHEF_DATA_DIR: dataDir,
           CHEF_PROJECTS_DIR: path.join(dataDir, "projects"),
         },
-      }),
-    ),
+      });
+    }),
     (daemon) =>
       use({
         unix: () =>

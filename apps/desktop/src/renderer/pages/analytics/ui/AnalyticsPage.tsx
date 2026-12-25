@@ -1,3 +1,4 @@
+import { coffeeComparison, facts } from "@chef/client-runtime/spending-facts";
 import type { GenerationKind, Spending } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { Card, CardContent, CardDescription, CardHeader } from "@chef/ui/components/card";
@@ -30,7 +31,6 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useState, type ComponentType, type CSSProperties, type ReactNode } from "react";
 
 import { desktop, useDesktopState } from "../../../shared/api";
-import { coffeeComparison, facts } from "../model/facts";
 
 import "./analytics.css";
 
@@ -96,6 +96,12 @@ const kinds: Record<
     icon: IconAgentTeam,
     swatch: "bg-chart-5",
     describe: (count) => `${plural(count, "answer")} toward a new cook`,
+  },
+  "prompt-suggestion": {
+    label: "Prompt suggestions",
+    icon: IconEnhance,
+    swatch: "bg-chart-2",
+    describe: (count) => `${plural(count, "next prompt")} suggested`,
   },
 };
 

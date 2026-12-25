@@ -3,24 +3,98 @@
     "name": "Chef",
     "slug": "chef-mobile",
     "scheme": "chef",
-    "version": "0.0.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "dark",
-    "backgroundColor": "#0a0a0a",
-    "ios": { "supportsTablet": false, "bundleIdentifier": "dev.chef.mobile" },
-    "android": { "package": "dev.chef.mobile" },
-    "web": { "bundler": "metro", "output": "single" },
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#fafafa",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "dev.chef.mobile",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true,
+          "NSAllowsLocalNetworking": true
+        },
+        "NSLocalNetworkUsageDescription": "Chef connects to the computers you pair with this phone."
+      }
+    },
+    "android": {
+      "package": "dev.chef.mobile",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon-android.png",
+        "monochromeImage": "./assets/icon-android.png",
+        "backgroundColor": "#181818"
+      },
+      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"]
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    },
     "plugins": [
       "expo-router",
       "expo-secure-store",
+      "expo-web-browser",
+      "expo-image",
+      "expo-status-bar",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/icon-notification.png",
+          "color": "#181818",
+          "defaultChannel": "missions"
+        }
+      ],
+      [
+        "expo-font",
+        {
+          "fonts": [
+            "./assets/fonts/Allo-Regular.ttf",
+            "./assets/fonts/Allo-Medium.ttf",
+            "./assets/fonts/Allo-SemiBold.ttf",
+            "./assets/fonts/Allo-Bold.ttf"
+          ]
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash.png",
+          "imageWidth": 120,
+          "backgroundColor": "#fafafa",
+          "dark": {
+            "image": "./assets/splash-dark.png",
+            "backgroundColor": "#171717"
+          }
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Chef attaches the photos you pick to your message.",
+          "cameraPermission": "Chef uses the camera to read a pairing code.",
+          "microphonePermission": false
+        }
+      ],
       [
         "expo-camera",
         {
-          "cameraPermission": "Chef utilise la caméra pour scanner le QR code d'appairage.",
+          "cameraPermission": "Chef uses the camera to read a pairing code.",
           "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
         }
       ]
     ],
-    "experiments": { "typedRoutes": false }
+    "experiments": {
+      "typedRoutes": false
+    },
+    "icon": "./assets/icon.png"
   }
 }

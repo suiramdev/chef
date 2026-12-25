@@ -1458,7 +1458,7 @@ describe("Pi questions and delegation", () => {
       pi.faux.setResponses([
         answer(pi.calls, calling("send_message", { text: "READY", final: true })),
         answer(pi.calls, calling("send_message", { text: "   ", final: true })),
-        answer(pi.calls, calling("send_message", { text: "Basil.", final: true })),
+        answer(pi.calls, calling("send_message", { text: "Basil.", final: true, workDone: true })),
       ]);
 
       const ended = await turn(pi.input({ messaging: true }), "Reply READY.");
@@ -1480,7 +1480,7 @@ describe("Pi questions and delegation", () => {
       ]);
 
       expect(refused.events.filter((event) => event.type === "message.sent")).toEqual([
-        { type: "message.sent", text: "Basil." },
+        { type: "message.sent", text: "Basil.", workDone: true },
       ]);
 
       expect(pi.faux.getPendingResponseCount()).toBe(0);

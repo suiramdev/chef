@@ -46,7 +46,9 @@ export const marketplaceCommand: Handler<CommandOf<(typeof types)[number]>> = (
         ),
       );
 
-    const catalog = yield* attempt(() => marketplace.catalog());
+    const catalog = yield* attempt(() =>
+      marketplace.catalog({ retry: command.type === "marketplace" && command.retry === true }),
+    );
 
     send({ id, type: "marketplace", catalog });
 

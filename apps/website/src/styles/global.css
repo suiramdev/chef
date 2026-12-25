@@ -5,6 +5,7 @@
   --ink: #181818;
   --cotton: #f3f1ec;
   --line: oklch(0.922 0 0);
+  --quiet: oklch(0.5 0 0);
   --ring: oklch(0.708 0 0);
   --agent-violet: #8969fa;
   --agent-yellow: #edbe32;

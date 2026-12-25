@@ -9,6 +9,7 @@ import {
   applyUpdate,
   clearStagedUpdates,
   findInstallation,
+  replaceAfterExit,
   restartAfterExit,
   stageUpdate,
   type Installation,
@@ -181,14 +182,25 @@ export async function startUpdates(options: {
     );
   };
 
-  const install = async () => {
-    if (update.status !== "ready" || !installation || !staged) return;
+  const install = async (): Promise<void> => {
+    if (update.status !== "ready" || !installation || !staged) return restartAfterExit();
     const { version } = update;
+
+    if (process.platform === "win32") {
+      await options.stopDaemon();
+
+      return replaceAfterExit(installation, staged, {
+        file: options.file,
+        content: JSON.stringify({ ...record, failed: version }),
+      });
+    }
 
     await applyUpdate(installation, staged).then(options.stopDaemon, async (error: Error) => {
       console.warn("Could not install the update:", error.message);
       await save({ ...record, failed: version });
     });
+
+    restartAfterExit();
   };
 
   ipcMain.handle("chef:app-update", () => update);
@@ -210,9 +222,10 @@ export async function startUpdates(options: {
   app.on("will-quit", (event) => {
     if (!installing) return;
     event.preventDefault();
-    void install()
-      .catch((error: Error) => console.warn("Could not stop the local service:", error.message))
-      .finally(restartAfterExit);
+    void install().catch((error: Error) => {
+      console.warn("Could not finish the update:", error.message);
+      restartAfterExit();
+    });
   });
 
   if (releases) {

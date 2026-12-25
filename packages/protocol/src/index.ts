@@ -52,6 +52,7 @@ import {
   ForgeItemDetail,
   ForgeItemFile,
   ForgeItems,
+  ForgeItemKind,
   ForgeItemScope,
   ForgeItemTarget,
   ForgeRepositoryChoices,
@@ -125,6 +126,7 @@ export const Snapshot = Schema.Struct({
   activity: Schema.Array(MissionActivity),
   chatActivity: Schema.Array(AgentChatActivity),
   waitingApprovals: Schema.Array(WaitingApproval),
+  compactingThreadIds: Schema.optional(Schema.Array(ThreadId)),
   lastProjectId: Schema.NullOr(ProjectId),
   lastMissionId: Schema.NullOr(MissionId),
   projectsDirectory: Schema.String,
@@ -138,6 +140,7 @@ export const Snapshot = Schema.Struct({
   defaultBotId: Schema.NullOr(BotId),
   mcpServers: Schema.Array(McpServer),
   connectorUpdates: Schema.optional(ConnectorUpdates),
+  marketplaceRevision: Schema.optional(Schema.String),
 });
 
 export type Snapshot = typeof Snapshot.Type;
@@ -537,6 +540,13 @@ export const RephrasePromptCommand = Schema.Struct({
 
 export type RephrasePromptCommand = typeof RephrasePromptCommand.Type;
 
+export const SuggestPromptCommand = Schema.Struct({
+  type: Schema.Literal("suggest-prompt"),
+  threadId: ThreadId,
+});
+
+export type SuggestPromptCommand = typeof SuggestPromptCommand.Type;
+
 export const ImproveDraftCommand = Schema.Struct({
   type: Schema.Literal("improve-draft"),
   requestId: UUID,
@@ -770,7 +780,10 @@ export type PiExtensionCommand = typeof PiExtensionCommand.Type;
 const MarketplaceTarget = { kind: MarketplaceKind, slug: MarketplaceSlug };
 
 export const MarketplaceCommand = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("marketplace") }),
+  Schema.Struct({
+    type: Schema.Literal("marketplace"),
+    retry: Schema.optional(Schema.Boolean),
+  }),
   Schema.Struct({
     type: Schema.Literal("read-marketplace-file"),
     slug: MarketplaceSlug,
@@ -1147,6 +1160,7 @@ export const Command = Schema.Union([
   Schema.Struct({ type: Schema.Literal("list-skills"), scope: Schema.optional(SkillListScope) }),
   RephrasePromptCommand,
   Schema.Struct({ type: Schema.Literal("cancel-rephrase"), rephraseId: UUID }),
+  SuggestPromptCommand,
   ImproveDraftCommand,
   Schema.Struct({ type: Schema.Literal("cancel-draft-improvement"), requestId: UUID }),
   GenerateCommitMessageCommand,
@@ -1168,6 +1182,7 @@ export const Command = Schema.Union([
     type: Schema.Literal("search-forge-items"),
     projectId: Schema.NullOr(ProjectId),
     query: Schema.String.check(Schema.isMaxLength(512)),
+    kind: Schema.optional(ForgeItemKind),
   }),
   Schema.Struct({ type: Schema.Literal("forge-item"), item: ForgeItemTarget }),
   Schema.Struct({ type: Schema.Literal("forge-item-files"), item: ForgeItemTarget }),
@@ -1270,6 +1285,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "delete-draft": "operate",
   "rephrase-prompt": "operate",
   "cancel-rephrase": "operate",
+  "suggest-prompt": "operate",
   "improve-draft": "operate",
   "cancel-draft-improvement": "operate",
   "generate-commit-message": "operate",
@@ -1655,6 +1671,11 @@ export const Response = Schema.Union([
     mentions: Schema.Array(RephrasedMention),
   }),
   Schema.Struct({ id: Schema.String, type: Schema.Literal("rephrase-cancelled") }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("prompt-suggested"),
+    prompt: Schema.NullOr(Schema.String),
+  }),
   Schema.Struct({ id: Schema.String, type: Schema.Literal("draft-improvement-cancelled") }),
   Schema.Struct({
     id: Schema.String,

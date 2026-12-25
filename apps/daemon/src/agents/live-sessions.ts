@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { Effect, Exit, Option, Scope } from "effect";
+import { log } from "evlog";
 
 import type { EngineDriver, EngineError, EngineSession, OpenSessionInput } from "../engines/engine";
 import type {
@@ -21,6 +22,7 @@ export interface SessionOwner {
   readonly threadId: string;
   readonly missionId: string | null;
   readonly agent?: string;
+  readonly compacted?: () => Promise<void>;
 }
 
 export interface SessionKeep extends SessionOwner {
@@ -38,12 +40,14 @@ interface Entry {
   readonly key: string;
   readonly threadId: string;
   readonly missionId: string | null;
+  readonly agent: string | undefined;
   readonly fingerprint: string;
   readonly scope: Scope.Closeable;
   readonly bindings: RunBindings;
   session: EngineSession | undefined;
   leased: boolean;
   stale: boolean;
+  compacting: boolean;
   closing: Promise<void> | undefined;
   lastUsed: number;
   timer: ReturnType<typeof setTimeout> | undefined;
@@ -129,11 +133,25 @@ export class LiveSessions {
   private readonly entries = new Map<string, Entry>();
   private readonly idleMs: number;
   private readonly capacity: number;
+  private readonly compactionChanged: () => void;
   private closed = false;
 
-  constructor(options: { readonly idleMs?: number; readonly capacity?: number } = {}) {
+  constructor(
+    options: {
+      readonly idleMs?: number;
+      readonly capacity?: number;
+      readonly compactionChanged?: () => void;
+    } = {},
+  ) {
     this.idleMs = options.idleMs ?? defaultIdleMs;
     this.capacity = options.capacity ?? defaultCapacity;
+    this.compactionChanged = options.compactionChanged ?? (() => undefined);
+  }
+
+  compactingThreadIds(): string[] {
+    return [...this.entries.values()].flatMap(({ compacting, agent, threadId }) =>
+      compacting && agent === undefined ? [threadId] : [],
+    );
   }
 
   // SAFETY: the returned session belongs to the caller's scope for one run; closing that scope hands it back instead of closing it.
@@ -162,7 +180,7 @@ export class LiveSessions {
           (yield* session.contextCurrent)
         ) {
           this.take(current, input);
-          yield* Effect.addFinalizer(() => this.release(current));
+          yield* Effect.addFinalizer(() => this.release(current, owner));
 
           if (input.options.effort && session.setOptions)
             yield* session.setOptions({ model: null, effort: input.options.effort });
@@ -177,12 +195,14 @@ export class LiveSessions {
         key,
         threadId: owner.threadId,
         missionId: owner.missionId,
+        agent: owner.agent,
         fingerprint,
         scope: yield* Scope.make(),
         bindings: {},
         session: undefined,
         leased: false,
         stale: false,
+        compacting: false,
         closing: undefined,
         lastUsed: Date.now(),
         timer: undefined,
@@ -191,7 +211,7 @@ export class LiveSessions {
       this.entries.set(key, entry);
       this.take(entry, input);
       // SAFETY: registered before opening, so a Stop that abandons the opening still closes what it started.
-      yield* Effect.addFinalizer(() => this.release(entry));
+      yield* Effect.addFinalizer(() => this.release(entry, owner));
 
       const session = yield* driver
         .openSession({
@@ -200,6 +220,12 @@ export class LiveSessions {
           missions: input.missions && forwardedMissions(entry.bindings),
           messages: input.messages && forwardedMessages(entry.bindings),
           subagents: input.subagents && forwardedSubagents(entry.bindings),
+          onCompacting: (compacting) => {
+            if (entry.compacting === compacting) return;
+
+            entry.compacting = compacting;
+            this.compactionChanged();
+          },
         })
         .pipe(Scope.provide(entry.scope));
 
@@ -254,7 +280,7 @@ export class LiveSessions {
     });
   }
 
-  private release(entry: Entry): Effect.Effect<void> {
+  private release(entry: Entry, owner: SessionOwner): Effect.Effect<void> {
     return Effect.gen({ self: this }, function* () {
       entry.leased = false;
       entry.bindings.effortControl = undefined;
@@ -280,7 +306,21 @@ export class LiveSessions {
       yield* Effect.forEach(idle.slice(0, Math.max(0, idle.length - this.capacity)), (oldest) =>
         this.drop(oldest),
       );
+
+      this.compact(entry, owner);
     });
+  }
+
+  private compact(entry: Entry, owner: SessionOwner) {
+    const compactIdle = entry.session?.compactIdle;
+
+    if (!compactIdle || entry.closing) return;
+
+    void Effect.runPromise(compactIdle)
+      .then((compacted) => (compacted ? owner.compacted?.() : undefined))
+      .catch((cause: unknown) =>
+        log.warn({ action: "background_compaction_failed", error: String(cause) }),
+      );
   }
 
   private retire(entries: ReadonlyArray<Entry>): Promise<void> {

@@ -1,3 +1,4 @@
+import { plural } from "@chef/client-runtime/plural";
 import { Button } from "@chef/ui/components/button";
 import { Label } from "@chef/ui/components/label";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@chef/ui/components/popover";
@@ -7,7 +8,6 @@ import { Textarea } from "@chef/ui/components/textarea";
 import { useId, useState } from "react";
 
 import { userMessage } from "../../../shared/api";
-import { plural } from "../../../shared/lib/plural";
 import { useReviewDrafts, useReviewDraftStore } from "../model/review-drafts";
 import { useItem, type PullRequestDetail } from "./item-context";
 

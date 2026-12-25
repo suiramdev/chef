@@ -1,3 +1,4 @@
+import { formatByteSize } from "@chef/client-runtime/format-bytes";
 import type { Mission, WorkspaceFile } from "@chef/domain";
 import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Button } from "@chef/ui/components/button";
@@ -13,7 +14,6 @@ import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode 
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-import { formatByteSize } from "../../../shared/lib/format-bytes";
 import { fileKey, useFileEdits } from "../model/file-edits";
 import type { OpenFile } from "../model/file-explorer";
 import { MediaViewer } from "./MediaViewer";

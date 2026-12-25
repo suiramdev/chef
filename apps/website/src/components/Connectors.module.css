@@ -1,0 +1,37 @@
+.connectors {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px 16px;
+  padding-block: 8px;
+  list-style: none;
+}
+
+.connector {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 500;
+}
+
+.logo {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+}
+
+@media (min-width: 761px) {
+  .connectors {
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 36px 24px;
+  }
+
+  .connector {
+    gap: 14px;
+    font-size: 20px;
+  }
+
+  .logo {
+    width: 32px;
+    height: 32px;
+  }
+}

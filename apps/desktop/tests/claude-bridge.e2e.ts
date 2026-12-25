@@ -5,7 +5,7 @@ import type { Command, Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
-import { openInstalled } from "./desktop-fixture";
+import { chefCatalog, openInstalled } from "./desktop-fixture";
 import { choosePi, withPiDesktop } from "./pi-fixture";
 
 async function request(window: Page, command: Command): Promise<Reply> {
@@ -31,7 +31,7 @@ test("A conversation on the Claude bridge answers through the user's claude", as
 
     await dialog
       .getByLabel("Source", { exact: true })
-      .fill(path.resolve(__dirname, "../../../extensions/chef-claude-bridge"));
+      .fill(path.join(chefCatalog, "extensions", "chef-claude-bridge"));
 
     await dialog.getByRole("button", { name: "Install", exact: true }).click();
 

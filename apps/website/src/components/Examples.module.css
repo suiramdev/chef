@@ -1,0 +1,17 @@
+.examples {
+  display: grid;
+  gap: 18px;
+  padding-block: 8px;
+  line-height: 1.4;
+  list-style: none;
+}
+
+.name {
+  font-weight: 600;
+}
+
+@media (min-width: 761px) {
+  .examples {
+    font-size: 20px;
+  }
+}

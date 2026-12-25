@@ -9,10 +9,18 @@ import { type DesktopFixture, withDesktop } from "./desktop-fixture";
 import { closeMissionSidebar } from "./mission-sidebar";
 import { createTeam, piAccount } from "./pi-fixture";
 import { firstUserText, startPiModelServer, steps, submit } from "./pi-model-server";
+import { type Area, ScreenRecording } from "./screen-recording";
 
 const captures = path.resolve(process.cwd(), "../website/src/assets/app");
 
 const model = { id: "claude-opus", name: "Claude Opus", reasoning: true };
+
+const provider = {
+  provider: "anthropic",
+  name: "Anthropic",
+  apiKey: "sk-fixture",
+  models: [model],
+};
 
 const recipePage = `export function RecipePage({ recipe }: Props) {
   return (
@@ -102,13 +110,6 @@ async function createRepository(repository: string) {
   );
 }
 
-interface Area {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
 async function settled(window: Page) {
   await window.evaluate(() => document.fonts.ready);
   await window.waitForFunction(
@@ -182,10 +183,29 @@ async function capture(
   }
 }
 
-test("the landing page shows the app as it is", async () => {
+async function createCookbook(desktop: DesktopFixture, window: Page) {
+  const repository = path.join(desktop.directory, "cookbook");
+
+  await createRepository(repository);
+  await createTeam(window);
+
+  const project = await request(window, {
+    type: "create-project",
+    name: "Cookbook",
+    sources: [{ type: "local", path: repository }],
+  });
+
+  if (project.type !== "project-created") throw new Error("Expected a Project");
+
+  return project;
+}
+
+test.beforeAll(async () => {
   await rm(captures, { recursive: true, force: true });
   await mkdir(captures, { recursive: true });
+});
 
+test("the landing page shows the app as it is", async () => {
   const server = await startPiModelServer();
 
   server.generate("title", (sent) => {
@@ -232,16 +252,7 @@ test("the landing page shows the app as it is", async () => {
   );
 
   await withDesktop(async (desktop) => {
-    await server.writeModelsJson(desktop.dataDirectory, {
-      provider: "anthropic",
-      name: "Anthropic",
-      apiKey: "sk-fixture",
-      models: [model],
-    });
-
-    const repository = path.join(desktop.directory, "cookbook");
-
-    await createRepository(repository);
+    await server.writeModelsJson(desktop.dataDirectory, provider);
 
     const window = await desktop.launch();
 
@@ -250,15 +261,7 @@ test("the landing page shows the app as it is", async () => {
     const modelId = `anthropic/${model.id}`;
     const account = await piAccount(window, modelId);
 
-    await createTeam(window);
-
-    const project = await request(window, {
-      type: "create-project",
-      name: "Cookbook",
-      sources: [{ type: "local", path: repository }],
-    });
-
-    if (project.type !== "project-created") throw new Error("Expected a Project");
+    const project = await createCookbook(desktop, window);
 
     for (const { prompt, title, owner } of Object.values(missions)) {
       const started = await request(window, {
@@ -338,3 +341,93 @@ test("the landing page shows the app as it is", async () => {
     server.release("share");
   }).finally(() => server.close());
 });
+
+const recordings = [
+  {
+    name: "composer",
+    window: { width: 2560, height: 1720 },
+    around: { left: 48, top: 161, width: 816, height: 336 },
+  },
+  {
+    name: "composer-phone",
+    window: { width: 800, height: 1720 },
+    around: { left: 12, top: 159, width: 358, height: 371 },
+  },
+];
+
+for (const recorded of recordings) {
+  test(`the landing page plays Rephrase in the app: ${recorded.name}`, async () => {
+    const server = await startPiModelServer();
+
+    server.generate("rephrase", () => ({
+      ...submit({
+        prompt:
+          "In ⟦1⟧, let people change the number of servings, and scale the ingredient amounts to match.",
+      }),
+      chunks: [{ hold: "rephrase" }],
+    }));
+
+    await withDesktop(async (desktop) => {
+      await server.writeModelsJson(desktop.dataDirectory, provider);
+
+      const window = await desktop.launch();
+
+      await window.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+      await piAccount(window, `anthropic/${model.id}`);
+      await createCookbook(desktop, window);
+      await window.getByRole("link", { name: "New mission", exact: true }).click();
+      await desktop.resize(recorded.window.width, recorded.window.height, 2);
+
+      const form = window.getByRole("form", { name: "New mission", exact: true });
+      const prompt = form.getByLabel("Prompt", { exact: true });
+      const rephrase = form.getByRole("button", { name: "Rephrase prompt", exact: true });
+
+      await expect(window.getByText("New worktree", { exact: true })).toBeVisible();
+
+      await prompt.evaluate((element) => element.setAttribute("spellcheck", "false"));
+      await prompt.click();
+      await settled(window);
+
+      const composer = await form.boundingBox();
+
+      if (!composer) throw new Error("Expected the composer");
+
+      const { left, top, width, height } = recorded.around;
+      const area = { x: composer.x - left, y: composer.y - top, width, height };
+      const recording = new ScreenRecording(desktop, window, area, test.info().outputPath());
+
+      const type = async (text: string) => {
+        for (const character of text) {
+          await window.keyboard.type(character);
+          await recording.frame(45);
+        }
+      };
+
+      await recording.frame(700);
+      await type("in @Recipe");
+
+      await expect(window.getByRole("option", { name: /RecipePage/ })).toBeVisible();
+
+      await recording.frame(800);
+      await prompt.press("Enter");
+      await type("let ppl change nb of servings + scale ingredients");
+      await recording.frame(700);
+      await rephrase.hover();
+      await recording.live(400);
+      await rephrase.click();
+      await window.mouse.move(0, 0);
+      await recording.live(1900);
+      server.release("rephrase");
+
+      await expect(prompt).toContainText("let people change the number of servings");
+
+      await recording.live(1400);
+      await recording.frame(3000);
+      await recording.save(path.join(captures, `${recorded.name}.gif`));
+
+      await capture(desktop, window, area, [
+        { name: `${recorded.name}-still.webp`, width: width * 2, height: height * 2 },
+      ]);
+    }).finally(() => server.close());
+  });
+}

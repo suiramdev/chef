@@ -1,3 +1,7 @@
+import { autoEffortLabel, effortLabels } from "@chef/client-runtime/agent-models";
+import { missionOwner } from "@chef/client-runtime/mission-owner";
+import { formatCompactRelativeTime, formatFullDate } from "@chef/client-runtime/relative-time";
+import { missionRunSettings } from "@chef/client-runtime/run-settings";
 import type { Mission, Project } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -21,20 +25,14 @@ import { IconTokens } from "@pixilui/icons/react/tokens";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
-import { autoEffortLabel, effortLabels } from "../../../entities/agent-model";
 import { useAccountModels } from "../../../features/select-model";
-import { missionOwner, OwnerIcon } from "../../../features/select-owner";
+import { OwnerIcon } from "../../../features/select-owner";
 import { useDesktopState } from "../../../shared/api";
-import {
-  formatCompactRelativeTime,
-  formatFullDate,
-  useMinuteClock,
-} from "../../../shared/lib/relative-time";
+import { useMinuteClock } from "../../../shared/lib/relative-time";
 import { useEnvironmentStore } from "../../../shared/model";
 import { DetailRow } from "../../../shared/ui/detail-row";
 import { MissionDropdownMenuItems, useMissionMenu } from "../../../widgets/mission-actions";
 import { useMissionUsageTotal, type MissionThreadUsage } from "../model/mission-thread-usage";
-import { missionRunSettings } from "../model/run-settings";
 import { MissionCostButton, missionTokens, MissionUsageDetails } from "./MissionUsage";
 import { MissionWorkspaces } from "./MissionWorkspaces";
 

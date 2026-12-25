@@ -1,5 +1,7 @@
+import { traceToolKind } from "@chef/client-runtime/agent-trace";
+import { type ThreadProjection } from "@chef/client-runtime/thread-projection";
+
 import type { AgentMood } from "../../../shared/ui/agent-avatar";
-import { type ThreadProjection, traceToolKind } from "../../../widgets/chat-transcript";
 
 const lookingAround: ReadonlySet<ReturnType<typeof traceToolKind>> = new Set([
   "read",

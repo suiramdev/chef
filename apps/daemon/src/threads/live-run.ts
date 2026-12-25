@@ -60,6 +60,7 @@ export interface RunHost {
   learn(run: LiveRun, input: Omit<AgentChangesInput, "runId">): Promise<boolean>;
   closing(): boolean;
   emit(run: LiveRun, events: readonly EventBody[]): Promise<void>;
+  compacted(run: LiveRun): Promise<void>;
   endResponse(run: LiveRun, messageId: string, text: string): Promise<EventBody>;
   exclusively<T>(missionId: string, work: () => Promise<T>): Promise<T>;
   steerable(run: LiveRun): void;

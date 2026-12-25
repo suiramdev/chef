@@ -12,7 +12,7 @@
     "./tooling/stage-runtime": "./tooling/stage-runtime.mjs"
   },
   "scripts": {
-    "build": "node tooling/native-modules.mjs && bun build src/index.ts --target=node --outfile=dist/index.js --external better-sqlite3 --external node-pty --external @napi-rs/keyring --external @earendil-works/pi-coding-agent --external @earendil-works/pi-mcp",
+    "build": "node tooling/native-modules.mjs && bun build src/index.ts --target=node --outfile=dist/index.js --external better-sqlite3 --external node-pty --external @napi-rs/keyring --external @earendil-works/pi-coding-agent --external @earendil-works/pi-mcp --external @earendil-works/pi-ai/providers/google-ai-ultra --external @earendil-works/pi-ai/api/google-generative-ai.lazy '--env=CHEF_GOOGLE_*'",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "pair-link": "node tooling/pair-link.mjs",
     "openui-reference": "node tooling/openui-reference.mjs",
@@ -35,10 +35,13 @@
     "ws": "^8.18.3"
   },
   "devDependencies": {
+    "@agentclientprotocol/sdk": "2.16.0",
+    "@anthropic-ai/claude-agent-sdk": "0.3.321",
     "@openuidev/react-ui": "0.18.9",
     "@types/node": "^22.15.0",
     "@types/semver": "^7.8.0",
     "@types/ws": "^8.18.1",
-    "typescript": "^5.9.0"
+    "typescript": "^5.9.0",
+    "zod": "4.6.1"
   }
 }

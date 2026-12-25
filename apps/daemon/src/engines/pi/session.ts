@@ -14,6 +14,7 @@ import {
   type Scope,
   Stream,
 } from "effect";
+import { log } from "evlog";
 
 import type { AgentApprovalDecision, AgentApprovalRequest } from "../../agents/request";
 import { attempt, runPromise } from "../../shared/errors";
@@ -47,6 +48,13 @@ import {
   tasksTool,
   type ChefBridge,
 } from "./chef-tools";
+import {
+  compactionOverrides,
+  compactionWindow,
+  defaultPiCompaction,
+  exceedsBackgroundThreshold,
+  isVirtualModel,
+} from "./compaction";
 import { confirmNo, confirmYes, type PiDialogHandler } from "./extension-ui";
 import { interfaceStream } from "./interface-stream";
 import {
@@ -208,14 +216,19 @@ export const openPiSession = (
       );
     };
 
-    const gateSentMessage = (text: string): string | undefined => {
+    const gateSentMessage = (text: string, workDone?: boolean): string | undefined => {
       if (closed || !turn || turn.finishing || turn.interrupted)
         return "This turn has ended, so the message was not delivered.";
 
       if (hasOpenQuestion())
         return "This turn is waiting on the user's answer to your question, so this message was not delivered. Wait for their answer, then say this afterwards.";
 
-      Queue.offerUnsafe(queue, Envelope.Event({ event: { type: "message.sent", text } }));
+      Queue.offerUnsafe(
+        queue,
+        Envelope.Event({
+          event: { type: "message.sent", text, workDone },
+        }),
+      );
 
       return undefined;
     };
@@ -357,7 +370,7 @@ export const openPiSession = (
             Effect.ignore,
           );
 
-          if (opened.isStreaming)
+          if (!opened.isIdle)
             yield* attempt(() => opened.abort()).pipe(
               Effect.timeoutOrElse({ duration: abortGrace, orElse: () => Effect.void }),
               Effect.ignore,
@@ -483,10 +496,57 @@ export const openPiSession = (
       Effect.orElseSucceed((): ReadonlySet<string> => new Set()),
     );
 
-    const contextWindow = (provider: string, id: string) =>
-      assumedWindow.has(`${provider}/${id}`)
+    let compaction = defaultPiCompaction;
+    let compacting: Promise<boolean> = Promise.resolve(false);
+
+    const applyCompaction = async () => {
+      compaction = await pi.compaction();
+
+      session.settingsManager.applyOverrides({
+        compaction: {
+          modelOverrides: compactionOverrides(session.modelRuntime.getModels(), compaction.window),
+        },
+      });
+    };
+
+    const effectiveWindow = () =>
+      session.model && isVirtualModel(session.model) ? "model-max" : compaction.window;
+
+    const contextWindow = (provider: string, id: string) => {
+      const model = assumedWindow.has(`${provider}/${id}`)
         ? undefined
-        : session.modelRuntime.getModel(provider, id)?.contextWindow;
+        : session.modelRuntime.getModel(provider, id);
+
+      return model && compactionWindow(model.contextWindow, effectiveWindow());
+    };
+
+    const compactIdle = async (): Promise<boolean> => {
+      await applyCompaction();
+
+      const usage = session.getContextUsage();
+
+      if (
+        !compaction.background ||
+        closed ||
+        turn ||
+        !session.isIdle ||
+        !usage?.tokens ||
+        !exceedsBackgroundThreshold(usage.tokens, usage.contextWindow, effectiveWindow())
+      )
+        return false;
+
+      compacting = session.compact().then(
+        () => true,
+        (cause: unknown) => {
+          if (!closed)
+            log.warn({ action: "background_compaction_failed", error: failure(cause).message });
+
+          return false;
+        },
+      );
+
+      return compacting;
+    };
 
     let state = idlePiState;
     let announced = false;
@@ -575,6 +635,9 @@ export const openPiSession = (
     const unsubscribe = session.subscribe((event) => {
       streamedInterfaces.observe(event);
 
+      if (event.type === "compaction_start") input.onCompacting?.(true);
+      else if (event.type === "compaction_end") input.onCompacting?.(false);
+
       const record = Option.getOrUndefined(decodeRecord(event));
 
       if (!record) return;
@@ -595,7 +658,12 @@ export const openPiSession = (
       if (owner && Option.isSome(mapped.outcome)) finish(mapped.outcome.value, owner);
     });
 
-    yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        unsubscribe();
+        input.onCompacting?.(false);
+      }),
+    );
 
     // SAFETY: the engine prompt is Chef's wrapped text; only the user's own text, when it starts with a /name one of the session's extensions registered, runs that command instead, as in Pi itself. Nothing else dispatches or expands: no skill or template expands from the user's text.
     const extensionCommand = (input: TurnInput): string | undefined => {
@@ -611,6 +679,9 @@ export const openPiSession = (
       attempt(async () => {
         // SAFETY: session_start (extension startup, MCP connections) finishes before the first prompt, so extensions see the session they set up before any input or tool call.
         await bound;
+
+        await applyCompaction();
+        await compacting;
 
         // SAFETY: a kept session may still be settling its previous run or compacting after it; Pi refuses a prompt during compaction.
         await session.waitForIdle();
@@ -783,6 +854,7 @@ export const openPiSession = (
           if (options.effort) session.setThinkingLevel(yield* thinkingLevel(options.effort));
         }),
       turnEffort,
+      compactIdle: attempt(compactIdle),
       resumeToken: Effect.succeed(resumeToken),
       // SAFETY: a failed turn may have left Pi or its extensions in a state nothing tested, and a stop whose abort never settled still runs; both close instead of serving another turn.
       reusable: Effect.sync(() => !closed && !turn && !failed && !session.isStreaming),

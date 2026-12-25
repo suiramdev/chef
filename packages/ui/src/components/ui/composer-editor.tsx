@@ -55,6 +55,7 @@ import {
   type ComposerMentionData,
   type ComposerMentionIconRenderer,
 } from "./composer"
+import { Kbd } from "./kbd"
 import { ScrollArea } from "./scroll-area"
 
 type ComposerEditorMention = {
@@ -322,7 +323,7 @@ type ActiveTrigger = {
 
 const mentionTrigger = /(?:^|[\s\p{P}])@([^\s@]*)$/u
 const skillTrigger = /(?:^|\s)\/([^\s/]*)$/u
-const missionTrigger = /(?:^|\s)#([^\s#]*)$/u
+const issueTrigger = /(?:^|\s)#(?!#)(\S*)$/u
 const forgeItemTrigger = /(?:^|\s)!([^\s!]*)$/u
 
 function $readTrigger(): ActiveTrigger | null {
@@ -344,7 +345,7 @@ function $readTrigger(): ActiveTrigger | null {
   for (const [character, pattern] of [
     ["@", mentionTrigger],
     ["/", skillTrigger],
-    ["#", missionTrigger],
+    ["#", issueTrigger],
     ["!", forgeItemTrigger],
   ] as const) {
     const match = pattern.exec(before)
@@ -393,6 +394,8 @@ type ComposerEditorProps = {
   onSubmit?: () => void
   onPasteFiles?: (files: File[]) => void
   placeholder?: string
+  /** Replaces the placeholder while the editor is empty; Tab writes it in. */
+  suggestion?: string
   renderMentionIcon?: ComposerMentionIconRenderer
   disabled?: boolean
   busy?: boolean
@@ -410,7 +413,12 @@ type ComposerEditorProps = {
 
 type ComposerEditorCallbacks = Pick<
   ComposerEditorProps,
-  "onChange" | "onTriggerChange" | "onMenuKey" | "onSubmit" | "onPasteFiles"
+  | "onChange"
+  | "onTriggerChange"
+  | "onMenuKey"
+  | "onSubmit"
+  | "onPasteFiles"
+  | "suggestion"
 >
 
 function ComposerEditorBridge({
@@ -547,6 +555,23 @@ function ComposerEditorBridge({
       return true
     }
 
+    const acceptSuggestion = (event: KeyboardEvent) => {
+      const { suggestion } = callbacks.current
+      if (
+        !suggestion ||
+        value.text !== "" ||
+        event.isComposing ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey
+      ) {
+        return false
+      }
+      event.preventDefault()
+      $selectEndPlain($writeValue({ text: suggestion, mentions: [] }))
+      return true
+    }
+
     syncTrigger(isFocused(editor))
 
     return mergeRegister(
@@ -603,7 +628,8 @@ function ComposerEditorBridge({
       ),
       editor.registerCommand(
         KEY_TAB_COMMAND,
-        (event) => !event.shiftKey && menuKey("Tab", event),
+        (event) =>
+          !event.shiftKey && (menuKey("Tab", event) || acceptSuggestion(event)),
         COMMAND_PRIORITY_HIGH
       ),
       editor.registerCommand(
@@ -672,6 +698,7 @@ function ComposerEditor({
   onSubmit,
   onPasteFiles,
   placeholder,
+  suggestion,
   renderMentionIcon,
   disabled = false,
   busy = false,
@@ -693,7 +720,10 @@ function ComposerEditor({
     onMenuKey,
     onSubmit,
     onPasteFiles,
+    suggestion,
   }
+
+  const hint = suggestion || placeholder
 
   const [initialConfig] = React.useState(() => ({
     namespace: "ChefComposer",
@@ -712,16 +742,17 @@ function ComposerEditor({
 
   const placeholderProps:
     | { "aria-placeholder": string; placeholder: React.JSX.Element }
-    | { "aria-placeholder"?: undefined; placeholder?: null } = placeholder
+    | { "aria-placeholder"?: undefined; placeholder?: null } = hint
     ? {
-        "aria-placeholder": placeholder,
+        "aria-placeholder": hint,
         placeholder: (
           <div
             data-slot="composer-editor-placeholder"
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-4 top-3.5 truncate text-base leading-relaxed text-muted-foreground/70 select-none md:text-sm"
+            className="pointer-events-none absolute inset-x-4 top-3.5 flex items-center gap-2 text-base leading-relaxed text-muted-foreground/70 select-none md:text-sm"
           >
-            {placeholder}
+            <span className="min-w-0 truncate">{hint}</span>
+            {suggestion ? <Kbd>Tab</Kbd> : null}
           </div>
         ),
       }

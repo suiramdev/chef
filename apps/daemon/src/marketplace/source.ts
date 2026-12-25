@@ -1,44 +1,60 @@
-import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, join } from "node:path";
 
 import {
+  ListedAgent,
   type MarketplaceAgent,
-  MarketplaceManifest,
+  MarketplaceCategory,
   type MarketplacePack,
+  MarketplacePackEntry,
+  MarketplacePlugin,
   type MarketplaceSkill,
+  MarketplaceSkillEntry,
   type Skill,
 } from "@chef/domain";
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
+import { log } from "evlog";
 
 import { locateSkillsIn } from "../skills/locate";
 import { filesIn } from "./folders";
 
-const decodeManifest = Schema.decodeUnknownSync(Schema.fromJsonString(MarketplaceManifest));
+const Entries = Schema.Array(Schema.Unknown);
 
-export type SourceAgent = MarketplaceManifest["agents"][number] & {
+const decodeListing = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      schemaVersion: Schema.Literal(1),
+      catalogVersion: Schema.NonEmptyString,
+      categories: Entries,
+      agents: Entries,
+      skills: Entries,
+      packs: Entries,
+      plugins: Entries,
+    }),
+  ),
+);
+
+const decodeCategory = Schema.decodeUnknownOption(MarketplaceCategory);
+const decodeAgent = Schema.decodeUnknownOption(ListedAgent);
+const decodeSkill = Schema.decodeUnknownOption(MarketplaceSkillEntry);
+const decodePack = Schema.decodeUnknownOption(MarketplacePackEntry);
+const decodePlugin = Schema.decodeUnknownOption(MarketplacePlugin);
+
+export type SourceAgent = ListedAgent & {
   readonly instructions: MarketplaceAgent["instructions"];
 };
 
 export type SourceSkill = Skill & { readonly directory: string };
 
 export interface MarketplaceSource {
-  readonly manifest: MarketplaceManifest;
+  readonly version: string;
+  readonly categories: ReadonlyArray<MarketplaceCategory>;
   readonly agents: ReadonlyArray<SourceAgent>;
   readonly skills: ReadonlyArray<MarketplaceSkill>;
   readonly packs: ReadonlyArray<MarketplacePack>;
+  readonly plugins: ReadonlyArray<MarketplacePlugin>;
   readonly bundles: ReadonlyMap<string, ReadonlyArray<SourceSkill>>;
   readonly directory: string;
-}
-
-export function marketplaceDirectory(from: string): string | undefined {
-  for (let directory = from; ; directory = dirname(directory)) {
-    const candidate = join(directory, "marketplace");
-
-    if (existsSync(join(candidate, "catalog.json"))) return candidate;
-
-    if (dirname(directory) === directory) return undefined;
-  }
 }
 
 async function skillBundle(directory: string, slug: string): Promise<ReadonlyArray<SourceSkill>> {
@@ -60,44 +76,101 @@ async function packBundle(directory: string, slug: string): Promise<ReadonlyArra
   return skills.toSorted((left, right) => left.name.localeCompare(right.name));
 }
 
+async function readable<Entry, Value>(
+  kind: string,
+  entries: ReadonlyArray<Option.Option<Entry>>,
+  read: (entry: Entry) => Promise<Value>,
+): Promise<ReadonlyArray<Value>> {
+  const values = await Promise.all(
+    entries.map(async (entry) => {
+      if (Option.isNone(entry)) return [];
+
+      return read(entry.value).then(
+        (value) => [value],
+        (cause: unknown) => {
+          log.warn({ action: "marketplace_entry_unreadable", kind, reason: String(cause) });
+
+          return [];
+        },
+      );
+    }),
+  );
+
+  const found = values.flat();
+
+  if (found.length < entries.length)
+    log.warn({
+      action: "marketplace_entries_skipped",
+      kind,
+      skipped: entries.length - found.length,
+    });
+
+  return found;
+}
+
 export async function readMarketplace(directory: string): Promise<MarketplaceSource> {
-  const manifest = decodeManifest(await readFile(join(directory, "catalog.json"), "utf8"));
+  const listing = decodeListing(await readFile(join(directory, "catalog.json"), "utf8"));
   const bundles = new Map<string, ReadonlyArray<SourceSkill>>();
 
-  for (const { slug } of manifest.skills)
-    bundles.set(slug, await skillBundle(join(directory, "skills"), slug));
+  const skills = await readable(
+    "skill",
+    listing.skills.map((entry) => decodeSkill(entry)),
+    async (skill) => {
+      const folder = join(directory, "skills", skill.slug);
+      const files = await filesIn(folder);
 
-  for (const { slug } of manifest.packs) bundles.set(slug, await packBundle(directory, slug));
+      bundles.set(skill.slug, await skillBundle(join(directory, "skills"), skill.slug));
 
-  for (const { slug, requires } of manifest.agents)
-    for (const required of requires)
-      if (!bundles.has(required))
-        throw new Error(`The Marketplace agent ${slug} requires ${required}, which isn't listed.`);
+      return { ...skill, files };
+    },
+  );
+
+  const packs = await readable(
+    "pack",
+    listing.packs.map((entry) => decodePack(entry)),
+    async (pack) => {
+      const bundle = await packBundle(directory, pack.slug);
+
+      bundles.set(pack.slug, bundle);
+
+      return { ...pack, skills: bundle.map(({ name, description }) => ({ name, description })) };
+    },
+  );
+
+  const agents = await readable(
+    "agent",
+    listing.agents.map((entry) => decodeAgent(entry)),
+    async (agent) => {
+      const missing = agent.requires.find((required) => !bundles.has(required));
+
+      if (missing !== undefined)
+        throw new Error(
+          `The Marketplace agent ${agent.slug} requires ${missing}, which isn't here.`,
+        );
+
+      const instructions = await readFile(join(directory, "agents", `${agent.slug}.md`), "utf8");
+
+      return { ...agent, instructions: instructions.trim() };
+    },
+  );
+
+  const plugins = await readable(
+    "plugin",
+    listing.plugins.map((entry) => decodePlugin(entry)),
+    async (plugin) => plugin,
+  );
+
+  if (agents.length + skills.length + packs.length + plugins.length === 0)
+    throw new Error("The Marketplace lists nothing Chef can read.");
 
   return {
-    manifest,
-    directory,
+    version: listing.catalogVersion,
+    categories: listing.categories.flatMap((entry) => Option.toArray(decodeCategory(entry))),
+    agents,
+    skills,
+    packs,
+    plugins,
     bundles,
-    agents: await Promise.all(
-      manifest.agents.map(async (agent) => ({
-        ...agent,
-        instructions: (
-          await readFile(join(directory, "agents", `${agent.slug}.md`), "utf8")
-        ).trim(),
-      })),
-    ),
-    skills: await Promise.all(
-      manifest.skills.map(async (skill) => ({
-        ...skill,
-        files: await filesIn(join(directory, "skills", skill.slug)),
-      })),
-    ),
-    packs: manifest.packs.map((pack) => ({
-      ...pack,
-      skills: (bundles.get(pack.slug) ?? []).map(({ name, description }) => ({
-        name,
-        description,
-      })),
-    })),
+    directory,
   };
 }

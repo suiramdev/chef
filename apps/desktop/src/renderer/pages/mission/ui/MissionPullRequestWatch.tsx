@@ -1,3 +1,4 @@
+import { missionOwner } from "@chef/client-runtime/mission-owner";
 import {
   defaultAgentName,
   type Mission,
@@ -24,7 +25,6 @@ import { IconForward } from "@pixilui/icons/react/forward";
 import { Match } from "effect";
 import { useRef, useState } from "react";
 
-import { missionOwner } from "../../../features/select-owner";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 
 type Choice = "default" | "on" | "off";

@@ -9,11 +9,10 @@ import { expect, test } from "@playwright/test";
 
 import { type DesktopFixture, openMoreLink, withDesktop } from "./desktop-fixture";
 
-test.skip(process.platform === "win32", "Chef has no Windows release");
-
 const version = "9.8.7";
 const packageName = `Chef-${process.platform}-${process.arch}`;
-const archiveName = `${packageName}.${process.platform === "darwin" ? "zip" : "tar.gz"}`;
+const archiveName = `${packageName}.${process.platform === "linux" ? "tar.gz" : "zip"}`;
+const windows = process.env.SystemRoot ?? "C:\\Windows";
 const releaseExample = path.resolve(process.cwd(), "../../releases/0.2.0");
 
 const infoPlist = `<?xml version="1.0" encoding="UTF-8"?>
@@ -38,6 +37,30 @@ async function buildUpdate(directory: string): Promise<Buffer> {
     await writeFile(path.join(app, "Contents/MacOS/Chef"), script, { mode: 0o755 });
     execFileSync("codesign", ["--force", "--sign", "-", app]);
     execFileSync("ditto", ["-c", "-k", "--keepParent", app, archive]);
+  } else if (process.platform === "win32") {
+    const program = path.join(directory, "update", "Chef.cs");
+
+    await mkdir(source, { recursive: true });
+    await writeFile(
+      program,
+      `class Chef { static void Main() { System.IO.File.WriteAllText(@"${relaunched}", "${version}\\n"); } }`,
+    );
+
+    execFileSync(path.join(windows, "Microsoft.NET/Framework64/v4.0.30319/csc.exe"), [
+      "/nologo",
+      "/target:winexe",
+      `/out:${path.join(source, "Chef.exe")}`,
+      program,
+    ]);
+
+    execFileSync(path.join(windows, "System32/tar.exe"), [
+      "-a",
+      "-cf",
+      archive,
+      "-C",
+      path.dirname(source),
+      packageName,
+    ]);
   } else {
     await mkdir(source, { recursive: true });
     await writeFile(path.join(source, "Chef"), script, { mode: 0o755 });
@@ -87,7 +110,7 @@ function installed(desktop: DesktopFixture) {
       }
     : {
         directory,
-        executable: path.join(directory, "Chef"),
+        executable: path.join(directory, process.platform === "win32" ? "Chef.exe" : "Chef"),
         resources: path.join(directory, "resources"),
       };
 }
@@ -128,12 +151,17 @@ test("an update whose notification was dismissed installs from Settings and rest
       await exited;
 
       await expect
-        .poll(() =>
-          readFile(path.join(desktop.directory, "relaunched"), "utf8").catch(() => undefined),
+        .poll(
+          () => readFile(path.join(desktop.directory, "relaunched"), "utf8").catch(() => undefined),
+          { timeout: 30_000 },
         )
         .toBe(`${version}\n`);
 
-      expect(await readFile(installed(desktop).executable, "utf8")).toContain(version);
+      const replaced = await readFile(installed(desktop).executable);
+      const encoding = process.platform === "win32" ? "utf16le" : "utf8";
+
+      expect(replaced.includes(Buffer.from(version, encoding))).toBe(true);
+
       expect(await readdir(desktop.dataDirectory)).not.toContain("daemon.lock");
     });
   });

@@ -408,6 +408,11 @@ export class PromptAssembler {
           key,
           `- ${text} means the attached ${attachment.mediaType.startsWith("image/") ? "image" : "file"} ${JSON.stringify(attachment.name)}, listed below`,
         );
+      } else if (target.type === "connector") {
+        meanings.set(
+          key,
+          `- ${text} means the connector "${target.name}", an MCP server: use its tools for what the user asks of it. If you have no tools from it, say so instead of working around it.`,
+        );
       } else if (target.type === "bot") {
         const bot = bots.find((item) => item.id === target.botId);
 

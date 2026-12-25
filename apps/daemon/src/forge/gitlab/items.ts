@@ -1,4 +1,10 @@
-import type { ForgeItem, ForgeItemRelation, ForgeItemScope, ForgeItems } from "@chef/domain";
+import type {
+  ForgeItem,
+  ForgeItemKind,
+  ForgeItemRelation,
+  ForgeItemScope,
+  ForgeItems,
+} from "@chef/domain";
 import { Effect, Match, Option, Result, Schema } from "effect";
 
 import type { ItemList, ListedItem } from "../adapter";
@@ -308,13 +314,22 @@ const numberCollections: Partial<Record<string, ReadonlyArray<Collection>>> = {
   "!": ["merge_requests"],
 };
 
+const kindCollections: Record<ForgeItemKind, Collection> = {
+  "pull-request": "merge_requests",
+  issue: "issues",
+};
+
 export function searchGitlabItems(
   hostname: string,
   projects: ReadonlyMap<string, string>,
   query: string,
+  kind?: ForgeItemKind,
 ): Effect.Effect<ItemList> {
   const text = query.trim();
   const repositories = repositoriesOn(hostname, projects);
+  const wanted = (collections: ReadonlyArray<Collection>) =>
+    kind ? collections.filter((collection) => collection === kindCollections[kind]) : collections;
+
   const pasted = httpsUrl(text) !== null;
   const typed = /^([#!]?)(\d+)$/.exec(text);
 
@@ -334,11 +349,11 @@ export function searchGitlabItems(
     onSome: ({ repository, collections, number }) =>
       repositoryListings(
         repository ? [repository] : repositories,
-        collections,
+        wanted(collections),
         () => `iids%5B%5D=${number}&${listQuery("all", 1)}`,
       ),
     onNone: () =>
-      repositoryListings(repositories, ["merge_requests", "issues"], () =>
+      repositoryListings(repositories, wanted(["merge_requests", "issues"]), () =>
         text
           ? `search=${encodeURIComponent(text)}&${listQuery("all", searchLimit)}`
           : listQuery("opened", searchLimit),

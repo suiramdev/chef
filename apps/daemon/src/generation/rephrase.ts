@@ -40,6 +40,7 @@ const tokenPattern = /⟦(\d+)⟧/g;
 
 export function describe(target: MentionTarget): string {
   if (target.type === "skill") return `the skill "${target.name}"`;
+  if (target.type === "connector") return `the connector "${target.name}"`;
   if (target.type === "file" || target.type === "folder")
     return `the ${target.type} ${target.path}`;
 

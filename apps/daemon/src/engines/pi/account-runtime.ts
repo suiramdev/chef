@@ -15,8 +15,11 @@ import { Result, Schema } from "effect";
 import { log } from "evlog";
 
 import { activeSkills, discoverSkills } from "../../skills/discovery";
+import { antigravityProvider, antigravityProviderId } from "./antigravity/provider";
+import type { PiCompaction } from "./compaction";
 import { modelsWithAssumedWindow } from "./context-windows";
 import { piExtensionUiContext, type PiDialogHandler } from "./extension-ui";
+import { chefIdentity, googlePlanProvider, googlePlanProviderId } from "./google-client";
 import { chefMcpNotice, mcpRunTools, piMcpExtensions, type McpScope } from "./mcp";
 import { PiModelDiscovery } from "./model-discovery";
 import type { ProviderAccounts } from "./provider-accounts";
@@ -136,8 +139,21 @@ const scopeSkills =
   });
 
 // SAFETY: every model request of a session (turns, compaction, summaries, cache warming) goes through the runtime's streamSimple, so account and model fallbacks and the stall watchdog wrap it here instead of replacing the agent's stream function, whose identity Pi uses to resolve OAuth for summaries. The watchdog times each attempt; a wait for a quota to reset is no attempt.
-function guardRequests(runtime: ModelRuntime, router: RequestRouter, watch: StallWatch): void {
-  const streamSimple = runtime.streamSimple.bind(runtime);
+function guardRequests(
+  runtime: ModelRuntime,
+  router: RequestRouter,
+  watch: StallWatch,
+  ownGoogleClient: boolean,
+): void {
+  const send = runtime.streamSimple.bind(runtime);
+  const streamSimple: typeof send = (model, context, options) =>
+    send(
+      model,
+      context,
+      ownGoogleClient && model.provider === googlePlanProviderId
+        ? { ...options, identity: chefIdentity }
+        : options,
+    );
 
   runtime.streamSimple = (model, context, options) =>
     router.stream(model, options, (target, request) =>
@@ -208,11 +224,32 @@ export class PiAccountRuntime {
   async discoverModels(signal: AbortSignal): Promise<void> {
     const runtime = await this.models();
 
-    await this.discovery?.refresh(runtime, signal);
+    await Promise.all([
+      this.discovery?.refresh(runtime, signal),
+      this.refreshExtensionProviders(runtime, signal),
+    ]);
+  }
+
+  private async refreshExtensionProviders(
+    runtime: ModelRuntime,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const providers = [...this.providerOwners.keys()];
+
+    if (process.env.PI_OFFLINE !== undefined || providers.length === 0) return;
+
+    const { errors } = await runtime.refresh({ allowNetwork: true, providers, signal });
+
+    for (const [provider, error] of errors)
+      log.warn({ action: "pi_extension_models_failed", provider, error: error.message });
   }
 
   async availableModel(provider: string, id: string): Promise<PiModel | undefined> {
     return (await (await this.models()).getAvailable(provider)).find((model) => model.id === id);
+  }
+
+  compaction(): Promise<PiCompaction> {
+    return this.runtime.compaction();
   }
 
   async modelsWithAssumedWindow(): Promise<ReadonlySet<string>> {
@@ -426,7 +463,17 @@ export class PiAccountRuntime {
     discovery.capture(modelRuntime);
 
     this.router = new RequestRouter(modelRuntime, this.providerAccounts);
-    guardRequests(modelRuntime, this.router, this.runtime.stallWatch);
+    guardRequests(
+      modelRuntime,
+      this.router,
+      this.runtime.stallWatch,
+      this.runtime.googleClient !== undefined,
+    );
+
+    modelRuntime.registerProvider(antigravityProviderId, await antigravityProvider());
+
+    if (this.runtime.googleClient)
+      modelRuntime.registerNativeProvider(await googlePlanProvider(this.runtime.googleClient));
 
     for (const provider of this.runtime.nativeProviders)
       modelRuntime.registerNativeProvider(provider);

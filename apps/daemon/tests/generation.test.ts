@@ -105,7 +105,13 @@ function usageLedger() {
 }
 
 describe("one-shot generation helper", () => {
-  for (const kind of ["rephrase", "draft", "commit-message", "cook-assistant"] as const)
+  for (const kind of [
+    "rephrase",
+    "draft",
+    "commit-message",
+    "cook-assistant",
+    "prompt-suggestion",
+  ] as const)
     test(`records ${kind} usage under its own kind`, async () => {
       const { recorded, database } = usageLedger();
       const generate = makeGenerate(database, fakeEngines(completing));

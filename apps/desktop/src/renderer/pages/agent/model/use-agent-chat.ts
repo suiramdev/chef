@@ -1,10 +1,10 @@
+import { reuseEqual } from "@chef/client-runtime/reuse-equal";
+import { projectThread, type ThreadProjection } from "@chef/client-runtime/thread-projection";
 import type { ThreadEvent } from "@chef/domain";
 import { Effect } from "effect";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
-import { reuseEqual } from "../../../shared/lib/reuse-equal";
-import { projectThread, type ThreadProjection } from "../../../widgets/chat-transcript";
 
 const emptyProjection = projectThread([]);
 

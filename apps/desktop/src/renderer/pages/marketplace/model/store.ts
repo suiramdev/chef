@@ -25,6 +25,7 @@ type MarketplaceState = {
   readonly query: string;
   searched(query: string): void;
   refreshCatalog(): void;
+  retryCatalog(): void;
   refreshSkills(): void;
   refreshPlugins(): void;
   change(
@@ -37,6 +38,19 @@ type MarketplaceState = {
 
 export const ready = <Value>(resource: Resource<Value>): Value | undefined =>
   resource.status === "ready" ? resource.value : undefined;
+
+export function hosted(catalog: Resource<MarketplaceCatalog>): Resource<MarketplaceCatalog> {
+  if (catalog.status !== "ready") return catalog;
+
+  if (catalog.value.hosted === "loading") return { status: "loading" };
+
+  return catalog.value.hosted === "unavailable"
+    ? {
+        status: "error",
+        message: "Chef couldn’t download it. Check your internet connection.",
+      }
+    : catalog;
+}
 
 export const useMarketplaceStore = create<MarketplaceState>()((set, get) => {
   const revisions = { catalog: 0, skills: 0, plugins: 0 };
@@ -69,7 +83,11 @@ export const useMarketplaceStore = create<MarketplaceState>()((set, get) => {
 
     searched: (query) => set({ query }),
 
-    refreshCatalog: () => read("catalog", desktop.marketplace),
+    refreshCatalog: () => read("catalog", () => desktop.marketplace()),
+    retryCatalog: () => {
+      set({ catalog: { status: "loading" } });
+      read("catalog", () => desktop.marketplace(true));
+    },
     refreshSkills: () => read("skills", desktop.skillCatalog),
     refreshPlugins: () => read("plugins", desktop.piExtensionCatalog),
 

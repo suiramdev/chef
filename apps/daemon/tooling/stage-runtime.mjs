@@ -115,7 +115,8 @@ export async function stageDaemonRuntime(resourcesDir, manifest = { type: "modul
     await cp(directory, destination, {
       recursive: true,
       dereference: true,
-      filter: (source) => !["obj.target", ".deps"].includes(path.basename(source)),
+      filter: (source) =>
+        !["obj.target", ".deps"].includes(path.basename(source)) && !source.endsWith(".pdb"),
     });
 
     if (process.platform === "darwin") await chmod(path.join(destination, "spawn-helper"), 0o755);

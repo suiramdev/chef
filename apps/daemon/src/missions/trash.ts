@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { mkdir, readdir, readFile, rename, rm } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 
 import { Effect, Option } from "effect";
 
@@ -166,7 +166,7 @@ export function discardTrashedFolder(folder: string, signal: AbortSignal): Promi
 
         const gitDirectory = Option.getOrUndefined(pointer)?.match(/^gitdir: (.+)$/m)?.[1];
 
-        if (gitDirectory && gitDirectory.startsWith("/"))
+        if (gitDirectory && isAbsolute(gitDirectory))
           repositories.add(dirname(dirname(gitDirectory)));
       }
 

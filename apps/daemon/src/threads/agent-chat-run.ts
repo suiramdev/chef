@@ -214,7 +214,12 @@ export async function executeChatRun(
             skills: bot.skills,
           }),
           messaging: true,
-          keep: { sessions: host.sessions, threadId: run.threadId, missionId: null },
+          keep: {
+            sessions: host.sessions,
+            threadId: run.threadId,
+            missionId: null,
+            compacted: () => host.compacted(run),
+          },
           instructions: [
             chatInstructions(
               bot,

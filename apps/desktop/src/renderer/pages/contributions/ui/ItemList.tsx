@@ -1,9 +1,9 @@
+import type { ItemGroup } from "@chef/client-runtime/forge-item-groups";
+import { forgeItemId } from "@chef/client-runtime/forge-item-id";
 import type { ForgeItem } from "@chef/domain";
 import { useLayoutEffect, useRef, type KeyboardEvent, type RefObject } from "react";
 
-import { forgeItemId } from "../../../shared/lib/forge";
 import { enter } from "../lib/motion";
-import type { ItemGroup } from "../model/items";
 import { rememberList } from "../model/list-position";
 import { ItemRow } from "./ItemRow";
 

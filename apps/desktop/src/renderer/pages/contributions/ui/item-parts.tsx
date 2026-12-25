@@ -1,3 +1,6 @@
+import { forgeCopy } from "@chef/client-runtime/forge-copy";
+import { forgeItemReference } from "@chef/client-runtime/forge-item-id";
+import { formatCompactRelativeTime, formatFullDate } from "@chef/client-runtime/relative-time";
 import type { ForgeItem, ForgeItemTarget, ForgeLabel } from "@chef/domain";
 import { Avatar, AvatarFallback } from "@chef/ui/components/avatar";
 import { Badge } from "@chef/ui/components/badge";
@@ -11,9 +14,6 @@ import type { CSSProperties } from "react";
 import { toast } from "sonner";
 
 import { RepositoryIcon } from "../../../entities/repository";
-import { forgeItemReference } from "../../../shared/lib/forge";
-import { forgeCopy } from "../../../shared/lib/forge-copy";
-import { formatCompactRelativeTime, formatFullDate } from "../../../shared/lib/relative-time";
 
 export type ItemLook = Pick<ForgeItem, "kind" | "provider" | "state" | "draft">;
 

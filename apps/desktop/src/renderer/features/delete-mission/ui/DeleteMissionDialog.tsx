@@ -1,3 +1,4 @@
+import { plural } from "@chef/client-runtime/plural";
 import type { Mission } from "@chef/domain";
 import {
   AlertDialog,
@@ -15,7 +16,7 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import { toast } from "sonner";
 
 import { desktop, useBusyMissionIds, userMessage } from "../../../shared/api";
-import { plural } from "../../../shared/lib/plural";
+import { usePendingMissionDeletionsStore } from "../../../shared/model";
 
 export function DeleteMissionDialog({
   mission,
@@ -33,13 +34,17 @@ export function DeleteMissionDialog({
 
   function remove() {
     onOpenChange(false);
+    const token = usePendingMissionDeletionsStore.getState().beginDeletion([mission.id]);
 
     if (router.matchRoute({ to: "/missions/$missionId", params: { missionId: mission.id } }))
       void navigate({ to: "/" });
 
     desktop.request({ type: "delete-mission", missionId: mission.id }).then(
       () => toast.success(`“${mission.name}” deleted`),
-      (failure) => toast.error(userMessage(failure)),
+      (failure) => {
+        usePendingMissionDeletionsStore.getState().revertDeletion([mission.id], token);
+        toast.error(userMessage(failure));
+      },
     );
   }
 

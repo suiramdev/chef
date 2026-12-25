@@ -6,6 +6,7 @@ import {
   type ForgeItemDetail,
   type ForgeItemFile,
   type ForgeItemMission,
+  type ForgeItemKind,
   type ForgeItems,
   type ForgeItemScope,
   type ForgeItemTarget,
@@ -202,9 +203,10 @@ export function searchForgeItems(
   store: ForgeStore,
   projectId: string | null,
   query: string,
+  kind?: ForgeItemKind,
 ): Promise<ForgeItems> {
   return eachHost(store, projectId, (adapter, hostname, projects) =>
-    adapter.search(hostname, projects, query.trim()),
+    adapter.search(hostname, projects, query.trim(), kind),
   );
 }
 

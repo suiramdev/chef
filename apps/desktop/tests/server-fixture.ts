@@ -56,6 +56,7 @@ function serverEnvironment(directory: string, socket: string): Record<string, st
   return {
     ...env,
     CHEF_CONNECTOR_CATALOG_URL: "http://127.0.0.1:9/catalog.json",
+    CHEF_MARKETPLACE_URL: "http://127.0.0.1:9/marketplace.json",
     CHEF_SECRET_STORE: "file",
     CHEF_DAEMON_SOCKET: socket,
     HOME: path.join(directory, "home"),

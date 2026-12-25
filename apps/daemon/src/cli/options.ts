@@ -144,7 +144,7 @@ export function resolveConfig(
   options: Pick<CliArguments, "dataDir" | "projectsDir" | "listen">,
   environment: NodeJS.ProcessEnv,
 ): DaemonConfig {
-  const home = environment.HOME ?? process.cwd();
+  const home = environment.HOME ?? environment.USERPROFILE ?? process.cwd();
   const dataDir = resolve(options.dataDir ?? environment.CHEF_DATA_DIR ?? join(home, ".chef"));
   const projectsDir = resolve(
     options.projectsDir ?? environment.CHEF_PROJECTS_DIR ?? join(home, ".chef", "projects"),

@@ -1,3 +1,4 @@
+import { packageName } from "@chef/client-runtime/pi-package-name";
 import { Button } from "@chef/ui/components/button";
 import {
   Dialog,
@@ -22,7 +23,6 @@ import { toast } from "sonner";
 
 import { desktop, userMessage } from "../../../shared/api";
 import { CommandError } from "../../../shared/ui/command-error";
-import { packageName } from "../lib/pi-package-name";
 import { useMarketplaceStore } from "../model/store";
 
 export function AddPluginDialog({ onClose }: { onClose(): void }) {

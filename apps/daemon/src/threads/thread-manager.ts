@@ -1280,6 +1280,10 @@ export class ThreadManager {
     return this.runs.waitingApprovals();
   }
 
+  compactingThreadIds(): string[] {
+    return this.runs.compactingThreadIds();
+  }
+
   // SAFETY: thread ids are unique across Missions, so a run is found by its thread alone.
   async cancel(threadId: string): Promise<void> {
     return this.runs.cancel(threadId);

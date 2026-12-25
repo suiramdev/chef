@@ -358,6 +358,10 @@ test("a number finds that item in each repository that has it, open first", asyn
     "acme/app merged",
   ]);
 
+  const issues = await runPromise(githubAdapter.search(hostname, projects, "12", "issue"));
+
+  expect(issues.items.map(({ repository }) => repository)).toEqual(["acme/docs"]);
+
   expect(seven).toMatchObject({ items: [{ number: 7 }] });
   expect(seven.problem).toBeUndefined();
 });
@@ -922,4 +926,19 @@ test("a failed job's log is cut to the lines around its last error", async () =>
     "https://github.com/acme/app/runs/2",
   ])
     expect(await runPromise(githubAdapter.checkLog(target, url))).toBeNull();
+});
+
+test("a search for issues asks GitHub for issues only", async () => {
+  await serve([
+    {
+      match: ["search=crash is:issue is:open", "repo:acme/app"],
+      body: found([issueNode(7, "OPEN", "2026-10-08T09:00:00Z")]),
+    },
+    { match: ["search="], body: found([]) },
+  ]);
+
+  const result = await runPromise(githubAdapter.search(hostname, projects, "crash", "issue"));
+
+  expect(result.items.map(({ number }) => number)).toEqual([7]);
+  expect((await searches()).every((search) => search.includes("is:issue"))).toBe(true);
 });

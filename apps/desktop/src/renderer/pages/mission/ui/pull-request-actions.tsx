@@ -1,3 +1,5 @@
+import { changeRequestReference, forgeCopy, forgeKind } from "@chef/client-runtime/forge-copy";
+import { mergeBlocker, mergeMethods, mergeWarnings } from "@chef/client-runtime/merge-copy";
 import type { PullRequest, PullRequestMergeMethod, WorkspacePullRequest } from "@chef/domain";
 import {
   AlertDialog,
@@ -31,11 +33,9 @@ import { RadioGroup, RadioGroupItem } from "@chef/ui/components/radio-group";
 import { LoadingText, Spinner } from "@chef/ui/components/spinner";
 import { IconEdit } from "@pixilui/icons/react/edit";
 import { IconGitMerge } from "@pixilui/icons/react/git-merge";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactElement } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
-import { mergeBlocker, mergeMethods, mergeWarnings } from "../../../shared/lib/forge";
-import { changeRequestReference, forgeCopy, forgeKind } from "../../../shared/lib/forge-copy";
 import { usePullRequestStore } from "../../../shared/model";
 import { TitleDescriptionForm } from "../../../shared/ui/title-description-form";
 
@@ -185,24 +185,29 @@ export function EditPullRequestDialog(props: Target) {
   );
 }
 
-export function MergePullRequest({
+export function MergePullRequestDialog({
   missionId,
   repositoryId,
   pullRequest,
   provider,
+  trigger,
+  initialMethod,
   onMerged,
-}: Target & { onMerged(): void }) {
+}: Target & {
+  trigger: ReactElement;
+  initialMethod?: PullRequestMergeMethod;
+  onMerged?(): void;
+}) {
   const copy = forgeCopy(provider);
   const id = useId();
   const [open, setOpen] = useState(false);
   const [method, setMethod] = useState<PullRequestMergeMethod | undefined>(
-    pullRequest.mergeMethods[0],
+    initialMethod ?? pullRequest.mergeMethods[0],
   );
 
   const [merging, setMerging] = useState(false);
   const [error, setError] = useState<string>();
   const mounted = useRef(true);
-  const blocker = mergeBlocker(pullRequest, copy.theName);
   const warning = mergeWarnings(copy.TheName)[pullRequest.mergeState];
 
   useEffect(() => {
@@ -229,7 +234,9 @@ export function MergePullRequest({
       });
 
       usePullRequestStore.getState().pullRequestUpdated(missionId, repositoryId, merged);
-      onMerged();
+
+      if (mounted.current) setOpen(false);
+      onMerged?.();
     } catch (failure) {
       if (mounted.current) setError(userMessage(failure));
     } finally {
@@ -238,91 +245,109 @@ export function MergePullRequest({
   }
 
   return (
+    <AlertDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (merging) return;
+        setOpen(next);
+        setError(undefined);
+      }}
+    >
+      {trigger}
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{`Merge ${changeRequestReference(provider, pullRequest.number)} into ${pullRequest.baseBranch}?`}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {warning
+              ? `${warning} Merging can't be undone from Chef.`
+              : "Merging can't be undone from Chef."}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <p id={`${id}-method-label`} className="text-sm font-medium">
+          Merge method
+        </p>
+        <RadioGroup
+          aria-labelledby={`${id}-method-label`}
+          value={method}
+          disabled={merging}
+          onValueChange={(value) => {
+            const next = pullRequest.mergeMethods.find((item) => item === value);
+
+            if (next) setMethod(next);
+          }}
+        >
+          {pullRequest.mergeMethods.map((item) => (
+            <div key={item} className="flex items-center gap-3 rounded-lg border p-3">
+              <RadioGroupItem
+                id={`${id}-${item}`}
+                value={item}
+                aria-labelledby={`${id}-${item}-name`}
+                aria-describedby={`${id}-${item}-help`}
+              />
+              <Label htmlFor={`${id}-${item}`} className="flex-1">
+                <span>
+                  <span id={`${id}-${item}-name`} className="block">
+                    {mergeMethods[item].action}
+                  </span>
+                  <span
+                    id={`${id}-${item}-help`}
+                    className="mt-1 block text-xs font-normal text-muted-foreground"
+                  >
+                    {mergeMethods[item].description(pullRequest.baseBranch)}
+                  </span>
+                </span>
+              </Label>
+            </div>
+          ))}
+        </RadioGroup>
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={merging}>Cancel</AlertDialogCancel>
+          <Button type="button" disabled={!method || merging} onClick={() => void merge()}>
+            {merging && <Spinner data-icon="inline-start" aria-hidden />}
+            {merging ? "Merging…" : method ? mergeMethods[method].action : "Merge"}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+export function MergePullRequest({ onMerged, ...target }: Target & { onMerged(): void }) {
+  const { pullRequest, provider } = target;
+  const copy = forgeCopy(provider);
+  const id = useId();
+  const blocker = mergeBlocker(pullRequest, copy.theName);
+  const warning = mergeWarnings(copy.TheName)[pullRequest.mergeState];
+
+  return (
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
       <p id={`${id}-reason`} className="min-w-0 flex-1 text-xs text-muted-foreground">
         {blocker ?? warning ?? `Ready to merge into ${pullRequest.baseBranch}.`}
       </p>
-      <AlertDialog
-        open={open}
-        onOpenChange={(next) => {
-          if (merging) return;
-          setOpen(next);
-          setError(undefined);
-        }}
-      >
-        <AlertDialogTrigger
-          render={
-            <Button
-              type="button"
-              size="sm"
-              disabled={blocker !== undefined}
-              aria-describedby={`${id}-reason`}
-            />
-          }
-        >
-          <IconGitMerge data-icon="inline-start" aria-hidden="true" />
-          {mergeActions[forgeKind(provider)]}
-        </AlertDialogTrigger>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{`Merge ${changeRequestReference(provider, pullRequest.number)} into ${pullRequest.baseBranch}?`}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {warning
-                ? `${warning} Merging can't be undone from Chef.`
-                : "Merging can't be undone from Chef."}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <p id={`${id}-method-label`} className="text-sm font-medium">
-            Merge method
-          </p>
-          <RadioGroup
-            aria-labelledby={`${id}-method-label`}
-            value={method}
-            disabled={merging}
-            onValueChange={(value) => {
-              const next = pullRequest.mergeMethods.find((item) => item === value);
-
-              if (next) setMethod(next);
-            }}
+      <MergePullRequestDialog
+        {...target}
+        onMerged={onMerged}
+        trigger={
+          <AlertDialogTrigger
+            render={
+              <Button
+                type="button"
+                size="sm"
+                disabled={blocker !== undefined}
+                aria-describedby={`${id}-reason`}
+              />
+            }
           >
-            {pullRequest.mergeMethods.map((item) => (
-              <div key={item} className="flex items-center gap-3 rounded-lg border p-3">
-                <RadioGroupItem
-                  id={`${id}-${item}`}
-                  value={item}
-                  aria-labelledby={`${id}-${item}-name`}
-                  aria-describedby={`${id}-${item}-help`}
-                />
-                <Label htmlFor={`${id}-${item}`} className="flex-1">
-                  <span>
-                    <span id={`${id}-${item}-name`} className="block">
-                      {mergeMethods[item].action}
-                    </span>
-                    <span
-                      id={`${id}-${item}-help`}
-                      className="mt-1 block text-xs font-normal text-muted-foreground"
-                    >
-                      {mergeMethods[item].description(pullRequest.baseBranch)}
-                    </span>
-                  </span>
-                </Label>
-              </div>
-            ))}
-          </RadioGroup>
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={merging}>Cancel</AlertDialogCancel>
-            <Button type="button" disabled={!method || merging} onClick={() => void merge()}>
-              {merging && <Spinner data-icon="inline-start" aria-hidden />}
-              {merging ? "Merging…" : method ? mergeMethods[method].action : "Merge"}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+            <IconGitMerge data-icon="inline-start" aria-hidden="true" />
+            {mergeActions[forgeKind(provider)]}
+          </AlertDialogTrigger>
+        }
+      />
     </div>
   );
 }

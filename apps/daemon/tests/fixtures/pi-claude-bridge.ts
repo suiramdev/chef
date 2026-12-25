@@ -52,6 +52,7 @@ const shelfToken = "jars-of-quince-7731";
 const fakeClaude = (node: string, log: string) => `#!${node}
 const { appendFileSync, readdirSync, readFileSync } = require("node:fs");
 const { join } = require("node:path");
+const { randomUUID } = require("node:crypto");
 const log = (entry) => appendFileSync(${JSON.stringify(log)}, JSON.stringify(entry) + "\\n");
 const send = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
 const session = "5d6f2f0e-6a4b-4c1e-9e8b-2b1f7a3c9d10";
@@ -68,7 +69,19 @@ const mcp = (message) => new Promise((resolve) => {
   send({ type: "control_request", request_id: id, request: { subtype: "mcp_message", server_name: "pi", message } });
 });
 
-const text = (content) => typeof content === "string" ? content : content.map((block) => block.text ?? (block.type === "tool_use" ? "tool_use:" + block.name : block.type === "tool_result" ? "tool_result:" + text(block.content ?? "") : "")).join("");
+let transcriptFile;
+let parentUuid = null;
+
+function mirror(entries) {
+  send({ type: "transcript_mirror", filePath: transcriptFile, entries: entries.map((entry) => {
+    const uuid = randomUUID();
+    const saved = { uuid, parentUuid, isSidechain: false, ...entry };
+    parentUuid = uuid;
+    return saved;
+  }) });
+}
+
+const text = (content) => typeof content === "string" ? content : content.map((block) => block.text ?? block.thinking ?? (block.type === "tool_use" ? "tool_use:" + block.name : block.type === "tool_result" ? "tool_result:" + text(block.content ?? "") : "")).join("");
 
 function history() {
   const id = process.argv.find((arg) => arg.startsWith("--resume=")).slice("--resume=".length);
@@ -76,13 +89,19 @@ function history() {
   for (const project of readdirSync(projects)) {
     const file = join(projects, project, id + ".jsonl");
     try {
-      return readFileSync(file, "utf8").trim().split("\\n").map((line) => JSON.parse(line)).filter((record) => record.type === "user" || record.type === "assistant").map((record) => ({ role: record.type, text: text(record.message.content) }));
+      const records = readFileSync(file, "utf8").trim().split("\\n").map((line) => JSON.parse(line));
+      transcriptFile = file;
+      parentUuid = records.at(-1)?.uuid ?? null;
+      const known = new Set(records.map((record) => record.uuid));
+      if (records.some((record) => record.parentUuid && !known.has(record.parentUuid))) throw new Error("The transcript lost a parent.");
+      return records.map((record) => ({ role: record.type, text: record.attachment ? record.attachment.type : text(record.message.content) }));
     } catch {}
   }
   return [];
 }
 
 function reply(text) {
+  mirror([{ type: "assistant", message: { id: "msg_reply", type: "message", role: "assistant", content: [{ type: "text", text }] } }]);
   event({ type: "message_start", message: { id: "msg_reply", usage: { input_tokens: 20, output_tokens: 0 } } });
   event({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } });
   event({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text } });
@@ -100,6 +119,8 @@ async function turn() {
   const listed = await mcp({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
   log({ tools: (listed.result?.tools ?? []).map((tool) => ({ name: tool.name, schema: tool.inputSchema })) });
 
+  mirror([{ type: "attachment", attachment: { type: "prompt_snapshot", systemPrompt: ["stale"] } }, { type: "attachment", attachment: { type: "environment" } }]);
+
   if (past.some((entry) => entry.text.includes("tool_result:"))) {
     const found = past.find((entry) => entry.text.includes("tool_result:")).text.split("tool_result:")[1];
     reply("Earlier the shelf held " + found.trim());
@@ -112,10 +133,12 @@ async function turn() {
   event({ type: "content_block_stop", index: 0 });
   event({ type: "message_delta", delta: { stop_reason: "tool_use" }, usage: { output_tokens: 8 } });
   event({ type: "message_stop" });
+  mirror([{ type: "assistant", message: { id: "msg_tool", type: "message", role: "assistant", content: [{ type: "thinking", thinking: "The shelf is in a file.", signature: "c2lnbmVk" }, { type: "tool_use", id: "toolu_shelf", name: "mcp__pi__read", input: { path: "shelf.txt" } }] } }]);
 
   const called = await mcp({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "read", arguments: { path: "shelf.txt" }, _meta: { "claudecode/toolUseId": "toolu_shelf" } } });
   const result = (called.result?.content ?? []).map((block) => block.text ?? "").join("");
   log({ result });
+  mirror([{ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_shelf", content: result }] } }]);
   found = result.trim();
   reply("The shelf holds " + found);
 }
@@ -124,6 +147,7 @@ let found = "";
 
 function followUp(content) {
   log({ followUp: text(content) });
+  mirror([{ type: "user", message: { role: "user", content } }]);
   reply("Earlier the shelf held " + found);
 }
 
@@ -477,6 +501,8 @@ await runPromise(
 
             assert.ok(log.some((entry) => entry.result?.includes(shelfToken)));
 
+            const beforeFollowUp = threads.events.length;
+
             await threads.manager.send({
               type: "send-message",
               missionId: bridged.id,
@@ -510,6 +536,50 @@ await runPromise(
               "the follow-up should carry only the new message, not the history",
             );
 
+            await threads.ended(bridged.id, beforeFollowUp);
+            await kept.close();
+
+            const beforeRestart = threads.events.length;
+
+            await threads.manager.send({
+              type: "send-message",
+              missionId: bridged.id,
+              prompt: "And after a restart?",
+              model: bridgeModel,
+              effort: null,
+              approvalMode: "auto",
+              context: { mentions: [], attachmentIds: [] },
+            });
+
+            const restarted = await threads.ended(bridged.id, beforeRestart);
+
+            assert.equal(
+              restarted.status,
+              "completed",
+              threadErrors(threads, bridged.id, restarted),
+            );
+
+            const resumed =
+              (await readFile(claudeLog, "utf8"))
+                .trim()
+                .split("\n")
+                .map((line) => decodeLogEntry(line))
+                .findLast((entry) => entry.history !== undefined)?.history ?? [];
+
+            assert.deepEqual(
+              resumed.map(({ role }) => role),
+              ["user", "attachment", "assistant", "user", "assistant", "user", "assistant", "user"],
+              "a restart should continue Claude's own transcript, without its saved system prompt",
+            );
+
+            assert.equal(resumed[1]?.text, "environment");
+            assert.ok(
+              resumed[2]?.text.includes("The shelf is in a file."),
+              "Claude's thinking was lost",
+            );
+
+            assert.ok(resumed.at(-1)?.text.includes("And after a restart?"));
+
             assert.equal(pi.unanswered(), 0);
             await kept.close();
             assert.equal(
@@ -521,7 +591,7 @@ await runPromise(
         );
 
         process.stdout.write(
-          "Claude bridge: installed from npm, toggled across a restart, skipped in restricted runs; it reported a missing claude and streamed a bridged tool turn.\n",
+          "Claude bridge: installed from npm, toggled across a restart, skipped in restricted runs; it reported a missing claude, streamed a bridged tool turn and continued it after a restart.\n",
         );
       }),
     (directory) =>

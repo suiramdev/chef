@@ -1,3 +1,5 @@
+import { listNames } from "@chef/client-runtime/marketplace-entries";
+import { packageName } from "@chef/client-runtime/pi-package-name";
 import type { PiExtensionEntry, PiPackage } from "@chef/domain";
 import {
   AlertDialog,
@@ -15,8 +17,6 @@ import { toast } from "sonner";
 
 import { desktop, userMessage } from "../../../shared/api";
 import { CommandError } from "../../../shared/ui/command-error";
-import { listNames } from "../lib/entries";
-import { packageName } from "../lib/pi-package-name";
 import { useMarketplaceStore } from "../model/store";
 
 export function RemovePluginDialog({

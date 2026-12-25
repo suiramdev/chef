@@ -1,6 +1,6 @@
 # RFC 0001 — Benchmark : comment les autres font
 
-> **Superseded by [RFC 0006: servers and teams](./0006-servers-and-teams.md).** Kept for history.
+> **Superseded by [RFC 0006: servers and organizations](./0006-servers-and-organizations.md).** Kept for history.
 
 - Statut : annexe de recherche de [RFC 0001](./0001-remote-environments.md), qu'elle ne modifie pas
 - Date de vérification : 21 octobre 2026

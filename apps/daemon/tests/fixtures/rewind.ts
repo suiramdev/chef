@@ -144,6 +144,18 @@ await runPromise(
             assert.notEqual(resumed?.sessionId, original.sessionId, "Pi branched the session");
             assert.equal(resumed?.resumeAt, null);
             assert.equal((await messages()).length, 6);
+            assert.deepEqual(
+              (await database.recentMessages(mission.id)).map(({ role, text }) => [role, text]),
+              [
+                ["user", prompts[0]],
+                ["assistant", "One."],
+                ["user", prompts[1]],
+                ["assistant", "Two."],
+                ["user", prompts[3]],
+                ["assistant", "Four."],
+              ],
+              "recent messages leave out the rewound turn",
+            );
 
             assert.deepEqual(
               seen.at(-1),

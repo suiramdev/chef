@@ -235,7 +235,7 @@ test("attached context explains mentions, points at skill files and splits attac
     await writeFile(path.join(directory, "attachments", attachment.id, attachment.name), bytes);
   }
 
-  const prompt = "@oven @src/main.ts @Other @knead @shape @oven";
+  const prompt = "@oven @src/main.ts @Other @knead @shape @linear @oven";
   const at = (text: string, from = 0) => prompt.indexOf(text, from);
   const request: MessageContext = {
     mentions: [
@@ -256,6 +256,11 @@ test("attached context explains mentions, points at skill files and splits attac
         start: at("@oven", 1),
         end: at("@oven", 1) + 5,
         target: { type: "repository", repositoryId },
+      },
+      {
+        start: at("@linear"),
+        end: at("@linear") + 7,
+        target: { type: "connector", name: "linear" },
       },
     ],
     attachments: [image, notes],
@@ -285,6 +290,7 @@ test("attached context explains mentions, points at skill files and splits attac
       `- "@Other" means the other Chef Mission "Other"; its conversation so far is in ${mentionPath}, and its workspaces are oven at ${workspace} on branch chef/rise`,
       `- "@knead" means the skill "knead": before answering, read its file ${path.join(knead, "SKILL.md")} and follow it, resolving relative paths against ${knead}.`,
       `- "@shape" means the skill "shape": before answering, read its file ${path.join(shape, "SKILL.md")} and follow it, resolving relative paths against ${shape}.`,
+      '- "@linear" means the connector "linear", an MCP server: use its tools for what the user asks of it. If you have no tools from it, say so instead of working around it.',
       "Attached files:",
       `- ${path.join(notesDirectory, "notes.txt")} (notes.txt, text/plain, 5 bytes)`,
       "Attached images, included with this message: crumb.png",

@@ -1,3 +1,15 @@
+import {
+  isRetired,
+  listNames,
+  matches,
+  outdated,
+  type SkillEntry,
+  skillEntries,
+  type SkillsInstall,
+  skillsInstall,
+  skillUsers,
+} from "@chef/client-runtime/marketplace-entries";
+import { plural } from "@chef/client-runtime/plural";
 import type { InstalledSkill, MarketplaceCatalog, SkillCatalog } from "@chef/domain";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Badge } from "@chef/ui/components/badge";
@@ -22,18 +34,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-import { plural } from "../../../shared/lib/plural";
 import { packIcon, skillIcon } from "../config/icons";
-import {
-  listNames,
-  matches,
-  outdated,
-  type SkillEntry,
-  skillEntries,
-  type SkillsInstall,
-  skillsInstall,
-  skillUsers,
-} from "../lib/entries";
 import type { SectionSearch } from "../lib/search";
 import { entryKey } from "../model/actions";
 import { ready, useMarketplaceStore } from "../model/store";
@@ -276,6 +277,10 @@ function InstalledList({
               install={install}
               entry={entries.find((entry) => entry.slug === install.slug)}
               skills={skills.skills}
+              retired={isRetired(
+                catalog,
+                entries.find((entry) => entry.slug === install.slug),
+              )}
             />
           ))}
         </EntrySection>
@@ -412,10 +417,12 @@ function InstalledEntry({
   install,
   entry,
   skills,
+  retired,
 }: {
   install: SkillsInstall;
   entry: SkillEntry | undefined;
   skills: ReadonlyArray<InstalledSkill>;
+  retired: boolean;
 }) {
   const { view } = useDesktopState();
   const users = view.status === "ready" ? skillUsers(view.snapshot.bots, install.skills) : [];
@@ -432,7 +439,7 @@ function InstalledEntry({
           {install.kind === "pack" && <Badge variant="secondary">Pack</Badge>}
           {install.edited.length > 0 && <Badge variant="outline">Edited</Badge>}
           {outdated(entry, install) && <Badge variant="secondary">Update available</Badge>}
-          {!entry && <Badge variant="outline">Retired</Badge>}
+          {retired && <Badge variant="outline">Retired</Badge>}
         </>
       }
       description={[

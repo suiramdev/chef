@@ -1,4 +1,9 @@
 import {
+  activityPeriod,
+  activityPeriods,
+  type ActivityPeriod,
+} from "@chef/client-runtime/relative-time";
+import {
   isThreadUnread,
   missionActivityStatuses,
   type Bot,
@@ -91,12 +96,7 @@ import {
 import { observeWorkspaceRefreshes } from "../pages/mission";
 import { SettingsNavigation } from "../pages/settings";
 import { type DesktopView, type ServerView, useDesktopState } from "../shared/api";
-import {
-  activityPeriod,
-  activityPeriods,
-  useMinuteClock,
-  type ActivityPeriod,
-} from "../shared/lib/relative-time";
+import { useMinuteClock } from "../shared/lib/relative-time";
 import { usePullRequestStore, workspacesKey, type MissionPullRequestsLoad } from "../shared/model";
 import { AgentAvatarBadge, type AgentMood } from "../shared/ui/agent-avatar";
 import { addAgent } from "../widgets/agent-form";

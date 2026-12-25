@@ -1,10 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { appendFile } from "node:fs/promises";
+import { appendFile, rm } from "node:fs/promises";
 import path from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { openInstalled } from "./desktop-fixture";
+import { downloadedMarketplace, openInstalled } from "./desktop-fixture";
+import { startHostedMarketplace } from "./hosted-marketplace";
 import { createTeam, withPiDesktop } from "./pi-fixture";
 import { messageText } from "./pi-model-server";
 
@@ -290,4 +291,41 @@ test("Recruiter loads its Marketplace skills in a conversation", async () => {
       )
       .toContain("agent-designer/SKILL.md");
   });
+});
+
+test("the first download can fail, says so, and brings the agents once Chef is online", async () => {
+  test.setTimeout(120_000);
+  const catalog = await startHostedMarketplace();
+
+  await withPiDesktop(async (desktop, pi) => {
+    await rm(downloadedMarketplace(desktop.dataDirectory), { recursive: true });
+
+    const { window } = await pi.launch({ CHEF_MARKETPLACE_URL: catalog.url });
+
+    await window.emulateMedia({ reducedMotion: "reduce" });
+    await desktop.resize(1440, 960);
+    await window.evaluate(() => {
+      location.hash = "/marketplace/agents";
+    });
+
+    const page = window.getByRole("tabpanel", { name: "Marketplace" });
+    const nav = window.getByRole("navigation", { name: "Marketplace", exact: true });
+
+    await expect(page.getByText("Couldn’t load the Marketplace")).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("marketplace-offline.png"));
+    await nav.getByRole("link", { name: "Connectors", exact: true }).click();
+
+    await expect(page.getByRole("button", { name: "Connect Notion", exact: true })).toBeVisible();
+
+    await nav.getByRole("link", { name: "Agents", exact: true }).click();
+    catalog.connect();
+    await page.getByRole("button", { name: "Try again", exact: true }).click();
+
+    await expect(
+      page.getByRole("list", { name: "Agent design" }).getByRole("listitem"),
+    ).toContainText("Installed");
+
+    await expect(nav.getByRole("link", { name: "Recruiter", exact: true })).toBeVisible();
+  }).finally(catalog.close);
 });

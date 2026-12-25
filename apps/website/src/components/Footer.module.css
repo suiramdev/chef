@@ -33,7 +33,7 @@
 }
 
 .actions {
-  max-width: 500px;
+  max-width: min(640px, 100%);
   margin-top: 28px;
 }
 
@@ -71,7 +71,7 @@
     position: relative;
     display: grid;
     align-items: center;
-    min-height: 720px;
+    min-height: 760px;
   }
 
   .picture {
@@ -79,18 +79,24 @@
     inset: 0 0 0 auto;
     display: flex;
     justify-content: flex-end;
-    width: min(876px, 100% - 564px);
-    height: 720px;
-    mask: linear-gradient(90deg, transparent, #000 26%);
+    width: min(925px, 49%);
+    height: 760px;
+    mask: linear-gradient(90deg, transparent, #000 35%);
   }
 
   .wok {
     flex: none;
+    width: 925px;
+    height: 760px;
     margin: 0;
   }
 
   .pitch {
     position: relative;
     padding-block: 40px;
+  }
+
+  .actions {
+    max-width: min(640px, 43vw);
   }
 }

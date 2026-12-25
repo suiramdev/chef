@@ -32,6 +32,11 @@
   text-decoration-color: currentColor;
 }
 
+.pane {
+  border-radius: 24px;
+  background: color-mix(in oklab, var(--ink) 5%, var(--paper));
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

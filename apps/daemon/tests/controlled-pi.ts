@@ -182,6 +182,7 @@ export async function piAccounts(
         backend: "file",
         hasSealedSecrets: () => database.hasSealedSecrets(),
       }),
+      threadSettings: () => database.threadSettings(),
       nativeProviders: [pi.provider],
       extensions,
     }),

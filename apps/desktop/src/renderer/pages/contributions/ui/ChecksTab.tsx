@@ -1,3 +1,7 @@
+import { formatDuration } from "@chef/client-runtime/duration";
+import { forgeItemTarget } from "@chef/client-runtime/forge-item-id";
+import { fixChecksPrompt } from "@chef/client-runtime/forge-item-prompts";
+import { overallCheck } from "@chef/client-runtime/merge-lines";
 import type { ForgeItemTarget, PullRequestCheck } from "@chef/domain";
 import { Alert, AlertDescription } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
@@ -11,10 +15,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, userMessage } from "../../../shared/api";
-import { forgeItemTarget } from "../../../shared/lib/forge";
-import { CheckStateIcon, checkStateLabels, overallCheck } from "../../../shared/ui/check-state";
-import { formatDuration } from "../lib/duration";
-import { fixChecksPrompt } from "../lib/prompts";
+import { CheckStateIcon, checkStateLabels } from "../../../shared/ui/check-state";
 import { useStartMission } from "../model/use-start-mission";
 import { useItem, type PullRequestDetail } from "./item-context";
 

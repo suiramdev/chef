@@ -1,4 +1,9 @@
-import type { PullRequestCheck, PullRequestMergeMethod } from "@chef/domain";
+import { forgeCopy } from "@chef/client-runtime/forge-copy";
+import { forgeItemReference } from "@chef/client-runtime/forge-item-id";
+import { resolveConflictsPrompt } from "@chef/client-runtime/forge-item-prompts";
+import { mergeBlocker, mergeMethods, mergeWarnings } from "@chef/client-runtime/merge-copy";
+import { approvalLine, checksLine, type MergeLine } from "@chef/client-runtime/merge-lines";
+import type { PullRequestMergeMethod } from "@chef/domain";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -23,83 +28,16 @@ import { IconGitMerge } from "@pixilui/icons/react/git-merge";
 import { useId, useState, type ReactNode } from "react";
 
 import { userMessage } from "../../../shared/api";
-import {
-  forgeItemReference,
-  mergeBlocker,
-  mergeMethods,
-  mergeWarnings,
-} from "../../../shared/lib/forge";
-import { forgeCopy } from "../../../shared/lib/forge-copy";
-import { plural } from "../../../shared/lib/plural";
-import { CheckStateIcon, overallCheck } from "../../../shared/ui/check-state";
-import { listNames } from "../lib/names";
-import { resolveConflictsPrompt } from "../lib/prompts";
+import { CheckStateIcon } from "../../../shared/ui/check-state";
 import { useStartMission } from "../model/use-start-mission";
 import { useItem, type PullRequestDetail } from "./item-context";
 import { ago, ItemStateIcon } from "./item-parts";
-
-type MergeLine = { state: PullRequestCheck["state"]; title: string; note?: string };
 
 const mergeLabels: Record<PullRequestMergeMethod, string> = {
   squash: "Squash and merge",
   merge: "Merge",
   rebase: "Rebase and merge",
 };
-
-function approvalLine({ reviewers, approvals, review }: PullRequestDetail): MergeLine | undefined {
-  const named = (state: (typeof reviewers)[number]["state"]) =>
-    reviewers.filter((reviewer) => reviewer.state === state).map((reviewer) => reviewer.name);
-
-  const refused = named("changes-requested");
-  const approved = named("approved");
-  const waiting = named("waiting");
-  const given = approvals?.given ?? approved.length;
-  const required = approvals?.required ?? null;
-
-  if (refused.length > 0)
-    return { state: "failure", title: `Changes requested by ${listNames(refused)}` };
-
-  if (review === "changes-requested") return { state: "failure", title: "Changes requested" };
-
-  if (required !== null && given < required)
-    return {
-      state: "pending",
-      title: `${given} of ${plural(required, "approval")}`,
-      note: approved.length > 0 ? `${listNames(approved)} approved` : undefined,
-    };
-
-  if (given > 0 && review !== "review-required")
-    return {
-      state: "success",
-      title: approved.length > 0 ? `Approved by ${listNames(approved)}` : plural(given, "approval"),
-      note: required ? `${given} of ${required} required` : undefined,
-    };
-
-  return waiting.length > 0 || review === "review-required"
-    ? {
-        state: "pending",
-        title: "Waiting for a review",
-        note: waiting.length > 0 ? `${listNames(waiting)} asked to review` : undefined,
-      }
-    : undefined;
-}
-
-function checksLine(
-  checks: ReadonlyArray<PullRequestCheck>,
-  pipeline: boolean,
-): MergeLine | undefined {
-  if (checks.length === 0) return undefined;
-  const state = overallCheck(checks);
-  const named = checks.filter((check) => check.state === state).map((check) => check.name);
-  const subject = pipeline ? "Pipeline" : plural(named.length, "check");
-  const shown = named.length > 3 ? [...named.slice(0, 3), `${named.length - 3} more`] : named;
-
-  if (state === "failure") return { state, title: `${subject} failed`, note: listNames(shown) };
-
-  if (state === "pending") return { state, title: `${subject} running`, note: listNames(shown) };
-
-  return { state, title: `${subject} ${state === "success" ? "passed" : "skipped"}` };
-}
 
 function Line({
   line: { state, title, note },

@@ -8,7 +8,7 @@ import type { LocatedSkill } from "../skills/locate";
 import { ThreadError } from "./errors";
 
 export async function validatePrompt(
-  database: Pick<Database, "snapshot" | "skillStates">,
+  database: Pick<Database, "snapshot" | "skillStates" | "mcpServers">,
   dataDirectory: string,
   mission: Mission | null,
   project: Project | null,
@@ -21,7 +21,7 @@ export async function validatePrompt(
 
   if (mission === null && mentions.some(({ target }) => mentionedRepositoryId(target) !== null))
     throw new ThreadError(
-      "An agent chat has no Repositories: mention Projects, Missions, agents, skills, issues, pull requests and attached files only.",
+      "An agent chat has no Repositories: mention Projects, Missions, agents, skills, connectors, issues, pull requests and attached files only.",
       "context",
     );
 
@@ -106,6 +106,23 @@ export async function validatePrompt(
     )
   )
     throw new ThreadError("Mention only files attached to this message.", "attachment");
+
+  const connectorNames = new Set(
+    mentions.flatMap(({ target }) => (target.type === "connector" ? [target.name] : [])),
+  );
+
+  if (connectorNames.size > 0) {
+    const servers = await database.mcpServers();
+
+    for (const name of connectorNames)
+      if (
+        !servers.some(
+          ({ settings }) =>
+            settings.name === name && settings.enabled && settings.exposure !== "hidden",
+        )
+      )
+        throw new ThreadError(`The connector "${name}" is no longer available.`, "context");
+  }
 
   const skillNames = [
     ...new Set(mentions.flatMap(({ target }) => (target.type === "skill" ? [target.name] : []))),
