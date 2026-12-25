@@ -7,14 +7,12 @@ import { IconCompass } from "@pixilui/icons/react/compass";
 import { IconEdit } from "@pixilui/icons/react/edit";
 import { IconIssue } from "@pixilui/icons/react/issue";
 import { IconNote } from "@pixilui/icons/react/note";
-import { IconPieChart } from "@pixilui/icons/react/pie-chart";
 import { IconPullRequest } from "@pixilui/icons/react/pull-request";
 import { IconResponsive } from "@pixilui/icons/react/responsive";
 import { IconSettings } from "@pixilui/icons/react/settings";
 import { IconStore } from "@pixilui/icons/react/store";
 
 import { AgentPage } from "../pages/agent";
-import { AnalyticsPage } from "../pages/analytics";
 import { ContributionsPage, ItemPage, NewPullRequestPage } from "../pages/contributions";
 import { DraftsPage } from "../pages/drafts";
 import { HomePage, NotFoundPage } from "../pages/home";
@@ -52,7 +50,7 @@ import { serverOf, useDesktopState, type DesktopView, type ServerView } from "..
 import { PluginPartIcon } from "../shared/plugins";
 import { AgentAvatar } from "../shared/ui/agent-avatar";
 import { usePageTabsStore } from "./page-tabs";
-import { PluginPage, pluginPage } from "./PluginPage";
+import { PluginPage, usePluginPages } from "./PluginPage";
 import { RemoteMissionPage } from "./RemoteMissionPage";
 import type { PageMatch } from "./router";
 
@@ -66,6 +64,8 @@ export function pageKey(match: PageMatch) {
 
   if (match.routeId === "/plugins/$pluginId/$")
     return `plugin:${match.params.pluginId}/${match.params._splat?.split("/")[0]}`;
+
+  if (match.routeId === "/$") return `page:/${match.params._splat?.split("/")[0]}`;
 
   if (match.routeId.startsWith("/marketplace")) return "marketplace";
 
@@ -94,10 +94,10 @@ export function renderPage(match: PageMatch) {
       return <ItemPage itemId={match.params.itemId} />;
     case "/drafts":
       return <DraftsPage />;
-    case "/analytics":
-      return <AnalyticsPage />;
     case "/plugins/$pluginId/$":
       return <PluginPage pluginId={match.params.pluginId} splat={match.params._splat} />;
+    case "/$":
+      return <PluginPage splat={match.params._splat} />;
     case "/marketplace/agents":
       return <MarketplaceAgents search={match.search} />;
     case "/marketplace/agents/$slug":
@@ -170,7 +170,8 @@ function newRequestTitle(
 export function pageTitle(
   match: PageMatch,
   view: DesktopView,
-  servers: ReadonlyArray<ServerView> = [],
+  servers: ReadonlyArray<ServerView>,
+  pluginPageAt: ReturnType<typeof usePluginPages>,
 ) {
   if (match.routeId === "/") return "New mission";
   if (match.routeId === "/missions/$missionId") {
@@ -193,9 +194,14 @@ export function pageTitle(
   if (match.routeId === "/contributions/new") return newRequestTitle(match, view);
   if (match.routeId === "/contributions/$itemId") return forgeItemTab(match.params.itemId).title;
   if (match.routeId === "/drafts") return "Drafts";
-  if (match.routeId === "/analytics") return "Analytics";
   if (match.routeId === "/plugins/$pluginId/$")
-    return pluginPage(match.params.pluginId, match.params._splat).page?.title ?? "Plug-in page";
+    return (
+      pluginPageAt({ pluginId: match.params.pluginId, splat: match.params._splat }).page?.title ??
+      "Plug-in page"
+    );
+
+  if (match.routeId === "/$")
+    return pluginPageAt({ splat: match.params._splat }).page?.title ?? "Page not found";
 
   if (match.routeId === "/settings/devices") return "Devices";
   if (match.routeId.startsWith("/marketplace")) return "Marketplace";
@@ -216,6 +222,8 @@ function AgentPageIcon({ agentId }: { agentId: string }) {
 }
 
 export function PageIcon({ match }: { match: PageMatch }) {
+  const pluginPageAt = usePluginPages();
+
   if (match.routeId === "/agents/$agentId")
     return <AgentPageIcon agentId={match.paramsError ? "" : match.params.agentId} />;
 
@@ -223,11 +231,17 @@ export function PageIcon({ match }: { match: PageMatch }) {
     return (
       <PluginPartIcon
         part={
-          pluginPage(match.params.pluginId, match.params._splat).page ?? { onFailure: () => {} }
+          pluginPageAt({ pluginId: match.params.pluginId, splat: match.params._splat }).page ?? {
+            onFailure: () => {},
+          }
         }
         className="size-3.5 shrink-0"
       />
     );
+
+  const addressed = match.routeId === "/$" && pluginPageAt({ splat: match.params._splat }).page;
+
+  if (addressed) return <PluginPartIcon part={addressed} className="size-3.5 shrink-0" />;
 
   const Icon =
     match.routeId === "/"
@@ -241,15 +255,13 @@ export function PageIcon({ match }: { match: PageMatch }) {
             : IconPullRequest
           : match.routeId === "/drafts"
             ? IconNote
-            : match.routeId === "/analytics"
-              ? IconPieChart
-              : match.routeId.startsWith("/marketplace")
-                ? IconStore
-                : match.routeId === "/settings/devices"
-                  ? IconResponsive
-                  : match.routeId.startsWith("/settings")
-                    ? IconSettings
-                    : IconCompass;
+            : match.routeId.startsWith("/marketplace")
+              ? IconStore
+              : match.routeId === "/settings/devices"
+                ? IconResponsive
+                : match.routeId.startsWith("/settings")
+                  ? IconSettings
+                  : IconCompass;
 
   return <Icon aria-hidden="true" className="size-3.5 shrink-0" />;
 }

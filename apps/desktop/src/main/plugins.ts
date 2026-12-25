@@ -105,7 +105,7 @@ export class PluginHost {
       ? reply.plugins.filter((plugin) => plugin.enabled && plugin.digest !== null)
       : [];
 
-    this.active = plugins.length > 0;
+    this.active = plugins.some((plugin) => !plugin.bundled);
 
     if (this.active) {
       await writeFile(this.options.marker, new Date().toISOString());

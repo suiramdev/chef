@@ -7,7 +7,7 @@ import { createRoot } from "react-dom/client";
 
 import { PluginRoot } from "../shared/plugins";
 import { InterfaceInspector } from "./InterfaceInspector";
-import { router } from "./router";
+import { chefPaths, router } from "./router";
 import { SoundEffects } from "./SoundEffects";
 
 import "./styles.css";
@@ -22,7 +22,7 @@ createRoot(root).render(
   <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
     <FluidProvider>
       <TooltipProvider delay={400}>
-        <PluginRoot>
+        <PluginRoot chefPaths={chefPaths}>
           <RouterProvider router={router} />
           <SoundEffects />
         </PluginRoot>

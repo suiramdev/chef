@@ -82,6 +82,18 @@ test("a Chef plug-in overrides unprepared parts of the interface, and turning it
 
     await expect(stirred).toHaveText("Stirred 1");
 
+    const starts = await desktop.application().evaluateHandle(({ ipcMain }) => {
+      const seen = { finished: 0 };
+
+      ipcMain.on("chef:plugins-ready", () => void seen.finished++);
+
+      return seen;
+    });
+
+    await window.getByRole("button", { name: "Refresh", exact: true }).click();
+
+    await expect.poll(() => starts.evaluate(({ finished }) => finished)).toBe(1);
+
     const tabs = window.getByRole("tablist", { name: "Open pages", exact: true });
 
     await expect(tabs.getByRole("tab")).toHaveCount(2);

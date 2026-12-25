@@ -123,7 +123,12 @@ export const serve = (
       emit: (plugin, event, data) => broadcast({ type: "plugin-event", plugin, event, data }),
     });
 
-    const plugins = new Plugins(store, daemonParts);
+    const plugins = new Plugins(
+      store,
+      daemonParts,
+      join(dirname(fileURLToPath(import.meta.url)), "plugins"),
+    );
+
     const piExtensions = new PiExtensions({
       dataDirectory: dataDir,
       database: store,

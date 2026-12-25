@@ -16,6 +16,7 @@ const workspaces = [
   "packages/domain",
   "packages/protocol",
   "packages/database",
+  "packages/plugin-analytics",
   "packages/plugin-sdk",
   "packages/ui",
 ];
@@ -64,6 +65,7 @@ const allowed = {
   "packages/domain": [],
   "packages/protocol": ["@chef/domain"],
   "packages/database": ["@chef/domain"],
+  "packages/plugin-analytics": ["@chef/plugin-sdk/app", ...uiExports],
   "packages/plugin-sdk": ["@chef/domain", "@chef/protocol"],
   "packages/ui": uiExports,
 };

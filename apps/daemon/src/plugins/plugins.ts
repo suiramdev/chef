@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFile, realpath } from "node:fs/promises";
+import { readdir, readFile, realpath } from "node:fs/promises";
 import { dirname, extname, join, resolve, sep } from "node:path";
 
 import type { Database, StoredPlugin } from "@chef/database";
@@ -70,6 +70,30 @@ function sdkProblem(sdk: string): string | null {
     : `It needs version ${sdk} of the plug-in SDK, and this Chef has ${sdkVersion}.`;
 }
 
+const bundledSource = (id: string) => `bundled:${id}`;
+
+const isBundled = ({ id, source }: StoredPlugin) => source === bundledSource(id);
+
+async function readBundled(directory: string): Promise<ReadonlyArray<StoredPlugin>> {
+  const roots = (await readdir(directory).catch(() => [])).map((name) => join(directory, name));
+  const manifests = await Promise.all(
+    roots.map(async (root) => ({ root, manifest: await manifestOf(root) })),
+  );
+
+  return manifests.flatMap(({ root, manifest }) =>
+    manifest && Result.isSuccess(manifest)
+      ? [
+          {
+            id: manifest.success.id,
+            source: bundledSource(manifest.success.id),
+            root,
+            enabled: true,
+          },
+        ]
+      : [],
+  );
+}
+
 const inside = (directory: string, file: string) => file.startsWith(`${directory}${sep}`);
 
 export class Plugins {
@@ -79,13 +103,36 @@ export class Plugins {
       "plugins" | "savePlugins" | "pluginsWithData" | "deletePluginData"
     >,
     private readonly daemonParts?: DaemonParts,
+    private readonly bundledDirectory?: string,
   ) {}
+
+  private bundled: Promise<ReadonlyArray<StoredPlugin>> | undefined;
+
+  private async known(): Promise<ReadonlyArray<StoredPlugin>> {
+    this.bundled ??=
+      this.bundledDirectory === undefined
+        ? Promise.resolve([])
+        : readBundled(this.bundledDirectory);
+
+    const bundled = await this.bundled;
+    const stored = await this.database.plugins();
+
+    const kept = stored.flatMap((plugin): ReadonlyArray<StoredPlugin> => {
+      const shipped = bundled.find(({ id }) => id === plugin.id);
+
+      if (!isBundled(plugin)) return shipped ? [] : [plugin];
+
+      return shipped ? [{ ...shipped, enabled: plugin.enabled }] : [];
+    });
+
+    return [...kept, ...bundled.filter(({ id }) => !kept.some((plugin) => plugin.id === id))];
+  }
 
   async list(): Promise<ReadonlyArray<InstalledPlugin>> {
     const withData = await this.database.pluginsWithData();
 
     return Promise.all(
-      (await this.database.plugins()).map(async (plugin) => ({
+      (await this.known()).map(async (plugin) => ({
         ...(await this.describe(plugin)),
         hasData: withData.has(plugin.id),
       })),
@@ -95,15 +142,13 @@ export class Plugins {
   async startDaemonParts(): Promise<void> {
     if (!this.daemonParts) return;
 
-    const wanted = await Promise.all(
-      (await this.database.plugins()).map((plugin) => this.daemonPart(plugin)),
-    );
+    const wanted = await Promise.all((await this.known()).map((plugin) => this.daemonPart(plugin)));
 
     await this.daemonParts.sync(wanted.filter((part) => part !== undefined));
   }
 
   async deleteData(source: string): Promise<void> {
-    for (const { id } of (await this.database.plugins()).filter((item) => item.source === source)) {
+    for (const { id } of (await this.known()).filter((item) => item.source === source)) {
       this.daemonParts?.forget(id);
       await this.database.deletePluginData(id);
       log.info({ action: "plugin_data_deleted", id });
@@ -111,7 +156,7 @@ export class Plugins {
   }
 
   async setEnabled(id: string, enabled: boolean): Promise<ReadonlyArray<InstalledPlugin>> {
-    const plugins = await this.database.plugins();
+    const plugins = await this.known();
 
     if (!plugins.some((plugin) => plugin.id === id))
       throw new PluginError("This plug-in isn't installed anymore. Refresh the list.");
@@ -127,7 +172,7 @@ export class Plugins {
   }
 
   async setOrder(ids: ReadonlyArray<string>): Promise<ReadonlyArray<InstalledPlugin>> {
-    const plugins = await this.database.plugins();
+    const plugins = await this.known();
     const place = (id: string) => (ids.includes(id) ? ids.indexOf(id) : ids.length);
 
     await this.database.savePlugins(
@@ -151,9 +196,12 @@ export class Plugins {
       );
 
     const { id } = manifest.success;
-    const taken = (await this.database.plugins()).find(
+    const taken = (await this.known()).find(
       (plugin) => plugin.id === id && plugin.source !== source,
     );
+
+    if (taken && isBundled(taken))
+      throw new PluginError(`A plug-in that comes with Chef already uses the id "${id}".`);
 
     if (taken)
       throw new PluginError(
@@ -165,8 +213,8 @@ export class Plugins {
     packages: ReadonlyArray<PluginPackage>,
     installed?: string,
   ): Promise<ReadonlyArray<InstalledPlugin>> {
-    const stored = await this.database.plugins();
-    const found = new Map<string, StoredPlugin>();
+    const stored = await this.known();
+    const found = new Map(stored.filter(isBundled).map((plugin) => [plugin.id, plugin]));
 
     for (const { source, root } of packages) {
       const known = stored.find((plugin) => plugin.source === source);
@@ -204,7 +252,7 @@ export class Plugins {
   }
 
   async withoutPi(sources: ReadonlyArray<string>): Promise<ReadonlySet<string>> {
-    const plugins = await this.database.plugins();
+    const plugins = await this.known();
     const chefOnly = await Promise.all(
       sources.map(async (source) => {
         const root = plugins.find((plugin) => plugin.source === source)?.root ?? source;
@@ -222,7 +270,7 @@ export class Plugins {
     digest: string,
     path: string,
   ): Promise<{ readonly mediaType: string; readonly content: string }> {
-    const plugin = (await this.database.plugins()).find((item) => item.id === id);
+    const plugin = (await this.known()).find((item) => item.id === id);
     const manifest = plugin && (await manifestOf(plugin.root));
     const app = manifest && Result.isSuccess(manifest) ? manifest.success.app : undefined;
 
@@ -284,8 +332,16 @@ export class Plugins {
     );
   }
 
-  private async describe({ id, source, root, enabled }: StoredPlugin): Promise<InstalledPlugin> {
-    const plugin = { id, name: id, source, root, version: null, enabled, digest: null };
+  private async describe(stored: StoredPlugin): Promise<InstalledPlugin> {
+    const { id, root } = stored;
+    const plugin = {
+      ...stored,
+      name: id,
+      version: null,
+      digest: null,
+      bundled: isBundled(stored),
+    };
+
     const manifest = await manifestOf(root);
 
     if (!manifest) return { ...plugin, problem: `Its folder, ${root}, isn't there anymore.` };

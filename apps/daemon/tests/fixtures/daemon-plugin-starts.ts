@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import type { InstalledPlugin } from "@chef/domain";
 import { Effect } from "effect";
 
 import { withDaemon } from "./daemon-client";
@@ -15,6 +16,9 @@ const environment: NodeJS.ProcessEnv = { ...process.env, CHEF_SECRET_STORE: "fil
 const working = "export default (chef) => { chef.method('ping', () => 'pong'); };";
 
 const endless = "export default () => { while (true) {} };";
+
+const endlessOf = (plugins: ReadonlyArray<InstalledPlugin> = []) =>
+  plugins.find(({ id }) => id === "endless");
 
 await Effect.runPromise(
   Effect.acquireUseRelease(
@@ -46,7 +50,7 @@ await Effect.runPromise(
             const reply = yield* owner.request({ type: "install-pi-package", source: root });
 
             assert.ok(reply.type === "pi-extension-catalog", JSON.stringify(reply));
-            assert.equal(reply.catalog.plugins?.[0]?.daemon?.running, true);
+            assert.equal(endlessOf(reply.catalog.plugins)?.daemon?.running, true);
           }),
         );
 
@@ -84,15 +88,15 @@ await Effect.runPromise(
 
             assert.ok(reply.type === "plugins", JSON.stringify(reply));
             assert.deepEqual(reply.daemonSafeMode, { reason: "failed-start", plugin: "endless" });
-            assert.equal(reply.plugins[0]?.daemon?.running, false);
+            assert.equal(endlessOf(reply.plugins)?.daemon?.running, false);
 
             yield* Effect.promise(() => writeFile(file, working));
 
             const back = yield* owner.request({ type: "set-plugin-safe-mode", on: false });
 
             assert.ok(back.type === "plugins" && back.daemonSafeMode === null);
-            assert.equal(back.plugins[0]?.daemon?.problem, null);
-            assert.equal(back.plugins[0]?.daemon?.running, true);
+            assert.equal(endlessOf(back.plugins)?.daemon?.problem, null);
+            assert.equal(endlessOf(back.plugins)?.daemon?.running, true);
           }),
         );
       }),

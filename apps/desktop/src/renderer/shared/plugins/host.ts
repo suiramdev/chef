@@ -1,5 +1,5 @@
 import type { DaemonSafeMode, InstalledPlugin } from "@chef/domain";
-import type { Json } from "@chef/plugin-sdk/app";
+import type { ChefDestination, Json } from "@chef/plugin-sdk/app";
 import { toast } from "sonner";
 import { create } from "zustand";
 
@@ -22,6 +22,7 @@ export type RunningPlugin = {
 
 type PluginHostState = {
   readonly ready: boolean;
+  readonly syncs: number;
   readonly drawing: number;
   readonly safeMode: SafeMode | null;
   readonly daemonSafeMode: DaemonSafeMode | null;
@@ -43,6 +44,7 @@ type Instance = {
 
 export const usePluginHost = create<PluginHostState>()(() => ({
   ready: false,
+  syncs: 0,
   drawing: 0,
   safeMode: null,
   daemonSafeMode: null,
@@ -57,6 +59,34 @@ const startLimit = 3000;
 let instances: ReadonlyArray<Instance> = [];
 
 let queue: Promise<void> = Promise.resolve();
+
+let chefPaths: ReadonlySet<string> = new Set();
+
+const overriding = (all: ReadonlyArray<Instance>): ReadonlyArray<Instance> =>
+  all.filter(({ registrations }) => registrations.all.length > 0);
+
+const differ = (left: ReadonlyArray<Instance>, right: ReadonlyArray<Instance>): boolean =>
+  left.length !== right.length || left.some((instance, index) => instance !== right[index]);
+
+function pagePath(pluginId: string, id: string, path = ""): string {
+  const page = usePluginHost
+    .getState()
+    .additions.pages.find((item) => item.pluginId === pluginId && item.id === id);
+
+  return [
+    page?.path ?? `/plugins/${pluginId}/${id}`,
+    ...path.split("/").filter(Boolean).map(encodeURIComponent),
+  ].join("/");
+}
+
+const hrefOf = (pluginId: string, destination: ChefDestination): string =>
+  `#${
+    destination.type === "mission"
+      ? `/missions/${encodeURIComponent(destination.missionId)}`
+      : destination.type === "page"
+        ? pagePath(pluginId, destination.id, destination.path)
+        : "/"
+  }`;
 
 function reportFailure(id: string, name: string, address: string, cause: unknown): void {
   const message = errorMessage(cause);
@@ -120,7 +150,11 @@ async function loadInstance(plugin: InstalledPlugin, digest: string): Promise<In
     await module.default({
       ...registrations.api,
       ...contributions.api,
-      ...liveData(plugin.id),
+      ...liveData,
+      href: (destination) => hrefOf(plugin.id, destination),
+      open: (destination) => {
+        window.location.hash = hrefOf(plugin.id, destination);
+      },
       AgentAvatar: PluginAgentAvatar,
       styles: (css) => void own.push(ownStyleSheet(css, url, plugin.id)),
       globalStyles: (css) => void global.push(styleSheet(css, url)),
@@ -180,11 +214,10 @@ async function load(plugins: ReadonlyArray<InstalledPlugin>, safeMode: SafeMode 
     }
   }
 
-  const changed =
-    next.length !== instances.length ||
-    next.some((instance, index) => instance !== instances[index]);
+  const changed = differ(next, instances);
+  const redraws = differ(overriding(next), overriding(instances));
 
-  if (changed && instances.length + next.length > 0 && !canRedraw()) {
+  if (redraws && !canRedraw()) {
     for (const instance of next) if (!instances.includes(instance)) instance.dispose();
 
     toast.warning("Save your open files first", {
@@ -194,7 +227,7 @@ async function load(plugins: ReadonlyArray<InstalledPlugin>, safeMode: SafeMode 
       action: { label: "Apply", onClick: () => void syncPlugins() },
     });
   } else if (changed) {
-    const catalog = next.length > 0 ? (await import("virtual:chef-seams")).default : {};
+    const catalog = overriding(next).length > 0 ? (await import("virtual:chef-seams")).default : {};
     const overrides = applyOverrides(
       next.map((instance) => instance.registrations),
       catalog,
@@ -206,8 +239,11 @@ async function load(plugins: ReadonlyArray<InstalledPlugin>, safeMode: SafeMode 
 
     instances = next;
     usePluginHost.setState(({ drawing }) => ({
-      drawing: drawing + 1,
-      additions: mergeAdditions(next.map(({ contributions }) => contributions.additions)),
+      drawing: redraws ? drawing + 1 : drawing,
+      additions: mergeAdditions(
+        next.map(({ contributions }) => contributions.additions),
+        chefPaths,
+      ),
       running: next.map(({ id, name, contributions, global }, index) => ({
         id,
         name,
@@ -223,8 +259,9 @@ async function load(plugins: ReadonlyArray<InstalledPlugin>, safeMode: SafeMode 
     for (const instance of previous) if (!next.includes(instance)) instance.dispose();
   }
 
-  usePluginHost.setState(({ running }) => ({
+  usePluginHost.setState(({ running, syncs }) => ({
     ready: true,
+    syncs: syncs + 1,
     safeMode,
     running: plugins.flatMap(({ id, name }): RunningPlugin[] => {
       const known = running.find((plugin) => plugin.id === id);
@@ -264,7 +301,8 @@ function receive({ plugin, event, data }: { plugin: string; event: string; data:
         }
 }
 
-export function startPlugins(): () => void {
+export function startPlugins(paths: ReadonlySet<string>): () => void {
+  chefPaths = paths;
   const late = setTimeout(() => usePluginHost.setState({ ready: true }), startLimit);
 
   void syncPlugins().finally(() => clearTimeout(late));

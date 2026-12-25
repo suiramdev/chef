@@ -3,8 +3,6 @@ import { piAvatar } from "@chef/domain";
 import { AgentAvatar, botAvatarById } from "../ui/agent-avatar";
 import { liveData } from "./live-data";
 
-const { useSnapshots } = liveData("");
-
 export function PluginAgentAvatar({
   agentId,
   className = "inline-block size-6 shrink-0",
@@ -13,7 +11,7 @@ export function PluginAgentAvatar({
   agentId: string | null;
   className?: string;
 }) {
-  const agents = useSnapshots().flatMap(({ bots }) => bots);
+  const agents = liveData.useSnapshots().flatMap(({ bots }) => bots);
 
   return (
     <span {...props} className={className}>

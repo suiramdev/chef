@@ -5,17 +5,24 @@ import { toast } from "sonner";
 import { desktop } from "../api";
 import { startPlugins, usePluginHost } from "./host";
 
-export function PluginRoot({ children }: { children: ReactNode }) {
+export function PluginRoot({
+  chefPaths,
+  children,
+}: {
+  chefPaths: ReadonlySet<string>;
+  children: ReactNode;
+}) {
   const ready = usePluginHost((state) => state.ready);
+  const syncs = usePluginHost((state) => state.syncs);
   const drawing = usePluginHost((state) => state.drawing);
   const daemonSafeMode = usePluginHost((state) => state.daemonSafeMode?.reason);
   const safeMode = usePluginHost((state) => state.safeMode);
 
-  useEffect(startPlugins, []);
+  useEffect(() => startPlugins(chefPaths), [chefPaths]);
 
   useEffect(() => {
     if (ready) desktop.pluginsReady();
-  }, [ready, drawing]);
+  }, [ready, syncs]);
 
   useEffect(() => {
     if (daemonSafeMode === "failed-start")

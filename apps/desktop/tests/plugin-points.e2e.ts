@@ -304,7 +304,7 @@ test("the user sees that two plug-ins change the same part, and chooses which on
 
     await dialog.getByRole("button", { name: "Move Second", exact: true }).press("ArrowUp");
 
-    await expect(dialog.getByRole("listitem")).toHaveText(["Second", "First"]);
+    await expect(dialog.getByRole("listitem")).toHaveText(["Analytics", "Second", "First"]);
 
     await expect(dialog).toHaveCSS("opacity", "1");
 
@@ -323,6 +323,65 @@ test("the user sees that two plug-ins change the same part, and chooses which on
     await drafts.click();
 
     await expect.poll(taken).toBe("second");
+  });
+});
+
+const shelf = (id: string) => `
+import { createElement as h } from "react";
+
+export default (chef) => {
+  const page = (id, more) => chef.page({
+    id,
+    title: "${id} " + id,
+    sidebar: "more",
+    component: ({ path }) => h("a", { href: chef.href({ type: "page", id: "menu", path: "soup" }) }, "At ${id} " + id + " " + path),
+    ...more,
+  });
+
+  page("menu", { address: "menu" });
+  page("drafts", { address: "drafts" });
+};
+`;
+
+test("a page takes an address of its own, unless Chef or an earlier plug-in has it", async () => {
+  test.setTimeout(150_000);
+  await withDesktop(async (desktop) => {
+    const window = await desktop.launch();
+    const main = window.getByRole("navigation", { name: "Main", exact: true });
+    const panel = window.getByRole("tabpanel");
+
+    await openInstalled(window, "Plug-ins");
+
+    for (const id of ["first", "second"])
+      await install(
+        window,
+        await writePlugin(desktop.directory, { id, name: id, app: shelf(id) }),
+        id,
+      );
+
+    await window.evaluate(() => {
+      location.hash = "/";
+    });
+
+    await main.getByRole("button", { name: "More", exact: true }).click();
+
+    for (const [name, address] of [
+      ["first menu", "/menu"],
+      ["second menu", "/plugins/second/menu"],
+      ["first drafts", "/plugins/first/drafts"],
+    ] as const) {
+      await main.getByRole("link", { name, exact: true }).click();
+
+      await expect(panel.getByRole("link", { name: `At ${name}` })).toBeVisible();
+      expect(new URL(window.url()).hash).toBe(`#${address}`);
+    }
+
+    await main.getByRole("link", { name: "first menu", exact: true }).click();
+    await panel.getByRole("link", { name: "At first menu" }).click();
+
+    await expect(window).toHaveURL(/#\/menu\/soup$/);
+    await expect(panel.getByRole("link", { name: "At first menu soup" })).toBeVisible();
+    await expect(window.getByRole("tab", { name: "first menu", exact: true })).toHaveCount(1);
   });
 });
 
