@@ -5,78 +5,21 @@ import path from "node:path";
 import { parseArgs, promisify } from "node:util";
 
 import { build } from "esbuild";
-import { rollup } from "rollup";
-import { dts } from "rollup-plugin-dts";
 
 import { overridePoints } from "./override-points.mjs";
-import { repository, uiModules } from "./sources.mjs";
+import { importedName, ownModules } from "./modules.mjs";
+import { repository } from "./sources.mjs";
 
 const sdk = path.join(import.meta.dirname, "..");
-const ui = path.join(repository, "packages/ui");
-const importedName = "@chef/plugin-sdk";
 
-const ownModules = ["app", "daemon"].map((name) => ({
-  name: `${importedName}/${name}`,
-  file: path.join(sdk, "src", `${name}.ts`),
-  entry: name,
-}));
+const typesHeapMegabytes = 4096;
 
-async function bundleTypes(directory) {
-  const uiEntries = (await uiModules()).map((module) => ({
-    ...module,
-    entry: module.name.replace("@chef/", ""),
-  }));
-
-  const bundle = await rollup({
-    input: Object.fromEntries(
-      [...ownModules, ...uiEntries].map(({ entry, file }) => [entry, file]),
-    ),
-    external: [/^react(?:$|\/)/, /^react-dom(?:$|\/)/, "csstype"],
-    plugins: [
-      dts({
-        respectExternal: true,
-        tsconfig: path.join(ui, "tsconfig.json"),
-        compilerOptions: { noEmit: false, types: ["vite/client", "node"] },
-      }),
-    ],
-    onwarn(warning) {
-      if (["UNRESOLVED_IMPORT", "MISSING_EXPORT"].includes(warning.code))
-        throw new Error(`The SDK's types aren't complete. ${warning.message}`);
-    },
-  });
-
-  const { output } = await bundle.write({
-    dir: directory,
-    format: "es",
-    entryFileNames: "[name].d.ts",
-    chunkFileNames: "shared/[name]-[hash].d.ts",
-  });
-
-  await bundle.close();
-
-  const missing = new Set(
-    output
-      .flatMap((file) => [...(file.imports ?? []), ...(file.dynamicImports ?? [])])
-      .filter((name) => !name.endsWith(".d.ts") && !/^(?:react|react-dom|csstype)(?:$|\/)/.test(name)),
-  );
-
-  if (missing.size > 0)
-    throw new Error(`The SDK's types import ${[...missing].join(", ")}, which authors don't have.`);
-
-  await writeFile(
-    path.join(directory, "ui.d.ts"),
-    uiEntries
-      .map(
-        ({ name, entry }) =>
-          `declare module "${name}" {\n  export * from "${importedName}/${entry}";\n}\n`,
-      )
-      .join("\n"),
-  );
-
-  const app = path.join(directory, "app.d.ts");
-
-  await writeFile(app, `/// <reference path="./ui.d.ts" />\n${await readFile(app, "utf8")}`);
-}
+const bundleTypes = (directory) =>
+  promisify(execFile)("node", [
+    `--max-old-space-size=${typesHeapMegabytes}`,
+    path.join(import.meta.dirname, "types.mjs"),
+    directory,
+  ]);
 
 const bundleCode = (directory) =>
   Promise.all([
