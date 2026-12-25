@@ -1,41 +1,10 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { expect, test } from "@playwright/test";
-import type { Page } from "playwright";
 
 import { type DesktopFixture, openInstalled, withDesktop } from "./desktop-fixture";
-
-async function writePlugin(
-  directory: string,
-  { id, name, app }: { id: string; name: string; app: string },
-): Promise<string> {
-  const folder = path.join(directory, id);
-
-  await mkdir(path.join(folder, "dist"), { recursive: true });
-  await writeFile(
-    path.join(folder, "package.json"),
-    JSON.stringify({
-      name: `chef-${id}`,
-      version: "1.0.0",
-      chef: { id, name, sdk: "^0.1.0", app: "dist/app.js" },
-    }),
-  );
-
-  await writeFile(path.join(folder, "dist", "app.js"), app);
-
-  return folder;
-}
-
-async function install(window: Page, folder: string, name: string) {
-  await window.getByRole("button", { name: "Add plug-in", exact: true }).first().click();
-  await window.getByLabel("Source", { exact: true }).fill(folder);
-  await window.getByRole("button", { name: "Install", exact: true }).click();
-
-  await expect(window.getByRole("switch", { name: `Enable ${name}`, exact: true })).toBeChecked({
-    timeout: 20_000,
-  });
-}
+import { install, writePlugin } from "./plugin-fixture";
 
 const clickAppMenu = (desktop: DesktopFixture, id: string) =>
   desktop.application().evaluate(({ Menu }, item) => {

@@ -7,6 +7,7 @@ import { commandsOf, sent, type CommandOf, type Handler } from "../exchange";
 const types = [
   "plugins",
   "set-plugin-enabled",
+  "set-plugin-order",
   "plugin-file",
   "call-plugin",
   "set-plugin-safe-mode",
@@ -61,6 +62,12 @@ export const pluginCommand: Handler<CommandOf<(typeof types)[number]>> = (
     Match.when({ type: "set-plugin-enabled" }, (input) =>
       Effect.map(
         attempt(() => plugins.setEnabled(input.id, input.enabled)),
+        (list) => send({ id, type: "plugins", plugins: list }),
+      ),
+    ),
+    Match.when({ type: "set-plugin-order" }, (input) =>
+      Effect.map(
+        attempt(() => plugins.setOrder(input.ids)),
         (list) => send({ id, type: "plugins", plugins: list }),
       ),
     ),

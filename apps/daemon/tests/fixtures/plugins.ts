@@ -122,6 +122,16 @@ await runPromise(
             await plugins.setEnabled("kitchen", false);
             await assert.rejects(plugins.file("kitchen", digest, "app.js"), /isn't on/);
 
+            const ids = async () => (await new Plugins(database).list()).map(({ id }) => id);
+
+            await plugins.setOrder(["grown", "kitchen"]);
+
+            assert.deepEqual(await ids(), ["grown", "kitchen", "future"]);
+
+            await plugins.setOrder(["kitchen"]);
+
+            assert.deepEqual(await ids(), ["kitchen", "grown", "future"]);
+
             const extensions = new PiExtensions({ dataDirectory, database });
 
             assert.equal((await extensions.catalog()).plugins?.[0]?.enabled, false);

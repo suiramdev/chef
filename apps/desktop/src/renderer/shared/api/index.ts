@@ -204,7 +204,10 @@ declare global {
   }
 }
 
-async function send(command: Command, serverId: string = localServerId): Promise<Reply> {
+async function send(
+  command: Command,
+  serverId: string = localServerId,
+): Promise<Exclude<Reply, { type: "error" }>> {
   const unwrapped = unqualify(command);
   const routed = unwrapped.serverId === localServerId ? { ...unwrapped, serverId } : unwrapped;
 
@@ -873,6 +876,17 @@ export const desktop = {
 
     if (response.type !== "plugins")
       throw new Error("The local service returned an unexpected response");
+  },
+  setPluginOrder: async (ids: ReadonlyArray<string>): Promise<void> => {
+    const response = await send({ type: "set-plugin-order", ids });
+
+    if (response.type !== "plugins")
+      throw new Error("The local service returned an unexpected response");
+  },
+  command: (command: Command) => {
+    selectedMissionId = undefined;
+
+    return send(command);
   },
   changePiPackages: (
     command: Exclude<

@@ -4,13 +4,19 @@ import { toast } from "sonner";
 import { create } from "zustand";
 
 import { desktop, type SafeMode } from "../api";
+import { type Additions, Contributions, mergeAdditions, noAdditions } from "./contributions";
+import { liveData } from "./live-data";
 import { applyOverrides, type Override, Registrations } from "./overrides";
 import { errorMessage } from "./plugin-errors";
+import { PluginAgentAvatar } from "./PluginAgentAvatar";
 import { shareModules, unavailableModules } from "./shared-modules";
+import { applyStyles, ownStyleSheet, styleSheet } from "./styles";
 
 export type RunningPlugin = {
   readonly id: string;
+  readonly name: string;
   readonly overrides: ReadonlyArray<Override>;
+  readonly adds: ReadonlyArray<string>;
   readonly problem: string | null;
 };
 
@@ -20,12 +26,17 @@ type PluginHostState = {
   readonly safeMode: SafeMode | null;
   readonly daemonSafeMode: DaemonSafeMode | null;
   readonly running: ReadonlyArray<RunningPlugin>;
+  readonly additions: Additions;
 };
 
 type Instance = {
   readonly id: string;
+  readonly name: string;
   readonly digest: string;
   readonly registrations: Registrations;
+  readonly contributions: Contributions;
+  readonly styles: ReadonlyArray<CSSStyleSheet>;
+  readonly global: boolean;
   readonly listeners: PluginListeners;
   dispose(): void;
 };
@@ -36,6 +47,7 @@ export const usePluginHost = create<PluginHostState>()(() => ({
   safeMode: null,
   daemonSafeMode: null,
   running: [],
+  additions: noAdditions,
 }));
 
 type PluginListeners = ReadonlyMap<string, ReadonlyArray<(data: Json) => void>>;
@@ -65,7 +77,7 @@ async function loadInstance(plugin: InstalledPlugin, digest: string): Promise<In
 
   if (!response.ok) throw new Error(code);
 
-  await shareModules(code);
+  await shareModules(code, plugin.id);
 
   const { run } = await import("virtual:chef-shared-modules");
   const module = await run(url).catch(async (cause: unknown) => {
@@ -84,9 +96,12 @@ async function loadInstance(plugin: InstalledPlugin, digest: string): Promise<In
 
   const controller = new AbortController();
   const disposers: Array<() => void> = [];
-  const registrations = new Registrations((address, cause) =>
-    reportFailure(plugin.id, plugin.name, address, cause),
-  );
+  const fail = (part: string, cause: unknown) => reportFailure(plugin.id, plugin.name, part, cause);
+
+  const registrations = new Registrations(fail);
+  const contributions = new Contributions(plugin, fail);
+  const own: CSSStyleSheet[] = [];
+  const global: CSSStyleSheet[] = [];
 
   const listeners = new Map<string, Array<(data: Json) => void>>();
 
@@ -104,6 +119,11 @@ async function loadInstance(plugin: InstalledPlugin, digest: string): Promise<In
   try {
     await module.default({
       ...registrations.api,
+      ...contributions.api,
+      ...liveData(plugin.id),
+      AgentAvatar: PluginAgentAvatar,
+      styles: (css) => void own.push(ownStyleSheet(css, url, plugin.id)),
+      globalStyles: (css) => void global.push(styleSheet(css, url)),
       pluginId: plugin.id,
       signal: controller.signal,
       call: async (name: string, input?: unknown) =>
@@ -118,7 +138,17 @@ async function loadInstance(plugin: InstalledPlugin, digest: string): Promise<In
     throw cause;
   }
 
-  return { id: plugin.id, digest, registrations, listeners, dispose };
+  return {
+    id: plugin.id,
+    name: plugin.name,
+    digest,
+    registrations,
+    contributions,
+    styles: [...global, ...own],
+    global: global.length > 0,
+    listeners,
+    dispose,
+  };
 }
 
 async function load(plugins: ReadonlyArray<InstalledPlugin>, safeMode: SafeMode | null) {
@@ -172,12 +202,20 @@ async function load(plugins: ReadonlyArray<InstalledPlugin>, safeMode: SafeMode 
 
     const previous = instances;
 
+    applyStyles(next.toReversed().flatMap(({ styles }) => styles));
+
     instances = next;
     usePluginHost.setState(({ drawing }) => ({
       drawing: drawing + 1,
-      running: next.map(({ id }, index) => ({
+      additions: mergeAdditions(next.map(({ contributions }) => contributions.additions)),
+      running: next.map(({ id, name, contributions, global }, index) => ({
         id,
+        name,
         overrides: overrides[index] ?? [],
+        adds: [
+          ...contributions.summaries,
+          ...(global ? ["Has a stylesheet for the whole interface"] : []),
+        ],
         problem: problems.get(id) ?? null,
       })),
     }));
@@ -188,11 +226,11 @@ async function load(plugins: ReadonlyArray<InstalledPlugin>, safeMode: SafeMode 
   usePluginHost.setState(({ running }) => ({
     ready: true,
     safeMode,
-    running: plugins.flatMap(({ id }): RunningPlugin[] => {
+    running: plugins.flatMap(({ id, name }): RunningPlugin[] => {
       const known = running.find((plugin) => plugin.id === id);
       const problem = problems.get(id);
 
-      if (!known) return problem ? [{ id, overrides: [], problem }] : [];
+      if (!known) return problem ? [{ id, name, overrides: [], adds: [], problem }] : [];
 
       return [problem ? { ...known, problem } : known];
     }),

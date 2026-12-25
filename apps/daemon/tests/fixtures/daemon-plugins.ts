@@ -208,6 +208,45 @@ await Effect.runPromise(
               assert.deepEqual((yield* snapshotOf(owner)).missions, [], "nothing was saved");
             }
 
+            const lid = path.join(directory, "lid");
+
+            yield* Effect.promise(async () => {
+              await mkdir(lid);
+              await writeFile(
+                path.join(lid, "package.json"),
+                JSON.stringify({
+                  name: "chef-lid",
+                  type: "module",
+                  chef: { id: "lid", name: "Lid", sdk: "^0.1.0", daemon: "daemon.js" },
+                }),
+              );
+
+              await writeFile(
+                path.join(lid, "daemon.js"),
+                `export default (chef) => chef.operation("mission.start", () => { throw new Error("Covered"); });`,
+              );
+            });
+
+            yield* owner.request({ type: "install-pi-package", source: lid });
+
+            for (const [first, reason] of [
+              ["lid", "Lid stopped this: Covered"],
+              ["pot", "Pot stopped this: Nothing burns here"],
+            ] as const) {
+              yield* owner.request({
+                type: "set-plugin-order",
+                ids: first === "lid" ? ["lid", "pot"] : ["pot", "lid"],
+              });
+
+              assert.equal(
+                failure(yield* start(owner, "Please burn it.")),
+                reason,
+                `${first} goes first`,
+              );
+            }
+
+            yield* owner.request({ type: "remove-pi-package", source: lid });
+
             for (const [index, client] of [owner, phone].entries()) {
               const started = yield* start(client, "Cook the rice.");
 

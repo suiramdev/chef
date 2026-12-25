@@ -32,6 +32,7 @@ import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 
 import { missionStatus, MissionStatusIcon } from "../../../entities/mission";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { usePullRequestStore, workspacesKey } from "../../../shared/model";
+import { type AddedMissionTab, PluginPart, usePluginHost } from "../../../shared/plugins";
 import { AgentAvatar, botAvatarById } from "../../../shared/ui/agent-avatar";
 import { DelegatedRunSteps, WorkStatus } from "../../../widgets/chat-transcript";
 import type { FileExplorer } from "../model/file-explorer";
@@ -44,9 +45,12 @@ import { MissionPullRequests } from "./MissionPullRequests";
 import { MissionPullRequestWatch } from "./MissionPullRequestWatch";
 import { MissionTerminal } from "./MissionTerminal";
 
-const sidebarTabs = ["activity", "changes", "files"] as const;
-
-export type MissionSidebarTab = (typeof sidebarTabs)[number];
+type MissionSidebarTab = {
+  readonly id: string;
+  readonly title: string;
+  readonly count?: number;
+  readonly content: ReactNode;
+};
 
 export function MissionSidebar({
   id,
@@ -70,8 +74,8 @@ export function MissionSidebar({
   mission: Mission;
   project: Project | null;
   sessions: ReadonlyArray<Session>;
-  tab: MissionSidebarTab;
-  onTabChange(tab: MissionSidebarTab): void;
+  tab: string;
+  onTabChange(tab: string): void;
   terminal: boolean;
   onTerminalChange(open: boolean): void;
   activity: ActivityState;
@@ -93,6 +97,50 @@ export function MissionSidebar({
     onTerminalChange(open);
   };
 
+  const { missionTabs } = usePluginHost((state) => state.additions);
+  const tabs: ReadonlyArray<MissionSidebarTab> = [
+    {
+      id: "activity",
+      title: "Activity",
+      count: handedOff,
+      content: (
+        <Activity
+          activity={activity}
+          selected={selected}
+          bots={view.status === "ready" ? view.snapshot.bots : []}
+          onSelect={onSelect}
+        />
+      ),
+    },
+    {
+      id: "changes",
+      title: "Changes",
+      count: changed,
+      content: (
+        <Changes
+          mission={mission}
+          project={project}
+          sessions={sessions}
+          revision={revision}
+          threadId={threadId}
+          onPromptSent={onPromptSent}
+        />
+      ),
+    },
+    {
+      id: "files",
+      title: "Files",
+      content: <MissionFiles mission={mission} project={project} explorer={explorer} />,
+    },
+    ...missionTabs.map((added) => ({
+      id: added.key,
+      title: added.title,
+      content: <PluginMissionTab tab={added} mission={mission} />,
+    })),
+  ];
+
+  const shown = tabs.find((item) => item.id === tab)?.id ?? "activity";
+
   return (
     <aside
       id={id}
@@ -102,40 +150,22 @@ export function MissionSidebar({
       <ResizablePanelGroup orientation="vertical" className="min-h-0 flex-1">
         <ResizablePanel id="views" minSize="20%" className="flex min-h-0 flex-col">
           <Tabs
-            value={tab}
-            onValueChange={(value) =>
-              onTabChange(sidebarTabs.find((item) => item === value) ?? "activity")
-            }
+            value={shown}
+            onValueChange={(value: string) => onTabChange(value)}
             className="min-h-0 min-w-0 flex-1"
           >
-            <div className="-mb-2 flex min-h-11 shrink-0 items-center border-b px-2">
+            <div className="-mb-2 flex min-h-11 shrink-0 items-center overflow-x-auto border-b px-2">
               <TabsList size="compact" aria-label="Mission views">
-                <CountedTab value="activity" title="Activity" count={handedOff} />
-                <CountedTab value="changes" title="Changes" count={changed} />
-                <TabsTrigger value="files">Files</TabsTrigger>
+                {tabs.map((item) => (
+                  <CountedTab key={item.id} value={item.id} title={item.title} count={item.count} />
+                ))}
               </TabsList>
             </div>
-            <TabsContent value="activity" className="flex min-h-0 flex-col">
-              <Activity
-                activity={activity}
-                selected={selected}
-                bots={view.status === "ready" ? view.snapshot.bots : []}
-                onSelect={onSelect}
-              />
-            </TabsContent>
-            <TabsContent value="changes" className="flex min-h-0 min-w-0 flex-col">
-              <Changes
-                mission={mission}
-                project={project}
-                sessions={sessions}
-                revision={revision}
-                threadId={threadId}
-                onPromptSent={onPromptSent}
-              />
-            </TabsContent>
-            <TabsContent value="files" className="flex min-h-0 min-w-0 flex-col">
-              <MissionFiles mission={mission} project={project} explorer={explorer} />
-            </TabsContent>
+            {tabs.map((item) => (
+              <TabsContent key={item.id} value={item.id} className="flex min-h-0 min-w-0 flex-col">
+                {item.content}
+              </TabsContent>
+            ))}
           </Tabs>
         </ResizablePanel>
         {terminalOpen && (
@@ -167,12 +197,37 @@ export function MissionSidebar({
   );
 }
 
+function PluginMissionTab({ tab, mission }: { tab: AddedMissionTab; mission: Mission }) {
+  const Content = tab.component;
+
+  return (
+    <PluginPart
+      onFailure={tab.onFailure}
+      fallback={
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle>{tab.title} stopped working</EmptyTitle>
+            <EmptyDescription>
+              The rest of the mission still works. The error is on {tab.pluginName}’s row in
+              Marketplace › Plug-ins.
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      }
+    >
+      <ScrollArea className="min-h-0 flex-1">
+        <Content mission={mission} />
+      </ScrollArea>
+    </PluginPart>
+  );
+}
+
 function CountedTab({
   value,
   title,
   count,
 }: {
-  value: MissionSidebarTab;
+  value: string;
   title: string;
   count: number | undefined;
 }) {

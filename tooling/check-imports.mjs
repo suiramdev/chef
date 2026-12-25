@@ -64,7 +64,7 @@ const allowed = {
   "packages/domain": [],
   "packages/protocol": ["@chef/domain"],
   "packages/database": ["@chef/domain"],
-  "packages/plugin-sdk": [],
+  "packages/plugin-sdk": ["@chef/domain", "@chef/protocol"],
   "packages/ui": uiExports,
 };
 

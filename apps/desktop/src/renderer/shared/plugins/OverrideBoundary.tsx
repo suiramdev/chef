@@ -5,7 +5,12 @@ import { isChefError, markChefError } from "./plugin-errors";
 type Failure = { readonly cause: unknown };
 
 export class OverrideBoundary extends Component<
-  { fallback: ReactNode; onFailure(cause: unknown): void; children: ReactNode },
+  {
+    contained?: boolean;
+    fallback: ReactNode;
+    onFailure(cause: unknown): void;
+    children: ReactNode;
+  },
   { failure: Failure | null }
 > {
   override state: { failure: Failure | null } = { failure: null };
@@ -15,13 +20,13 @@ export class OverrideBoundary extends Component<
   }
 
   override componentDidCatch(cause: unknown) {
-    if (!isChefError(cause)) this.props.onFailure(cause);
+    if (this.props.contained || !isChefError(cause)) this.props.onFailure(cause);
   }
 
   override render() {
     const { failure } = this.state;
 
-    if (failure && isChefError(failure.cause)) throw failure.cause;
+    if (failure && !this.props.contained && isChefError(failure.cause)) throw failure.cause;
 
     return failure ? this.props.fallback : this.props.children;
   }

@@ -160,6 +160,11 @@ const marketplacePluginRoute = createRoute({
   },
 });
 
+const pluginPageRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "plugins/$pluginId/$",
+});
+
 const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: "settings" });
 
 const settingsIndexRoute = createRoute({
@@ -307,6 +312,7 @@ const routeTree = rootRoute.addChildren([
   legacyPullRequestsRoute,
   draftsRoute,
   analyticsRoute,
+  pluginPageRoute,
   marketplaceRoute.addChildren([
     marketplaceIndexRoute,
     marketplaceAgentsRoute,

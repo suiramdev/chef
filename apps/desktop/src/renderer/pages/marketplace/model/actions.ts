@@ -142,6 +142,18 @@ export const toggleInterfacePlugin = (id: string, name: string, enabled: boolean
     )
     .catch(report(`Couldn’t turn ${enabled ? "on" : "off"} ${name}`));
 
+export const orderPlugins = (ids: ReadonlyArray<string>) =>
+  useMarketplaceStore
+    .getState()
+    .track("plugins:toggle", () =>
+      useMarketplaceStore.getState().changePlugins(async () => {
+        await desktop.setPluginOrder(ids);
+
+        return desktop.piExtensionCatalog();
+      }),
+    )
+    .catch(report("Couldn’t change the order of plug-ins"));
+
 export const startDaemonParts = () =>
   useMarketplaceStore
     .getState()

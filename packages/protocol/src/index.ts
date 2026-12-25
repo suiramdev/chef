@@ -792,6 +792,10 @@ export const PluginCommand = Schema.Union([
     enabled: Schema.Boolean,
   }),
   Schema.Struct({
+    type: Schema.Literal("set-plugin-order"),
+    ids: Schema.Array(PluginId),
+  }),
+  Schema.Struct({
     type: Schema.Literal("plugin-file"),
     id: PluginId,
     digest: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
@@ -1397,6 +1401,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "set-pi-extension-enabled": "admin",
   "install-pi-package": "admin",
   "set-plugin-enabled": "admin",
+  "set-plugin-order": "admin",
   "plugin-file": "admin",
   "set-plugin-safe-mode": "admin",
   "remove-pi-package": "admin",
