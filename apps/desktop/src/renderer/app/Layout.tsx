@@ -28,6 +28,7 @@ import {
   withoutPendingDeletions,
 } from "../shared/model";
 import { AddAgentDialog } from "../widgets/agent-form";
+import { CommandPalette } from "./CommandPalette";
 import { Navigation } from "./Navigation";
 import { Notifications } from "./Notifications";
 import { PageTabBar, PageTabPanels, usePageTabsSync } from "./PageTabs";
@@ -242,6 +243,7 @@ export function Layout() {
         </button>
         <Navigation view={visibleView} />
         <AddAgentDialog />
+        <CommandPalette />
         <SidebarInset className="min-h-0 min-w-0">
           <header
             data-title-bar

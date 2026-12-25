@@ -1,3 +1,4 @@
+export { settingsItems } from "./config/sections";
 export { AgentSettings } from "./ui/AgentSettings";
 export { AgentsSettings } from "./ui/AgentsSettings";
 export { AppearanceSettings } from "./ui/AppearanceSettings";

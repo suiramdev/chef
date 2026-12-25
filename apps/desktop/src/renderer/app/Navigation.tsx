@@ -33,6 +33,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
+import { KbdGroup } from "@chef/ui/components/kbd";
 import { createSheetHandle } from "@chef/ui/components/sheet";
 import {
   Sidebar,
@@ -63,6 +64,7 @@ import { IconNote } from "@pixilui/icons/react/note";
 import { IconPieChart } from "@pixilui/icons/react/pie-chart";
 import { IconProgress } from "@pixilui/icons/react/progress";
 import { IconPullRequest } from "@pixilui/icons/react/pull-request";
+import { IconSearch } from "@pixilui/icons/react/search";
 import { IconSettings } from "@pixilui/icons/react/settings";
 import { IconSort } from "@pixilui/icons/react/sort";
 import { IconStore } from "@pixilui/icons/react/store";
@@ -101,6 +103,7 @@ import { usePullRequestStore, workspacesKey, type MissionPullRequestsLoad } from
 import { AgentAvatarBadge, type AgentMood } from "../shared/ui/agent-avatar";
 import { addAgent } from "../widgets/agent-form";
 import { ArchivedMissions } from "./ArchivedMissions";
+import { useCommandPaletteStore } from "./command-palette";
 import { MissionNavigationItem } from "./MissionNavigationItem";
 import { InServer, listedServers } from "./ServerScope";
 import { useSidebarSelection } from "./sidebar-selection";
@@ -1122,6 +1125,27 @@ function MainNavigation({
       <nav aria-label="Main">
         <SidebarGroup>
           <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                size="sm"
+                tooltip="Search"
+                aria-label="Search"
+                aria-haspopup="dialog"
+                aria-keyshortcuts="Control+K Meta+K"
+                onClick={() => {
+                  setOpenMobile(false);
+                  useCommandPaletteStore.getState().show();
+                }}
+              >
+                <IconSearch aria-hidden="true" />
+                <span>Search</span>
+                <KbdGroup
+                  keys="mod+k"
+                  aria-hidden="true"
+                  className="mr-2 ml-auto group-data-[collapsible=icon]:hidden"
+                />
+              </SidebarMenuButton>
+            </SidebarMenuItem>
             <SidebarMenuItem>
               <NewMission disabled={view.status !== "ready"} />
             </SidebarMenuItem>

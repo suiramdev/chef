@@ -388,7 +388,16 @@ test("a pull request is found, read, commented on, reviewed on a line and merged
     );
 
     await desktop.screenshot(test.info().outputPath("contributions-pull-request.png"));
-    await window.getByRole("textbox", { name: "Comment", exact: true }).fill("Yes, both caches.");
+    const comment = window.getByRole("textbox", { name: "Comment", exact: true });
+
+    await comment.fill("docs");
+    await comment.press("ControlOrMeta+a");
+    await comment.press("ControlOrMeta+k");
+
+    await expect(comment).toHaveValue("[docs](url)");
+    await expect(window.getByRole("dialog", { name: "Command palette" })).toHaveCount(0);
+
+    await comment.fill("Yes, both caches.");
     await window.getByRole("button", { name: "Comment", exact: true }).click();
 
     await expect(
