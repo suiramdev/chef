@@ -486,6 +486,7 @@ export const ChatTranscript = memo(function ChatTranscript({
                   <PrimaryRunTrace
                     key={activity.id}
                     activity={answered}
+                    missionId={missionId}
                     agentLabel={agentLabel}
                     bots={bots}
                     indent={activity.agent ? transcriptIndent(activity.agent) : indent}

@@ -1,11 +1,4 @@
-import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
-import { once } from "node:events";
-import { mkdir, readFile } from "node:fs/promises";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import path from "node:path";
-import { promisify } from "node:util";
 
 import type { Command, Reply } from "@chef/protocol";
 import { expect, type Page, test } from "@playwright/test";
@@ -13,7 +6,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { openInstalled, withDesktop } from "./desktop-fixture";
 import { missionSidebar, openMissionTool } from "./mission-sidebar";
 import { choosePi, createTeam, withPiDesktop } from "./pi-fixture";
-import { install, writePlugin } from "./plugin-fixture";
+import { install, withRegistry, writePlugin } from "./plugin-fixture";
 
 const request = (window: Page, command: Command): Promise<Reply> =>
   window.evaluate((value) => globalThis.window.chef.request(value), command);
@@ -326,64 +319,12 @@ test("the user sees that two plug-ins change the same part, and chooses which on
   });
 });
 
-async function withRegistry(
-  name: string,
-  tarball: Buffer,
-  run: (address: string) => Promise<void>,
-): Promise<void> {
-  const server = createServer((incoming, response) => {
-    const address = `http://${incoming.headers.host}`;
-
-    if (incoming.url?.endsWith(".tgz")) response.end(tarball);
-    else if (incoming.url === `/${name}`)
-      response.setHeader("content-type", "application/json").end(
-        JSON.stringify({
-          name,
-          "dist-tags": { latest: "1.0.0" },
-          versions: {
-            "1.0.0": {
-              name,
-              version: "1.0.0",
-              dist: {
-                tarball: `${address}/${name}/-/${name}-1.0.0.tgz`,
-                integrity: `sha512-${createHash("sha512").update(tarball).digest("base64")}`,
-              },
-            },
-          },
-        }),
-      );
-    else response.writeHead(404).end("{}");
-  });
-
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-
-  // SAFETY: a TCP server that listens always has an AddressInfo.
-  const { port } = server.address() as AddressInfo;
-
-  try {
-    await run(`http://127.0.0.1:${port}/`);
-  } finally {
-    server.closeAllConnections();
-    server.close();
-  }
-}
-
 test("a packed plug-in installs from npm", async () => {
   test.setTimeout(150_000);
   await withDesktop(async (desktop) => {
     const folder = await writePlugin(desktop.directory, { id: "jar", name: "Jar", app: pantry });
-    const packed = path.join(desktop.directory, "packed");
 
-    await mkdir(packed);
-    await promisify(execFile)("npm", ["pack", "--pack-destination", packed], {
-      cwd: folder,
-      shell: process.platform === "win32",
-    });
-
-    const tarball = await readFile(path.join(packed, "chef-jar-1.0.0.tgz"));
-
-    await withRegistry("chef-jar", tarball, async (registry) => {
+    await withRegistry("chef-jar", folder, async (registry) => {
       const window = await desktop.launch({
         npm_config_registry: registry,
         npm_config_cache: path.join(desktop.directory, "npm-cache"),

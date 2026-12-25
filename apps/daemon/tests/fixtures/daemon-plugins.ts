@@ -392,7 +392,10 @@ await Effect.runPromise(
               [],
             );
 
-            assert.match(failure(yield* call(owner, "stir", { by: 1 })), /isn't running/);
+            const missing = yield* call(owner, "stir", { by: 1 });
+
+            assert.ok(missing.type === "error" && missing.code === "plugin-unavailable");
+            assert.equal(missing.message, "pot isn’t available. It isn’t installed.");
 
             const [again] = catalogOf(
               yield* owner.request({ type: "install-pi-package", source: root }),
@@ -418,7 +421,10 @@ await Effect.runPromise(
             const off = yield* owner.request({ type: "set-plugin-safe-mode", on: true });
 
             assert.ok(off.type === "plugins" && off.daemonSafeMode?.reason === "requested");
-            assert.match(failure(yield* call(owner, "stir", { by: 1 })), /isn't running/);
+            assert.equal(
+              failure(yield* call(owner, "stir", { by: 1 })),
+              "Pot isn’t available. Plug-ins are off.",
+            );
 
             const on = yield* owner.request({ type: "set-plugin-safe-mode", on: false });
 

@@ -41,11 +41,7 @@ export const pluginCommand: Handler<CommandOf<(typeof types)[number]>> = (
     ),
     Match.when({ type: "call-plugin" }, (input) =>
       Effect.map(
-        attempt(() =>
-          daemonParts.call(input.id, input.method, input.input, (access) =>
-            pluginCallAllowed(connection, access),
-          ),
-        ),
+        attempt(() => plugins.call(input, (access) => pluginCallAllowed(connection, access))),
         (output) =>
           send(
             output === undefined

@@ -1,6 +1,6 @@
 {
   "name": "@chef/plugin-sdk",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -11,6 +11,7 @@
       "default": "./build/bun.mjs"
     },
     "./daemon": "./src/daemon.ts",
+    "./pi": "./src/pi.ts",
     "./seams": "./src/seams.ts",
     "./version": "./src/version.ts",
     "./vite": {

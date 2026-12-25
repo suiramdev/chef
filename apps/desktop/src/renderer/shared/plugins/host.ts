@@ -1,13 +1,13 @@
 import type { DaemonSafeMode, InstalledPlugin } from "@chef/domain";
-import type { Json } from "@chef/plugin-sdk/app";
 import { toast } from "sonner";
 import { create } from "zustand";
 
-import { desktop, type SafeMode } from "../api";
+import { desktop, isPluginUnavailable, type PluginEvent, type SafeMode } from "../api";
 import { type Additions, Contributions, mergeAdditions, noAdditions } from "./contributions";
 import { liveData } from "./live-data";
 import { applyOverrides, type Override, Registrations } from "./overrides";
 import { errorMessage } from "./plugin-errors";
+import { PluginServers } from "./plugin-servers";
 import { PluginAgentAvatar } from "./PluginAgentAvatar";
 import { shareModules, unavailableModules } from "./shared-modules";
 import { applyStyles, ownStyleSheet, styleSheet } from "./styles";
@@ -33,11 +33,12 @@ type Instance = {
   readonly id: string;
   readonly name: string;
   readonly digest: string;
+  readonly version: string | null;
   readonly registrations: Registrations;
   readonly contributions: Contributions;
   readonly styles: ReadonlyArray<CSSStyleSheet>;
   readonly global: boolean;
-  readonly listeners: PluginListeners;
+  readonly servers: PluginServers;
   dispose(): void;
 };
 
@@ -50,8 +51,6 @@ export const usePluginHost = create<PluginHostState>()(() => ({
   additions: noAdditions,
 }));
 
-type PluginListeners = ReadonlyMap<string, ReadonlyArray<(data: Json) => void>>;
-
 const startLimit = 3000;
 
 let instances: ReadonlyArray<Instance> = [];
@@ -60,6 +59,12 @@ let queue: Promise<void> = Promise.resolve();
 
 function reportFailure(id: string, name: string, address: string, cause: unknown): void {
   const message = errorMessage(cause);
+
+  if (isPluginUnavailable(cause)) {
+    toast.warning(`${name} can’t do this`, { id: `plugin:${id}`, description: message });
+
+    return;
+  }
 
   console.error(`Plug-in ${id} failed at ${address}:`, cause);
   toast.error(`${name} failed`, { id: `plugin:${id}`, description: message });
@@ -103,7 +108,7 @@ async function loadInstance(plugin: InstalledPlugin, digest: string): Promise<In
   const own: CSSStyleSheet[] = [];
   const global: CSSStyleSheet[] = [];
 
-  const listeners = new Map<string, Array<(data: Json) => void>>();
+  const servers = new PluginServers(plugin, fail);
 
   const dispose = () => {
     controller.abort();
@@ -126,10 +131,7 @@ async function loadInstance(plugin: InstalledPlugin, digest: string): Promise<In
       globalStyles: (css) => void global.push(styleSheet(css, url)),
       pluginId: plugin.id,
       signal: controller.signal,
-      call: async (name: string, input?: unknown) =>
-        JSON.parse(await desktop.callPlugin(plugin.id, name, JSON.stringify(input ?? null))),
-      on: (name: string, listener: (data: Json) => void) =>
-        void listeners.set(name, [...(listeners.get(name) ?? []), listener]),
+      ...servers.api,
       onDispose: (disposer) => void disposers.push(disposer),
     });
   } catch (cause) {
@@ -142,11 +144,12 @@ async function loadInstance(plugin: InstalledPlugin, digest: string): Promise<In
     id: plugin.id,
     name: plugin.name,
     digest,
+    version: plugin.version,
     registrations,
     contributions,
     styles: [...global, ...own],
     global: global.length > 0,
-    listeners,
+    servers,
     dispose,
   };
 }
@@ -159,7 +162,7 @@ async function load(plugins: ReadonlyArray<InstalledPlugin>, safeMode: SafeMode 
     if (plugin.digest === null) continue;
     const current = instances.find((instance) => instance.id === plugin.id);
 
-    if (current?.digest === plugin.digest) {
+    if (current?.digest === plugin.digest && current.version === plugin.version) {
       next.push(current);
 
       continue;
@@ -253,15 +256,8 @@ export function syncPlugins(): Promise<void> {
   return queue;
 }
 
-function receive({ plugin, event, data }: { plugin: string; event: string; data: string }): void {
-  for (const { id, listeners } of instances)
-    if (id === plugin)
-      for (const listener of listeners.get(event) ?? [])
-        try {
-          listener(JSON.parse(data));
-        } catch (cause) {
-          reportFailure(id, id, event, cause);
-        }
+function receive(event: PluginEvent): void {
+  for (const { id, servers } of instances) if (id === event.plugin) servers.receive(event);
 }
 
 export function startPlugins(): () => void {
