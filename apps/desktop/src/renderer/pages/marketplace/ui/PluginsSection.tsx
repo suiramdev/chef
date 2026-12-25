@@ -26,6 +26,7 @@ import { IconDelete } from "@pixilui/icons/react/delete";
 import { IconFolderOpen } from "@pixilui/icons/react/folder-open";
 import { IconInspect } from "@pixilui/icons/react/inspect";
 import { IconMore } from "@pixilui/icons/react/more";
+import { IconReorder } from "@pixilui/icons/react/reorder";
 import { IconSearchCode } from "@pixilui/icons/react/search-code";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -42,6 +43,7 @@ import { EntryIcon, EntryRow, EntrySection, Loaded, UpdateNotice } from "./Marke
 import { MarketplacePage, NothingFound } from "./MarketplacePage";
 import { PluginChangesDialog, PluginStatus, SafeModeNotice } from "./PluginChanges";
 import { PluginEntry } from "./PluginEntry";
+import { PluginOrderDialog } from "./PluginOrderDialog";
 import { RemovePluginDialog } from "./RemovePluginDialog";
 
 type Row = {
@@ -402,31 +404,48 @@ function PinnedBadge({ pkg }: { pkg: PiPackage }) {
 }
 
 function FoldersMenu({ catalog }: { catalog: PiExtensionCatalog }) {
+  const [ordering, setOrdering] = useState(false);
+  const plugins = catalog.plugins ?? [];
+
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button type="button" variant="ghost" size="icon-sm" aria-label="More plug-in actions" />
-        }
-      >
-        <IconMore aria-hidden="true" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-64">
-        <DropdownMenuItem onClick={() => useInspector.getState().start()}>
-          <IconInspect aria-hidden="true" />
-          Inspect interface
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => void reveal(catalog.directory)}>
-          <IconFolderOpen aria-hidden="true" />
-          Show extensions folder
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={() => void reveal(catalog.agentDirectory)}>
-          <IconFolderOpen aria-hidden="true" />
-          Show Pi settings folder
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="More plug-in actions"
+            />
+          }
+        >
+          <IconMore aria-hidden="true" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-64">
+          <DropdownMenuItem onClick={() => useInspector.getState().start()}>
+            <IconInspect aria-hidden="true" />
+            Inspect interface
+          </DropdownMenuItem>
+          {plugins.length > 1 && (
+            <DropdownMenuItem onClick={() => setOrdering(true)}>
+              <IconReorder aria-hidden="true" />
+              Change order…
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => void reveal(catalog.directory)}>
+            <IconFolderOpen aria-hidden="true" />
+            Show extensions folder
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => void reveal(catalog.agentDirectory)}>
+            <IconFolderOpen aria-hidden="true" />
+            Show Pi settings folder
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {ordering && <PluginOrderDialog plugins={plugins} onClose={() => setOrdering(false)} />}
+    </>
   );
 }
 

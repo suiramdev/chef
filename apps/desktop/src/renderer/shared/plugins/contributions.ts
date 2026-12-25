@@ -1,0 +1,128 @@
+import type {
+  ButtonPlace,
+  ButtonPlaces,
+  ChefApp,
+  PluginButton,
+  PluginMissionTab,
+  PluginPage,
+} from "@chef/plugin-sdk/app";
+
+type Owned<Part> = Part & {
+  readonly key: string;
+  readonly pluginId: string;
+  readonly pluginName: string;
+  onFailure(cause: unknown): void;
+};
+
+export type AddedPage = Owned<PluginPage>;
+
+export type AddedMissionTab = Owned<PluginMissionTab>;
+
+export type AddedButton<Place extends ButtonPlace> = Owned<PluginButton<ButtonPlaces[Place]>>;
+
+type AddedButtons = { readonly [Place in ButtonPlace]: ReadonlyArray<AddedButton<Place>> };
+
+export type Additions = {
+  readonly pages: ReadonlyArray<AddedPage>;
+  readonly missionTabs: ReadonlyArray<AddedMissionTab>;
+  readonly buttons: AddedButtons;
+};
+
+export const noAdditions: Additions = {
+  pages: [],
+  missionTabs: [],
+  buttons: { composer: [], "mission-header": [] },
+};
+
+const placeNames: Record<ButtonPlace, string> = {
+  composer: "message composer",
+  "mission-header": "mission header",
+};
+
+const partId = /^[a-z0-9][a-z0-9-]*$/;
+
+export class Contributions {
+  private readonly pages: AddedPage[] = [];
+  private readonly missionTabs: AddedMissionTab[] = [];
+  private readonly buttons: { [Place in ButtonPlace]: AddedButton<Place>[] } = {
+    composer: [],
+    "mission-header": [],
+  };
+
+  private readonly taken = new Map<string, string>();
+
+  constructor(
+    private readonly plugin: { readonly id: string; readonly name: string },
+    private readonly onFailure: (part: string, cause: unknown) => void,
+  ) {}
+
+  get additions(): Additions {
+    return { pages: this.pages, missionTabs: this.missionTabs, buttons: this.buttons };
+  }
+
+  get summaries(): ReadonlyArray<string> {
+    return [...this.taken.values()];
+  }
+
+  private own<Part extends { readonly id: string }>(
+    point: string,
+    part: Part,
+    summary: string,
+  ): Owned<Part> {
+    const name = `${point} "${part.id}"`;
+
+    if (!partId.test(part.id))
+      throw new Error(`${name} needs an id made of lowercase letters, digits and "-".`);
+
+    if (this.taken.has(name)) throw new Error(`${name} is added twice.`);
+    this.taken.set(name, summary);
+
+    return {
+      ...part,
+      key: `${this.plugin.id}/${part.id}`,
+      pluginId: this.plugin.id,
+      pluginName: this.plugin.name,
+      onFailure: (cause) => this.onFailure(name, cause),
+    };
+  }
+
+  readonly api: Pick<ChefApp, "page" | "missionTab" | "button"> = {
+    page: (page) => void this.pages.push(this.own("page", page, `Adds the page “${page.title}”`)),
+
+    missionTab: (tab) =>
+      void this.missionTabs.push(this.own("tab", tab, `Adds the mission tab “${tab.title}”`)),
+
+    button: (place, button) => {
+      if (!Object.hasOwn(placeNames, place))
+        throw new Error(
+          `Chef has no place for buttons called "${place}". It has ${Object.keys(placeNames).join(" and ")}.`,
+        );
+
+      const added: AddedButton<typeof place>[] = this.buttons[place];
+
+      added.push(
+        this.own(
+          `${place} button`,
+          button,
+          `Adds the button “${button.label}” to the ${placeNames[place]}`,
+        ),
+      );
+    },
+  };
+}
+
+export const mergeAdditions = (all: ReadonlyArray<Additions>): Additions => ({
+  pages: all.flatMap(({ pages }) => pages),
+  missionTabs: all.flatMap(({ missionTabs }) => missionTabs),
+  buttons: {
+    composer: all.flatMap(({ buttons }) => buttons.composer),
+    "mission-header": all.flatMap(({ buttons }) => buttons["mission-header"]),
+  },
+});
+
+export function press<Place extends ButtonPlace>(
+  button: AddedButton<Place>,
+  context: ButtonPlaces[Place],
+): void {
+  void (async () => button.onPress(context))().catch(button.onFailure);
+}

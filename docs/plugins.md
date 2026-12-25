@@ -1,10 +1,10 @@
 # Chef plug-ins
 
-A Chef plug-in changes Chef's interface: any component, any button, any function behind them. This page is for people who write one.
+A Chef plug-in adds to Chef's interface, or changes it: pages, tabs and buttons of its own, and any component, button or function Chef already has. This page is for people who write one.
 
 A plug-in that changes how agents work is a Pi extension instead: see [Pi extensions in Chef](extensions.md). One package can hold both.
 
-> The plug-in API is new. It is at version 0.1, and can change until 1.0. The SDK isn't on npm yet, so an editor has no types for it. [#308](https://github.com/suiramdev/chef/issues/308) lists what comes next: pages, tabs, named buttons, and code that runs in the daemon.
+> The plug-in API is new. It is at version 0.1, and can change until 1.0. The SDK isn't on npm yet, so an editor has no types for it. [#308](https://github.com/suiramdev/chef/issues/308) lists what comes next, starting with code that runs in the daemon.
 
 ## Write one
 
@@ -20,7 +20,7 @@ A plug-in is a folder with two files.
   "chef": {
     "id": "hello",
     "name": "Hello",
-    "sdk": "^0.1.0",
+    "sdk": "^0.1.1",
     "app": "dist/app.js"
   }
 }
@@ -37,24 +37,27 @@ A plug-in is a folder with two files.
 
 ```js
 import { definePlugin } from "@chef/plugin-sdk/app";
-import { Button } from "@chef/ui/components/button";
-import { createElement as h, Fragment } from "react";
+import { createElement as h } from "react";
 
 export default definePlugin((chef) => {
-  chef.component("desktop:pages/mission/ui/MissionHeader#MissionHeader", ({ Original, props }) =>
-    h(
-      Fragment,
-      null,
-      h(Original, props),
-      h(Button, { onClick: () => alert(props.mission.name) }, "Say hello"),
-    ),
-  );
+  chef.page({
+    id: "hello",
+    title: "Hello",
+    sidebar: true,
+    component() {
+      const missions = chef.useSnapshot()?.missions ?? [];
+
+      return h("p", { className: "hello" }, `You have ${missions.length} missions.`);
+    },
+  });
+
+  chef.styles(".hello { margin: auto; color: var(--muted-foreground); }");
 });
 ```
 
 Then:
 
-1. Open **Marketplace › Plug-ins › Add plug-in** and enter the folder's full path.
+1. Open **Marketplace › Plug-ins › Add plug-in** and enter the folder's full path. A package on npm installs with `npm:` and its name.
 2. After a change, click **Refresh** on the Installed tab. Chef loads the new version. If it doesn't start, the previous one keeps running.
 
 To write JSX or TypeScript, build with any bundler and leave Chef's modules out of the bundle:
@@ -67,6 +70,42 @@ npx esbuild src/app.tsx --bundle --format=esm --jsx=automatic --outfile=dist/app
 
 Chef provides `react`, `react-dom`, `react/jsx-runtime`, `@chef/plugin-sdk/app` and every module of `@chef/ui`. Bundle anything else.
 
+## Add pages, tabs and buttons
+
+These calls stay the same within a major version of the SDK. Make them while the plug-in starts. Each `id` is lowercase letters, digits and `-`.
+
+| Call                                                          | Effect                                                                                                             |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `chef.page({ id, title, icon, sidebar, component })`          | A page that opens as a tab, at `/plugins/<plug-in id>/<id>`. `sidebar: true` adds a link to it. `icon` is optional |
+| `chef.missionTab({ id, title, component })`                   | A tab in the mission's sidebar, after Activity, Changes and Files. `component` gets the current `mission`          |
+| `chef.button("composer", { id, label, icon, onPress })`       | A button in every message composer. `onPress` gets `{ draft, projectId, missionId, agentId }`                      |
+| `chef.button("mission-header", { id, label, icon, onPress })` | A button at the top of a mission. `onPress` gets `{ mission }`                                                     |
+
+- `icon` is a component that gets a `className`. Put it on your `<svg>`, and draw with `currentColor`.
+- A page's component gets `path`: what follows its address. `chef.open({ type: "page", id: "hello", path: "today" })` shows it with `path` set to `today`, in the same tab.
+- `draft.text` is the message being written, and `draft.setText(text)` changes it. Mentions in the text you keep stay.
+- `chef.AgentAvatar` draws an agent, from its `agentId`. `null` is Pi.
+
+## Read Chef's data and act on it
+
+| Call                    | Effect                                                                                                                                                      |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `chef.useSnapshot()`    | A hook: the projects, missions, agents and activity Chef shows, kept up to date. In a mission, it is the data of that mission's server. `null` until loaded |
+| `chef.useSnapshots()`   | A hook: the same for this computer and every connected server, as a list                                                                                    |
+| `chef.request(command)` | Sends a command to the daemon and resolves with its reply. It rejects when the daemon refuses                                                               |
+| `chef.open(place)`      | Opens `{ type: "mission", missionId }`, `{ type: "new-mission" }`, or `{ type: "page", id, path }`                                                          |
+
+The snapshot and the commands are Chef's own protocol, in `packages/protocol`. They can change in any release.
+
+## Style it
+
+- `chef.styles(css)` applies only to the elements your plug-in creates, and to Chef's components it gives a `className`. A rule for `button` leaves Chef's buttons alone.
+- `chef.globalStyles(css)` applies to all of Chef, for a theme. **Show what it changes** tells the user about it.
+- Use Chef's theme variables, such as `var(--foreground)`, `var(--muted-foreground)` and `var(--border)`. They follow the light and dark themes, and `.dark` is on the page's root in the dark one.
+- Chef's own class names, such as `ring` or `hidden`, also work on your elements. Don't reuse one for something else, or both apply.
+- `chef.styles` renames your `@keyframes`, so use `animation` without `var()` in it. It refuses `@font-face`, `@property` and `@scope`, which can't be kept to one plug-in: put those in `chef.globalStyles`.
+- To write the CSS in its own file, bundle it as text: `--loader:.css=text`.
+
 ## Find the address of a part
 
 Everything in the interface has an address, such as `desktop:app/Layout#Layout/Button[Reconnect]`. It gives the file, the component, and for an element its tag and label.
@@ -75,7 +114,7 @@ Choose **Inspect interface** in Marketplace › Plug-ins › Installed › **⋯
 
 A copied address ends with a fingerprint, such as `@1c9e4f`. If Chef changes that part later, the override turns off instead of doing the wrong thing, and **Show what it changes** says so. An address without a fingerprint keeps working as long as the part exists. Parts that share a label, such as `Button[Reconnect]~2`, always need one.
 
-## What a plug-in can do
+## Change what Chef already has
 
 | Call                                      | Effect                                                                                                                              |
 | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
@@ -92,15 +131,19 @@ A copied address ends with a fingerprint, such as `@1c9e4f`. If Chef changes tha
 
 ## When several plug-ins change the same part
 
-They apply in the order they were installed, the first one outermost. If that one doesn't render `Original` or call `next`, the others have no effect there. **Show what it changes** names the plug-ins that share a part.
+They apply in order, the first one outermost. If that one doesn't render `Original` or call `next`, the others have no effect there. A new plug-in goes last, so what already works stays.
+
+The Installed tab says which plug-ins change the same part. To choose which goes first, open **⋯ › Change order…**. Pages, tabs and buttons follow the same order.
 
 ## When something fails
 
-- **A component that throws** is replaced by Chef's own.
+- **A component that throws** is replaced by Chef's own. A page or tab that throws says so, and the rest of Chef keeps working.
 - **A button or function that throws** stops there. Chef doesn't run the original, which may already have done part of the work.
 - **A plug-in that doesn't let Chef start** within 15 seconds puts Chef in safe mode, where no plug-in interface loads. The next start tries again.
 
 Safe mode is also in **Help › Restart in Safe Mode**, and starting Chef with `--safe-mode` turns it on.
+
+When a plug-in is off, its open pages say so and can be closed, and a mission that showed its tab goes back to Activity.
 
 Turning a plug-in on or off redraws the interface. Open tabs and unsent messages stay. Chef asks you to save open files first.
 

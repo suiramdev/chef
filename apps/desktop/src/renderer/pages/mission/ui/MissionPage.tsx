@@ -20,13 +20,14 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
+import { useUnsent } from "../../../shared/model";
 import { ActivityLinkContext, useThread, type ThreadState } from "../../../widgets/chat-transcript";
 import { useFileExplorer } from "../model/file-explorer";
 import { useMissionThreadUsage, type MissionThreadUsage } from "../model/mission-thread-usage";
 import { refreshMissionWorkspaces } from "../model/workspace-refresh";
 import { FileViewer } from "./FileViewer";
 import { MissionHeader } from "./MissionHeader";
-import { missionActivity, MissionSidebar, type MissionSidebarTab } from "./MissionSidebar";
+import { missionActivity, MissionSidebar } from "./MissionSidebar";
 import { MissionThread } from "./MissionThread";
 
 const noEntries: ThreadState["entries"] = [];
@@ -139,8 +140,8 @@ function MissionScreen({
 
   const archived = mission.archivedAt !== null;
   const sidebarId = useId();
-  const [sidebar, setSidebar] = useState(false);
-  const [tab, setTab] = useState<MissionSidebarTab>("activity");
+  const [sidebar, setSidebar] = useUnsent(`mission-sidebar:${mission.id}`, false);
+  const [tab, setTab] = useUnsent(`mission-sidebar-tab:${mission.id}`, "activity");
   const [terminal, setTerminal] = useState(false);
   const [handOff, setHandOff] = useState<string | null>(null);
   const usage = useMissionThreadUsage();
@@ -160,7 +161,7 @@ function MissionScreen({
       setTab("activity");
       setHandOff(itemId ?? null);
     },
-    [],
+    [setSidebar, setTab],
   );
 
   function closeFile() {

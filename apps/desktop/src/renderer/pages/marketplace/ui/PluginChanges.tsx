@@ -20,7 +20,7 @@ import {
 import { IconGuardrail } from "@pixilui/icons/react/guardrail";
 
 import { desktop } from "../../../shared/api";
-import { type OverrideStatus, usePluginHost } from "../../../shared/plugins";
+import { type OverrideStatus, type RunningPlugin, usePluginHost } from "../../../shared/plugins";
 import { CommandError } from "../../../shared/ui/command-error";
 
 const statusLabels: Record<OverrideStatus, string> = {
@@ -36,12 +36,31 @@ const statusHelp: Record<OverrideStatus, string | null> = {
     "Chef changed this part, or several parts share the address. Copy the address again with Inspect interface.",
 };
 
-function useRunning(id: string) {
-  return usePluginHost((state) => state.running).find((plugin) => plugin.id === id);
+function sharedParts(
+  all: ReadonlyArray<RunningPlugin>,
+  id: string,
+): ReadonlyMap<string, ReadonlyArray<string>> {
+  const own = all.find((plugin) => plugin.id === id)?.overrides ?? [];
+
+  return new Map(
+    own.flatMap(({ address, status }): ReadonlyArray<[string, ReadonlyArray<string>]> => {
+      if (status !== "on") return [];
+      const others = all.flatMap((plugin) =>
+        plugin.id !== id &&
+        plugin.overrides.some((item) => item.address === address && item.status === "on")
+          ? [plugin.name]
+          : [],
+      );
+
+      return others.length > 0 ? [[address, others]] : [];
+    }),
+  );
 }
 
 export function PluginStatus({ plugin, summary }: { plugin: InstalledPlugin; summary: string }) {
-  const running = useRunning(plugin.id);
+  const all = usePluginHost((state) => state.running);
+  const running = all.find((item) => item.id === plugin.id);
+  const sharing = [...new Set([...sharedParts(all, plugin.id).values()].flat())];
   const off = running?.overrides.filter((override) => override.status !== "on").length ?? 0;
   const problem =
     plugin.problem ??
@@ -50,7 +69,11 @@ export function PluginStatus({ plugin, summary }: { plugin: InstalledPlugin; sum
         (off > 0 ? `${off} of its changes ${off === 1 ? "is" : "are"} off in this Chef` : null))
       : null);
 
-  return problem ? <span className="text-destructive">{problem}</span> : summary;
+  if (problem) return <span className="text-destructive">{problem}</span>;
+
+  return sharing.length > 0
+    ? `${summary} · Changes the same part as ${listNames(sharing)}`
+    : summary;
 }
 
 export function PluginChangesDialog({
@@ -63,15 +86,9 @@ export function PluginChangesDialog({
   const running = usePluginHost((state) => state.running);
   const current = running.find((item) => item.id === plugin.id);
   const overrides = current?.overrides ?? [];
+  const adds = current?.adds ?? [];
   const problem = plugin.problem ?? current?.problem;
-
-  const others = (address: string) =>
-    running.flatMap((item) =>
-      item.id !== plugin.id &&
-      item.overrides.some((override) => override.address === address && override.status === "on")
-        ? [item.id]
-        : [],
-    );
+  const others = sharedParts(running, plugin.id);
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -79,15 +96,24 @@ export function PluginChangesDialog({
         <DialogHeader>
           <DialogTitle>What {plugin.name} changes</DialogTitle>
           <DialogDescription>
-            {overrides.length > 0
-              ? "The parts of Chef’s interface it overrides. Its code can also do more than this list shows."
-              : "It overrides no part of Chef’s interface right now."}
+            {overrides.length + adds.length > 0
+              ? "What it adds to Chef’s interface, and the parts it overrides. Its code can also do more than this list shows."
+              : "It changes no part of Chef’s interface right now."}
           </DialogDescription>
         </DialogHeader>
         {problem && <CommandError message={problem} />}
         <ul className="grid gap-2">
+          {adds.map((added) => (
+            <li key={added}>
+              <Item variant="outline" size="sm">
+                <ItemContent className="min-w-0">
+                  <ItemTitle>{added}</ItemTitle>
+                </ItemContent>
+              </Item>
+            </li>
+          ))}
           {overrides.map(({ address, status }, index) => {
-            const shared = others(address);
+            const shared = others.get(address) ?? [];
 
             return (
               <li key={index}>

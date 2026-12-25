@@ -82,6 +82,19 @@ export class Plugins {
     return this.list();
   }
 
+  async setOrder(ids: ReadonlyArray<string>): Promise<ReadonlyArray<InstalledPlugin>> {
+    const plugins = await this.database.plugins();
+    const place = (id: string) => (ids.includes(id) ? ids.indexOf(id) : ids.length);
+
+    await this.database.savePlugins(
+      plugins.toSorted((left, right) => place(left.id) - place(right.id)),
+    );
+
+    log.info({ action: "plugins_reordered", ids });
+
+    return this.list();
+  }
+
   async assertInstallable({ source, root }: PluginPackage): Promise<void> {
     const manifest = await manifestOf(root);
 

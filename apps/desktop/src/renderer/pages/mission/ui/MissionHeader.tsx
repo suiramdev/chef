@@ -23,13 +23,14 @@ import { IconServer } from "@pixilui/icons/react/server";
 import { IconSidebarRight } from "@pixilui/icons/react/sidebar-right";
 import { IconTokens } from "@pixilui/icons/react/tokens";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { type ComponentProps, useEffect, useRef, useState } from "react";
 
 import { useAccountModels } from "../../../features/select-model";
 import { OwnerIcon } from "../../../features/select-owner";
 import { useDesktopState } from "../../../shared/api";
 import { useMinuteClock } from "../../../shared/lib/relative-time";
 import { useEnvironmentStore } from "../../../shared/model";
+import { PluginPartIcon, pressPluginButton, usePluginHost } from "../../../shared/plugins";
 import { DetailRow } from "../../../shared/ui/detail-row";
 import { MissionDropdownMenuItems, useMissionMenu } from "../../../widgets/mission-actions";
 import { useMissionUsageTotal, type MissionThreadUsage } from "../model/mission-thread-usage";
@@ -54,6 +55,7 @@ export function MissionHeader({
   const { server } = useDesktopState();
   const [open, setOpen] = useState(false);
   const menu = useMissionMenu(mission, () => setOpen(false));
+  const buttons = usePluginHost((state) => state.additions.buttons["mission-header"]);
 
   return (
     <header className="flex min-h-11 min-w-0 shrink-0 items-center gap-1 border-b px-2">
@@ -92,27 +94,48 @@ export function MissionHeader({
           <span className="truncate">{server.name}</span>
         </span>
       )}
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              className="ml-auto"
-              aria-label="Mission sidebar"
-              aria-expanded={sidebarOpen}
-              aria-controls={sidebarOpen ? sidebarId : undefined}
-              onClick={() => onSidebarOpenChange(!sidebarOpen)}
-            />
-          }
+      <div className="ml-auto flex items-center gap-1">
+        {buttons.map((button) => (
+          <HeaderButton
+            key={button.key}
+            label={button.label}
+            onClick={() => pressPluginButton(button, { mission })}
+          >
+            <PluginPartIcon part={button} />
+          </HeaderButton>
+        ))}
+        <HeaderButton
+          label="Mission sidebar"
+          hint={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
+          aria-expanded={sidebarOpen}
+          aria-controls={sidebarOpen ? sidebarId : undefined}
+          onClick={() => onSidebarOpenChange(!sidebarOpen)}
         >
           <IconSidebarRight aria-hidden="true" />
-        </TooltipTrigger>
-        <TooltipContent>{sidebarOpen ? "Hide sidebar" : "Show sidebar"}</TooltipContent>
-      </Tooltip>
+        </HeaderButton>
+      </div>
       {menu.dialogs}
     </header>
+  );
+}
+
+function HeaderButton({
+  label,
+  hint = label,
+  children,
+  ...props
+}: ComponentProps<typeof Button> & { label: string; hint?: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button type="button" variant="ghost" size="icon-sm" aria-label={label} {...props} />
+        }
+      >
+        {children}
+      </TooltipTrigger>
+      <TooltipContent>{hint}</TooltipContent>
+    </Tooltip>
   );
 }
 

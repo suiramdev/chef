@@ -49,8 +49,10 @@ import {
   SourceControlSettings,
 } from "../pages/settings";
 import { serverOf, useDesktopState, type DesktopView, type ServerView } from "../shared/api";
+import { PluginPartIcon } from "../shared/plugins";
 import { AgentAvatar } from "../shared/ui/agent-avatar";
 import { usePageTabsStore } from "./page-tabs";
+import { PluginPage, pluginPage } from "./PluginPage";
 import { RemoteMissionPage } from "./RemoteMissionPage";
 import type { PageMatch } from "./router";
 
@@ -61,6 +63,9 @@ export function pageKey(match: PageMatch) {
     return `home:${match.search.projectId === null ? "none" : (match.search.projectId ?? "")}`;
 
   if (match.routeId === "/missions/$missionId") return `mission:${match.params.missionId}`;
+
+  if (match.routeId === "/plugins/$pluginId/$")
+    return `plugin:${match.params.pluginId}/${match.params._splat?.split("/")[0]}`;
 
   if (match.routeId.startsWith("/marketplace")) return "marketplace";
 
@@ -91,6 +96,8 @@ export function renderPage(match: PageMatch) {
       return <DraftsPage />;
     case "/analytics":
       return <AnalyticsPage />;
+    case "/plugins/$pluginId/$":
+      return <PluginPage pluginId={match.params.pluginId} splat={match.params._splat} />;
     case "/marketplace/agents":
       return <MarketplaceAgents search={match.search} />;
     case "/marketplace/agents/$slug":
@@ -187,6 +194,9 @@ export function pageTitle(
   if (match.routeId === "/contributions/$itemId") return forgeItemTab(match.params.itemId).title;
   if (match.routeId === "/drafts") return "Drafts";
   if (match.routeId === "/analytics") return "Analytics";
+  if (match.routeId === "/plugins/$pluginId/$")
+    return pluginPage(match.params.pluginId, match.params._splat).page?.title ?? "Plug-in page";
+
   if (match.routeId === "/settings/devices") return "Devices";
   if (match.routeId.startsWith("/marketplace")) return "Marketplace";
 
@@ -208,6 +218,16 @@ function AgentPageIcon({ agentId }: { agentId: string }) {
 export function PageIcon({ match }: { match: PageMatch }) {
   if (match.routeId === "/agents/$agentId")
     return <AgentPageIcon agentId={match.paramsError ? "" : match.params.agentId} />;
+
+  if (match.routeId === "/plugins/$pluginId/$")
+    return (
+      <PluginPartIcon
+        part={
+          pluginPage(match.params.pluginId, match.params._splat).page ?? { onFailure: () => {} }
+        }
+        className="size-3.5 shrink-0"
+      />
+    );
 
   const Icon =
     match.routeId === "/"

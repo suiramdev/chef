@@ -98,6 +98,7 @@ import { SettingsNavigation } from "../pages/settings";
 import { type DesktopView, type ServerView, useDesktopState } from "../shared/api";
 import { useMinuteClock } from "../shared/lib/relative-time";
 import { usePullRequestStore, workspacesKey, type MissionPullRequestsLoad } from "../shared/model";
+import { type AddedPage, PluginPartIcon, usePluginHost } from "../shared/plugins";
 import { AgentAvatarBadge, type AgentMood } from "../shared/ui/agent-avatar";
 import { addAgent } from "../widgets/agent-form";
 import { ArchivedMissions } from "./ArchivedMissions";
@@ -1099,6 +1100,31 @@ function MoreNavigation() {
   );
 }
 
+function PluginPageLink({ page, pathname }: { page: AddedPage; pathname: string }) {
+  const { setOpenMobile } = useSidebar();
+  const path = `/plugins/${page.pluginId}/${page.id}`;
+
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton
+        size="sm"
+        tooltip={page.title}
+        isActive={pathname === path || pathname.startsWith(`${path}/`)}
+        render={
+          <Link
+            to="/plugins/$pluginId/$"
+            params={{ pluginId: page.pluginId, _splat: page.id }}
+            onClick={() => setOpenMobile(false)}
+          />
+        }
+      >
+        <PluginPartIcon part={page} />
+        <span>{page.title}</span>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
+}
+
 function MainNavigation({
   view,
   openProjects,
@@ -1111,6 +1137,7 @@ function MainNavigation({
   const { setOpenMobile } = useSidebar();
   const pathname = useLocation({ select: (location) => location.pathname });
   const updates = useMarketplaceUpdates();
+  const { pages } = usePluginHost((state) => state.additions);
   const { servers } = useDesktopState();
   const activity = missionActivityStatuses([
     ...(view.status === "ready" ? view.snapshot.activity : []),
@@ -1163,6 +1190,11 @@ function MainNavigation({
                 </SidebarMenuBadge>
               )}
             </SidebarMenuItem>
+            {pages
+              .filter((page) => page.sidebar)
+              .map((page) => (
+                <PluginPageLink key={page.key} page={page} pathname={pathname} />
+              ))}
             <MoreNavigation />
           </SidebarMenu>
         </SidebarGroup>

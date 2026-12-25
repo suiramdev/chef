@@ -73,6 +73,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ComponentProps,
   type Dispatch,
   type ReactNode,
   type Ref,
@@ -82,6 +83,7 @@ import {
 import { desktop, useDesktopState, userMessage } from "../api";
 import { ellipsize } from "../lib/ellipsize";
 import { playSound } from "../lib/sound";
+import { PluginPartIcon, pressPluginButton, usePluginHost } from "../plugins";
 import { AgentAvatar, AgentAvatarBadge, botAvatarById } from "./agent-avatar";
 import { FindBar, isFindShortcut } from "./find";
 
@@ -539,6 +541,29 @@ function withoutMentions(
   return { text: text + value.text.slice(cursor), mentions };
 }
 
+function withText(value: ComposerEditorValue, text: string): ComposerEditorValue {
+  const shorter = Math.min(value.text.length, text.length);
+  let start = 0;
+  let end = 0;
+
+  while (start < shorter && value.text[start] === text[start]) start++;
+
+  while (end < shorter - start && value.text.at(-1 - end) === text.at(-1 - end)) end++;
+
+  const shift = text.length - value.text.length;
+
+  return {
+    text,
+    mentions: value.mentions.flatMap((item) => {
+      if (item.end <= start) return [item];
+
+      return item.start >= value.text.length - end
+        ? [{ ...item, start: item.start + shift, end: item.end + shift }]
+        : [];
+    }),
+  };
+}
+
 function sameValue(a: ComposerEditorValue, b: ComposerEditorValue) {
   return (
     a.text === b.text &&
@@ -650,6 +675,19 @@ type ForgeResults = {
   problems: ReadonlyArray<string>;
   failed: boolean;
 };
+
+function ComposerButton({
+  label,
+  hint = label,
+  ...props
+}: ComponentProps<typeof ComposerControl> & { label: string; hint?: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<ComposerControl aria-label={label} {...props} />} />
+      <TooltipContent>{hint}</TooltipContent>
+    </Tooltip>
+  );
+}
 
 export function PromptSubmit(props: ComposerSubmitProps) {
   return (
@@ -908,6 +946,22 @@ export function PromptComposer({
 
     return () => clearTimeout(timer);
   }, [landed]);
+
+  const pluginButtons = usePluginHost((state) => state.additions.buttons.composer);
+  const pluginDraft = {
+    get text() {
+      return shown.current.text;
+    },
+    setText(text: string) {
+      const next = withText(shown.current, text);
+
+      shown.current = next;
+      editor.current?.setValue(next);
+      setRephrased(null);
+      onValueChange(next);
+      setRefocused((count) => count + 1);
+    },
+  };
 
   const rephraseAvailable =
     view.status === "ready" && view.snapshot.rephraseSettings.enabled && agentAccountId !== null;
@@ -1568,43 +1622,44 @@ export function PromptComposer({
         )}
         <ComposerFooter>
           <ComposerFooterStart>
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <ComposerControl
-                    icon={<IconAttach />}
-                    aria-label="Attach files"
-                    disabled={disabled}
-                    onClick={() => picker.current?.click()}
-                  />
+            <ComposerButton
+              label="Attach files"
+              icon={<IconAttach />}
+              disabled={disabled}
+              onClick={() => picker.current?.click()}
+            />
+            {rephraseAvailable && (
+              <ComposerButton
+                id={`${id}-rephrase`}
+                label={rephrasing ? "Stop rephrasing" : "Rephrase prompt"}
+                hint={rephrasing ? "Stop rephrasing (Esc)" : "Rephrase prompt with AI"}
+                icon={rephrasing ? <IconStop fill="currentColor" /> : <IconEnhance />}
+                disabled={!rephrasing && rephraseBlocked}
+                onClick={() => (rephrasing ? stopRephrasing() : void rephrase())}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && rephrasing) {
+                    event.preventDefault();
+                    stopRephrasing();
+                  }
+                }}
+              />
+            )}
+            {pluginButtons.map((button) => (
+              <ComposerButton
+                key={button.key}
+                label={button.label}
+                icon={<PluginPartIcon part={button} className="size-3.5" />}
+                disabled={disabled || rephrasing}
+                onClick={() =>
+                  pressPluginButton(button, {
+                    draft: pluginDraft,
+                    projectId,
+                    missionId,
+                    agentId: chatBotId,
+                  })
                 }
               />
-              <TooltipContent>Attach files</TooltipContent>
-            </Tooltip>
-            {rephraseAvailable && (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <ComposerControl
-                      id={`${id}-rephrase`}
-                      icon={rephrasing ? <IconStop fill="currentColor" /> : <IconEnhance />}
-                      aria-label={rephrasing ? "Stop rephrasing" : "Rephrase prompt"}
-                      disabled={!rephrasing && rephraseBlocked}
-                      onClick={() => (rephrasing ? stopRephrasing() : void rephrase())}
-                      onKeyDown={(event) => {
-                        if (event.key === "Escape" && rephrasing) {
-                          event.preventDefault();
-                          stopRephrasing();
-                        }
-                      }}
-                    />
-                  }
-                />
-                <TooltipContent>
-                  {rephrasing ? "Stop rephrasing (Esc)" : "Rephrase prompt with AI"}
-                </TooltipContent>
-              </Tooltip>
-            )}
+            ))}
             {controls}
           </ComposerFooterStart>
           <ComposerFooterEnd>

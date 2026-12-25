@@ -1,6 +1,6 @@
 {
   "name": "@chef/plugin-sdk",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -19,6 +19,8 @@
   },
   "dependencies": {
     "@babel/parser": "^7.28.0",
+    "@chef/domain": "workspace:*",
+    "@chef/protocol": "workspace:*",
     "magic-string": "^0.30.0",
     "react": "^19.1.1"
   },
