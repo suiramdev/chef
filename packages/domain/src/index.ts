@@ -1237,6 +1237,14 @@ export const WorkspaceChanges = Schema.Struct({
 
 export type WorkspaceChanges = typeof WorkspaceChanges.Type;
 
+export const WorkspaceComparison = Schema.Struct({
+  changedFiles: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  additions: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  deletions: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+});
+
+export type WorkspaceComparison = typeof WorkspaceComparison.Type;
+
 export const WorkspaceFileDiff = Schema.Struct({
   repositoryId: UUID,
   file: ChangedFile,

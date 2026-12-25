@@ -3,6 +3,8 @@ import { Button } from "@chef/ui/components/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@chef/ui/components/popover";
@@ -15,6 +17,7 @@ import { IconDollar } from "@pixilui/icons/react/dollar";
 import { IconElapsed } from "@pixilui/icons/react/elapsed";
 import { IconGitFork } from "@pixilui/icons/react/git-fork";
 import { IconMore } from "@pixilui/icons/react/more";
+import { IconReceipt } from "@pixilui/icons/react/receipt";
 import { IconServer } from "@pixilui/icons/react/server";
 import { IconSidebarRight } from "@pixilui/icons/react/sidebar-right";
 import { IconTokens } from "@pixilui/icons/react/tokens";
@@ -35,6 +38,7 @@ import { DetailRow } from "../../../shared/ui/detail-row";
 import { MissionDropdownMenuItems, useMissionMenu } from "../../../widgets/mission-actions";
 import { useMissionUsageTotal, type MissionThreadUsage } from "../model/mission-thread-usage";
 import { missionRunSettings } from "../model/run-settings";
+import { MissionReceiptDialog } from "./MissionReceiptDialog";
 import { MissionCostButton, missionTokens, MissionUsageDetails } from "./MissionUsage";
 import { MissionWorkspaces } from "./MissionWorkspaces";
 
@@ -55,6 +59,7 @@ export function MissionHeader({
 }) {
   const { server } = useDesktopState();
   const [open, setOpen] = useState(false);
+  const [receipt, setReceipt] = useState(false);
   const menu = useMissionMenu(mission, () => setOpen(false));
 
   return (
@@ -79,7 +84,16 @@ export function MissionHeader({
           align="start"
           className="max-h-(--available-height) w-84 max-w-(--available-width)"
         >
-          <MissionDetails mission={mission} project={project} usage={usage} menu={menu} />
+          <MissionDetails
+            mission={mission}
+            project={project}
+            usage={usage}
+            menu={menu}
+            onViewReceipt={() => {
+              setOpen(false);
+              setReceipt(true);
+            }}
+          />
         </PopoverContent>
       </Popover>
       {mission.number !== undefined && (
@@ -114,6 +128,12 @@ export function MissionHeader({
         <TooltipContent>{sidebarOpen ? "Hide sidebar" : "Show sidebar"}</TooltipContent>
       </Tooltip>
       {menu.dialogs}
+      <MissionReceiptDialog
+        mission={mission}
+        usage={usage}
+        open={receipt}
+        onOpenChange={setReceipt}
+      />
     </header>
   );
 }
@@ -123,11 +143,13 @@ function MissionDetails({
   project,
   usage,
   menu,
+  onViewReceipt,
 }: {
   mission: Mission;
   project: Project | null;
   usage: MissionThreadUsage;
   menu: ReturnType<typeof useMissionMenu>;
+  onViewReceipt(): void;
 }) {
   const catalog = useAccountModels(mission.agentAccountId);
   const total = useMissionUsageTotal(usage);
@@ -172,6 +194,15 @@ function MissionDetails({
                 <IconMore aria-hidden="true" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-44">
+                {mission.harnessId && (
+                  <>
+                    <DropdownMenuItem onClick={onViewReceipt}>
+                      <IconReceipt aria-hidden="true" />
+                      View receipt
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                  </>
+                )}
                 <MissionDropdownMenuItems mission={mission} menu={menu} />
               </DropdownMenuContent>
             </DropdownMenu>

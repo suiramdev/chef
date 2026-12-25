@@ -13,21 +13,7 @@ import { IconForward } from "@pixilui/icons/react/forward";
 import { useEffect, useRef, type CSSProperties, type Ref } from "react";
 
 import type { MissionUsageSummary } from "../../../widgets/chat-transcript";
-
-const locale = "en-US";
-
-const currency = {
-  style: "currency",
-  currency: "USD",
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 4,
-} as const;
-
-const dollars = new Intl.NumberFormat(locale, currency);
-
-function costLabel(cost: number) {
-  return cost > 0 && cost < 0.0001 ? "<$0.0001" : dollars.format(cost);
-}
+import { costLabel, currency, locale } from "../model/usage-format";
 
 function Cost({ cost }: { cost: number }) {
   const tiny = cost > 0 && cost < 0.0001;

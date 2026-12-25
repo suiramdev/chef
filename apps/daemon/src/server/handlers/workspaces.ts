@@ -1,8 +1,9 @@
 import { Effect } from "effect";
 
+import { projectBaseBranch } from "../../missions/branches";
 import { RepositoryError } from "../../projects/repositories";
 import { attempt } from "../../shared/errors";
-import { readWorkspaceChanges } from "../../workspaces/changes";
+import { compareWorkspace, readWorkspaceChanges } from "../../workspaces/changes";
 import {
   listWorkspaceDirectory,
   readWorkspaceFile,
@@ -15,6 +16,7 @@ import { changed, commandsOf, sent, type CommandOf, type Handler } from "../exch
 
 const types = [
   "workspace-changes",
+  "compare-workspace",
   "workspace-file-diff",
   "workspace-git",
   "list-workspace-directory",
@@ -35,15 +37,15 @@ export const workspaceCommand: Handler<CommandOf<(typeof types)[number]>> = (
   Effect.gen(function* () {
     if (
       command.type === "workspace-changes" ||
+      command.type === "compare-workspace" ||
       command.type === "workspace-file-diff" ||
       command.type === "workspace-git" ||
       command.type === "list-workspace-directory" ||
       command.type === "read-workspace-file" ||
       command.type === "write-workspace-file"
     ) {
-      const mission = (yield* attempt(() => store.snapshot())).missions.find(
-        (item) => item.id === command.missionId,
-      );
+      const { missions, projects } = yield* attempt(() => store.snapshot());
+      const mission = missions.find((item) => item.id === command.missionId);
 
       const workspace = mission?.workspaces.find(
         (item) => item.repositoryId === command.repositoryId,
@@ -62,6 +64,20 @@ export const workspaceCommand: Handler<CommandOf<(typeof types)[number]>> = (
         );
 
         send({ id, type: "workspace-changes", changes });
+      } else if (command.type === "compare-workspace") {
+        const repository = projects
+          .flatMap((project) => project.repositories)
+          .find((item) => item.id === command.repositoryId);
+
+        const comparison = yield* attempt(async () =>
+          compareWorkspace(
+            workspace,
+            repository ? await projectBaseBranch(repository, shutdown) : null,
+            shutdown,
+          ),
+        );
+
+        send({ id, type: "workspace-comparison", comparison });
       } else if (command.type === "list-workspace-directory") {
         const entries = yield* attempt(() =>
           listWorkspaceDirectory(workspace.workspacePath, command.path),

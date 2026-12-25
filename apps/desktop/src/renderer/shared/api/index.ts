@@ -34,6 +34,7 @@ import {
   type TerminalSession,
   type WorkspacePullRequest,
   type WorkspaceChanges,
+  type WorkspaceComparison,
   type WorkspaceEntry,
   type WorkspaceDirectoryEntry,
   type WorkspaceFile,
@@ -619,6 +620,17 @@ export const desktop = {
       throw new Error("Unexpected response from the local service");
 
     return response.changes;
+  },
+  compareWorkspace: async (
+    missionId: string,
+    repositoryId: string,
+  ): Promise<WorkspaceComparison> => {
+    const response = await send({ type: "compare-workspace", missionId, repositoryId });
+
+    if (response.type !== "workspace-comparison")
+      throw new Error("Unexpected response from the local service");
+
+    return response.comparison;
   },
   workspaceGit: async (
     missionId: string,
