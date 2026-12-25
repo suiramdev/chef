@@ -395,6 +395,13 @@ export type StoredMcpOAuthCredential = {
 };
 
 // SAFETY: only explicit user toggles are stored; a discovered extension without a row is enabled.
+export type StoredPlugin = {
+  readonly id: string;
+  readonly source: string;
+  readonly root: string;
+  readonly enabled: boolean;
+};
+
 export type StoredPiExtension = {
   readonly path: string;
   readonly enabled: boolean;
@@ -527,6 +534,8 @@ export interface Database {
   saveMcpOAuthCredential(credential: StoredMcpOAuthCredential): Promise<boolean>;
   deleteMcpOAuthCredential(serverName: string): Promise<void>;
   piExtensions(): Promise<ReadonlyArray<StoredPiExtension>>;
+  plugins(): Promise<ReadonlyArray<StoredPlugin>>;
+  savePlugins(plugins: ReadonlyArray<StoredPlugin>): Promise<void>;
   setPiExtensionEnabled(path: string, enabled: boolean): Promise<void>;
   skillStates(): Promise<ReadonlyMap<string, boolean>>;
   setSkillEnabled(directory: string, enabled: boolean): Promise<void>;
@@ -1694,6 +1703,14 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`CREATE TABLE IF NOT EXISTS pi_packages (
           source TEXT PRIMARY KEY,
           installed_at TEXT NOT NULL
+        )`;
+
+              yield* sql`CREATE TABLE IF NOT EXISTS plugins (
+          id TEXT PRIMARY KEY,
+          source TEXT NOT NULL,
+          root TEXT NOT NULL,
+          enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+          position INTEGER NOT NULL
         )`;
 
               yield* sql`CREATE TABLE IF NOT EXISTS marketplace_installs (
@@ -3836,6 +3853,31 @@ export async function openDatabase(filename: string): Promise<Database> {
             VALUES (${path}, ${enabled ? 1 : 0}, ${new Date().toISOString()})
             ON CONFLICT(path) DO UPDATE SET enabled = excluded.enabled,
               updated_at = excluded.updated_at`;
+        }),
+      ),
+    plugins: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{ id: string; source: string; root: string; enabled: number }>`
+            SELECT id, source, root, enabled FROM plugins ORDER BY position, id`;
+
+          return rows.map((row) => ({ ...row, enabled: row.enabled !== 0 }));
+        }),
+      ),
+    savePlugins: (plugins) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql.withTransaction(
+            Effect.gen(function* () {
+              yield* sql`DELETE FROM plugins`;
+
+              for (const [position, { id, source, root, enabled }] of plugins.entries())
+                yield* sql`INSERT INTO plugins (id, source, root, enabled, position)
+                  VALUES (${id}, ${source}, ${root}, ${enabled ? 1 : 0}, ${position})`;
+            }),
+          );
         }),
       ),
     skillStates: () =>

@@ -5,6 +5,8 @@ import { RouterProvider } from "@tanstack/react-router";
 import { ThemeProvider } from "next-themes";
 import { createRoot } from "react-dom/client";
 
+import { PluginRoot } from "../shared/plugins";
+import { InterfaceInspector } from "./InterfaceInspector";
 import { router } from "./router";
 import { SoundEffects } from "./SoundEffects";
 
@@ -20,9 +22,12 @@ createRoot(root).render(
   <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
     <FluidProvider>
       <TooltipProvider delay={400}>
-        <RouterProvider router={router} />
+        <PluginRoot>
+          <RouterProvider router={router} />
+          <SoundEffects />
+        </PluginRoot>
+        <InterfaceInspector />
         <Toaster position="bottom-left" />
-        <SoundEffects />
       </TooltipProvider>
     </FluidProvider>
   </ThemeProvider>,

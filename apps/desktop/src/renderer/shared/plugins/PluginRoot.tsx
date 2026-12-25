@@ -1,0 +1,37 @@
+import { LoadingText } from "@chef/ui/components/spinner";
+import { Fragment, type ReactNode, useEffect } from "react";
+import { toast } from "sonner";
+
+import { desktop } from "../api";
+import { startPlugins, usePluginHost } from "./host";
+
+export function PluginRoot({ children }: { children: ReactNode }) {
+  const ready = usePluginHost((state) => state.ready);
+  const drawing = usePluginHost((state) => state.drawing);
+  const safeMode = usePluginHost((state) => state.safeMode);
+
+  useEffect(startPlugins, []);
+
+  useEffect(() => {
+    if (ready) desktop.pluginsReady();
+  }, [ready, drawing]);
+
+  useEffect(() => {
+    if (safeMode === "failed-start")
+      toast.warning("Chef started in safe mode", {
+        description:
+          "Chef didn’t finish starting with your plug-ins, so their interfaces are off. Check them in Marketplace › Plug-ins.",
+        duration: Number.POSITIVE_INFINITY,
+        closeButton: true,
+      });
+  }, [safeMode]);
+
+  if (!ready)
+    return (
+      <div role="status" className="flex h-svh items-center justify-center p-8">
+        <LoadingText>Connecting to your local workspace…</LoadingText>
+      </div>
+    );
+
+  return <Fragment key={drawing}>{children}</Fragment>;
+}

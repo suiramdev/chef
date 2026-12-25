@@ -31,16 +31,16 @@ import {
   useDesktopState,
   userMessage,
 } from "../../../shared/api";
-import { useEnvironmentStore, usePageTab } from "../../../shared/model";
+import { useEnvironmentStore, usePageTab, useUnsent } from "../../../shared/model";
 import {
   emptyComposerValue,
+  noAttachments,
   projectIndependentValue,
   PromptComposer,
   promptContext,
   PromptSubmit,
   sentValue,
   serverIndependentValue,
-  type ComposerAttachment,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
 import { ServerOffline } from "../../../shared/ui/server-offline";
@@ -97,9 +97,9 @@ export function NewMissionComposer({
   const [chosenProjectId, setProjectId] = useState<string | null | undefined>(undefined);
   const projectId = chosenProjectId === undefined ? (initialProject?.id ?? null) : chosenProjectId;
   const [agentAccountId, setAgentAccountId] = useState<string | null>(null);
-  const [prompt, setPrompt] = useState(emptyComposerValue);
+  const [prompt, setPrompt] = useUnsent("new-mission", emptyComposerValue);
   const [draftId, setDraftId] = useState<string | null>(null);
-  const [attachments, setAttachments] = useState<ReadonlyArray<ComposerAttachment>>([]);
+  const [attachments, setAttachments] = useUnsent("new-mission:attachments", noAttachments);
   const [mode, setMode] = useState<WorkspaceMode>("worktree");
   const [baseBranches, setBaseBranches] = useState<Readonly<Record<string, string>>>({});
   const [existingBranches, setExistingBranches] = useState<Readonly<Record<string, string>>>({});

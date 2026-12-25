@@ -45,6 +45,18 @@ export default defineConfig({
   ],
   overrides: [
     {
+      files: ["packages/plugin-sdk/**", "apps/desktop/src/renderer/shared/plugins/**"],
+      rules: {
+        "oxslop/no-in-operator": "off",
+        "oxslop/no-object-parameters": "off",
+        "oxslop/no-reflect-apply": "off",
+        "oxslop/no-reflect-get": "off",
+        "oxslop/no-runtime-typeof": "off",
+        "oxslop/no-unknown-parameters": "off",
+        "oxslop/no-unknown-returns": "off",
+      },
+    },
+    {
       files: ["apps/mobile/**"],
       rules: {
         "shadcn/no-restyle": "off",

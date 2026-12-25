@@ -34,6 +34,7 @@ import WebSocket from "ws";
 import appIcon from "../../assets/chef.png?asset";
 import { spawnInBackground } from "./background-process";
 import { daemonOutdated, helloOutcome, IncompatibleDaemon } from "./hello";
+import { PluginHost } from "./plugins";
 import { requestTimeout } from "./request-timeout";
 import {
   type AddServerRequest,
@@ -153,6 +154,7 @@ const tokenVault = {
 
 let servers: Servers | undefined;
 let updates: Updates | undefined;
+let plugins: PluginHost | undefined;
 
 function serverList(): ReadonlyArray<ServerInfo> {
   return [localServer(), ...(servers?.list() ?? [])];
@@ -635,6 +637,7 @@ function createWindow(): void {
     else updates?.cancelInstall();
   });
 
+  plugins?.watch(window);
   window.webContents.on("will-navigate", (event) => event.preventDefault());
 
   if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) {
@@ -848,6 +851,14 @@ void app.whenReady().then(async () => {
       if (environment && !environment.managed) await stopDaemon();
     },
   });
+
+  plugins = new PluginHost({
+    marker: path.join(app.getPath("userData"), "plugins-starting"),
+    request: requestDaemon,
+    window: () => BrowserWindow.getAllWindows()[0],
+  });
+
+  plugins.start();
 
   createWindow();
   app.on("activate", () => {

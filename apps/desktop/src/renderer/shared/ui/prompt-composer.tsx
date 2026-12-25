@@ -98,6 +98,8 @@ export type PromptComposerHandle = { focus(): void; focusEnd(): void };
 
 type MentionPayload = { target: MentionTarget; projectScoped: boolean; attachmentKey?: string };
 
+export const noAttachments: ReadonlyArray<ComposerAttachment> = [];
+
 export const emptyComposerValue: ComposerEditorValue = { text: "", mentions: [] };
 
 const noBots: ReadonlyArray<Bot> = [];

@@ -69,7 +69,7 @@ test("Marketplace > Plug-ins lists and toggles Pi extensions, and a conversation
 
     await desktop.screenshot(test.info().outputPath("extensions-settings.png"));
 
-    await window.getByRole("button", { name: "Extension folders", exact: true }).click();
+    await window.getByRole("button", { name: "More plug-in actions", exact: true }).click();
 
     await expect(
       window.getByRole("menuitem", { name: "Show Pi settings folder", exact: true }),

@@ -44,7 +44,7 @@ const sections: Record<Section, { title: string; description: string }> = {
   plugins: {
     title: "Plug-ins",
     description:
-      "Tools, commands and model providers for every new conversation. They run with your permissions, so only add ones you trust.",
+      "Changes to Chef’s interface, and tools, commands and model providers for every new conversation. They run with your permissions, so only add ones you trust.",
   },
 };
 
