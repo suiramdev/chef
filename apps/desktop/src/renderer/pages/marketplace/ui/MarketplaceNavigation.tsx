@@ -1,3 +1,12 @@
+import { awaitsConsent, serverConnector } from "@chef/client-runtime/marketplace-connectors";
+import {
+  agentInstall,
+  outdated,
+  pluginState,
+  skillEntries,
+  skillsInstall,
+  updateCount,
+} from "@chef/client-runtime/marketplace-entries";
 import { botAvatar } from "@chef/domain";
 import {
   SidebarContent,
@@ -20,15 +29,6 @@ import type { ReactElement, ReactNode } from "react";
 import { useDesktopState } from "../../../shared/api";
 import { AgentAvatar } from "../../../shared/ui/agent-avatar";
 import { connectorLogo, packIcon, pluginIcon, skillIcon } from "../config/icons";
-import { awaitsConsent, serverConnector } from "../lib/connectors";
-import {
-  agentInstall,
-  outdated,
-  pluginState,
-  skillEntries,
-  skillsInstall,
-  updateCount,
-} from "../lib/entries";
 import { ready, useMarketplaceStore } from "../model/store";
 
 const sections = [

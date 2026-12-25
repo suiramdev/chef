@@ -1,3 +1,4 @@
+import { effortLabels } from "@chef/client-runtime/agent-models";
 import type { Bot, Project } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
@@ -6,7 +7,6 @@ import { IconEqualizer } from "@pixilui/icons/react/equalizer";
 import { Link } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 
-import { effortLabels } from "../../../entities/agent-model";
 import { usePiAccountModels } from "../../../features/select-model";
 
 const instructionsPreviewLength = 480;

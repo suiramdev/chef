@@ -1,3 +1,13 @@
+import {
+  compareWithSameStretchOfPreviousPeriod,
+  heatmap,
+  heatmapWeeks,
+  highlights,
+  parseDay,
+  type HeatmapCell,
+  type Period,
+  type Totals,
+} from "@chef/client-runtime/activity-overview";
 import type { ActivityDay, Bot, Project } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -14,16 +24,6 @@ import { IconElapsed } from "@pixilui/icons/react/elapsed";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { desktop, useDesktopState } from "../../../shared/api";
-import {
-  compareWithSameStretchOfPreviousPeriod,
-  heatmap,
-  heatmapWeeks,
-  highlights,
-  parseDay,
-  type HeatmapCell,
-  type Period,
-  type Totals,
-} from "../model/activity";
 
 const periods: Record<Period, { label: string; previous: string }> = {
   week: { label: "This week", previous: "last week" },

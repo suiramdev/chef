@@ -1,8 +1,8 @@
+import { agentInstall, outdated } from "@chef/client-runtime/marketplace-entries";
 import type { MarketplaceAgent, MarketplaceCatalog } from "@chef/domain";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { agentInstall, outdated } from "../lib/entries";
 import { entryKey } from "../model/actions";
 import { useMarketplaceStore } from "../model/store";
 import { InstallAgentDialog } from "./InstallAgentDialog";

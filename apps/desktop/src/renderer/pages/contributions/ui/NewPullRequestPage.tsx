@@ -1,3 +1,6 @@
+import { forgeCopy } from "@chef/client-runtime/forge-copy";
+import { forgeItemId } from "@chef/client-runtime/forge-item-id";
+import { plural } from "@chef/client-runtime/plural";
 import { pullRequestDescriptionLimit } from "@chef/protocol";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -23,9 +26,6 @@ import { toast } from "sonner";
 
 import { OwnerIcon } from "../../../features/select-owner";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-import { forgeItemId } from "../../../shared/lib/forge";
-import { forgeCopy } from "../../../shared/lib/forge-copy";
-import { plural } from "../../../shared/lib/plural";
 import { usePageTab } from "../../../shared/model";
 import { MarkdownEditor } from "../../../shared/ui/markdown-editor";
 import { useWide } from "../lib/use-wide";

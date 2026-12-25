@@ -1,10 +1,10 @@
+import { missionOwner } from "@chef/client-runtime/mission-owner";
 import { botAvailableIn, type Bot, type Mission } from "@chef/domain";
 import { IconHandoff } from "@pixilui/icons/react/handoff";
 import type { ComponentType, ReactNode } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-import { missionOwner } from "../model/owner";
 import { OwnerIcon } from "./OwnerIcon";
 
 export type HandOffMenuParts = {

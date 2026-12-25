@@ -1,3 +1,6 @@
+import { forgeCopy, forgeKindOf } from "@chef/client-runtime/forge-copy";
+import { forgeItemReference, forgeItemTarget } from "@chef/client-runtime/forge-item-id";
+import { formatByteSize } from "@chef/client-runtime/format-bytes";
 import {
   attachmentByteLimit,
   attachmentCountLimit,
@@ -78,9 +81,6 @@ import {
 
 import { desktop, useDesktopState, userMessage } from "../api";
 import { ellipsize } from "../lib/ellipsize";
-import { forgeItemReference, forgeItemTarget } from "../lib/forge";
-import { forgeCopy, forgeKindOf } from "../lib/forge-copy";
-import { formatByteSize } from "../lib/format-bytes";
 import { playSound } from "../lib/sound";
 import { AgentAvatar, AgentAvatarBadge, botAvatarById } from "./agent-avatar";
 import { FindBar, isFindShortcut } from "./find";

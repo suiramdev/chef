@@ -1,3 +1,5 @@
+import { forgeItemId } from "@chef/client-runtime/forge-item-id";
+import { formatCompactRelativeTime, formatFullDate } from "@chef/client-runtime/relative-time";
 import type { ForgeItem } from "@chef/domain";
 import { IconChat } from "@pixilui/icons/react/chat";
 import { IconCheck } from "@pixilui/icons/react/check";
@@ -8,8 +10,6 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { OwnerIcon } from "../../../features/select-owner";
-import { forgeItemId } from "../../../shared/lib/forge";
-import { formatCompactRelativeTime, formatFullDate } from "../../../shared/lib/relative-time";
 import { CheckStateIcon } from "../../../shared/ui/check-state";
 import { useItemMissions, workingLabel } from "../model/use-item-missions";
 import { Ago, ForgeLogo, fullReference, ItemStateIcon, LabelBadge, stateLabel } from "./item-parts";

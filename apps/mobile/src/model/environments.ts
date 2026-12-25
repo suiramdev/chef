@@ -1,25 +1,38 @@
 import {
   EnvironmentConnection,
   type HelloReply,
+  RequestFailed,
   type TransportState,
 } from "@chef/client-runtime/connection";
 import type { EnvironmentRoute } from "@chef/client-runtime/links";
-import type { ThreadEvent } from "@chef/domain";
-import type { Snapshot } from "@chef/protocol";
+import type { Command, Push, Reply, Snapshot } from "@chef/protocol";
+import { Match, Option, Schema } from "effect";
+import Constants from "expo-constants";
 
 import { deleteSecret, readSecret, writeSecret } from "../lib/secure-storage";
 
 const registryKey = "chef.environments.v1";
-export const clientVersion = "0.0.0-poc";
+export const clientVersion = Constants.expoConfig?.version ?? "0.0.0";
 
-type SavedEnvironment = {
-  readonly key: string;
-  readonly label: string;
-  readonly url: string;
-  readonly environmentId: string | null;
-};
+const SavedEnvironment = Schema.Struct({
+  key: Schema.String,
+  label: Schema.String,
+  url: Schema.String,
+  environmentId: Schema.NullOr(Schema.String),
+  name: Schema.optional(Schema.NullOr(Schema.String)),
+  enabled: Schema.optional(Schema.Boolean),
+});
 
-export type EnvironmentView = SavedEnvironment & {
+type SavedEnvironment = typeof SavedEnvironment.Type;
+
+const decodeSaved = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(SavedEnvironment)),
+);
+
+export type EnvironmentView = Omit<SavedEnvironment, "name" | "enabled"> & {
+  readonly name: string | null;
+  readonly enabled: boolean;
+  readonly platform: string | null;
   readonly state: TransportState;
   readonly stateSince: string | null;
   readonly detail: string | null;
@@ -37,7 +50,18 @@ type Live = {
   snapshot: Snapshot | null;
 };
 
-type ThreadListener = (event: ThreadEvent) => void;
+type PushListener = (push: Push) => void;
+
+const replySnapshot = (reply: Reply): Snapshot | null =>
+  Match.value(reply).pipe(
+    Match.discriminators("type")({
+      snapshot: ({ snapshot }) => snapshot,
+      "project-created": ({ snapshot }) => snapshot,
+      "draft-created": ({ snapshot }) => snapshot,
+      "mission-started": ({ snapshot }) => snapshot,
+    }),
+    Match.orElse(() => null),
+  );
 
 function tokenKey(key: string): string {
   return `chef.environment.${key}.token`;
@@ -50,10 +74,11 @@ function randomKey(): string {
 class EnvironmentStore {
   private readonly live = new Map<string, Live>();
   private readonly listeners = new Set<() => void>();
-  private readonly threadListeners = new Map<string, Set<ThreadListener>>();
+  private readonly pushListeners = new Map<string, Set<PushListener>>();
   private readonly connectedListeners = new Set<(key: string) => void>();
   private view: ReadonlyArray<EnvironmentView> = [];
-  private loaded = false;
+  private loading: Promise<void> | null = null;
+  ready = false;
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -63,11 +88,14 @@ class EnvironmentStore {
 
   getSnapshot = (): ReadonlyArray<EnvironmentView> => this.view;
 
-  async load(): Promise<void> {
-    if (this.loaded) return;
-    this.loaded = true;
-    const raw = await readSecret(registryKey);
-    const saved: ReadonlyArray<SavedEnvironment> = raw ? JSON.parse(raw) : [];
+  load(): Promise<void> {
+    this.loading ??= this.read();
+
+    return this.loading;
+  }
+
+  private async read(): Promise<void> {
+    const saved = Option.getOrElse(decodeSaved(await readSecret(registryKey)), () => []);
 
     for (const environment of saved) {
       const token = await readSecret(tokenKey(environment.key));
@@ -75,6 +103,7 @@ class EnvironmentStore {
       if (token) this.open(environment, { url: environment.url, token });
     }
 
+    this.ready = true;
     this.publish();
   }
 
@@ -107,8 +136,64 @@ class EnvironmentStore {
     this.publish();
   }
 
+  async rename(key: string, name: string | null): Promise<void> {
+    const entry = this.live.get(key);
+
+    if (!entry) return;
+    entry.saved = { ...entry.saved, name };
+    this.publish();
+    await this.persist();
+  }
+
+  async setEnabled(key: string, enabled: boolean): Promise<void> {
+    const entry = this.live.get(key);
+
+    if (!entry) return;
+    entry.saved = { ...entry.saved, enabled };
+
+    if (enabled) entry.connection.start();
+    else entry.connection.stop();
+
+    this.publish();
+    await this.persist();
+  }
+
+  async call<Type extends Reply["type"]>(
+    key: string,
+    command: Command,
+    expected: Type,
+    timeoutMs?: number,
+  ): Promise<Extract<Reply, { type: Type }>> {
+    const entry = this.live.get(key);
+
+    if (!entry) throw new RequestFailed("This server isn’t paired with this phone.");
+    const reply = await entry.connection.call(command, expected, timeoutMs);
+    this.receiveSnapshot(entry, replySnapshot(reply));
+
+    return reply;
+  }
+
+  private receiveSnapshot(entry: Live, snapshot: Snapshot | null): void {
+    if (!snapshot || (entry.snapshot && snapshot.revision < entry.snapshot.revision)) return;
+    entry.snapshot = snapshot;
+    this.publish();
+  }
+
   retry(key: string): void {
     this.live.get(key)?.connection.retryNow();
+  }
+
+  async refreshAll(): Promise<void> {
+    await Promise.all(
+      [...this.live.values()]
+        .filter((entry) => entry.connection.state === "connected")
+        .map((entry) =>
+          entry.connection.call({ type: "snapshot" }, "snapshot").then(
+            ({ snapshot }) => this.receiveSnapshot(entry, snapshot),
+            () => undefined,
+          ),
+        ),
+    );
   }
 
   retryAll(): void {
@@ -130,11 +215,10 @@ class EnvironmentStore {
     return null;
   }
 
-  onThreadEvent(key: string, missionId: string, listener: ThreadListener): () => void {
-    const id = `${key}:${missionId}`;
-    const listeners = this.threadListeners.get(id) ?? new Set();
+  onPush(key: string, listener: PushListener): () => void {
+    const listeners = this.pushListeners.get(key) ?? new Set();
     listeners.add(listener);
-    this.threadListeners.set(id, listeners);
+    this.pushListeners.set(key, listeners);
 
     return () => listeners.delete(listener);
   }
@@ -155,15 +239,9 @@ class EnvironmentStore {
 
         if (!entry) return;
 
-        if (push.type === "snapshot-changed") {
-          entry.snapshot = push.snapshot;
-          this.publish();
-        } else if (push.type === "thread-event" && push.threadId === push.event.missionId) {
-          // SAFETY: mobile shows each Mission's primary chat, whose thread id is the Mission id.
-          const id = `${saved.key}:${push.event.missionId}`;
+        if (push.type === "snapshot-changed") this.receiveSnapshot(entry, push.snapshot);
 
-          for (const listener of this.threadListeners.get(id) ?? []) listener(push.event);
-        }
+        for (const listener of this.pushListeners.get(saved.key) ?? []) listener(push);
       },
     });
 
@@ -176,7 +254,7 @@ class EnvironmentStore {
       snapshot: null,
     });
 
-    connection.start();
+    if (saved.enabled !== false) connection.start();
   }
 
   private async changed(key: string, state: TransportState, detail: string | null): Promise<void> {
@@ -197,12 +275,14 @@ class EnvironmentStore {
       await this.persist();
     }
 
-    try {
-      const reply = await entry.connection.call({ type: "snapshot" }, "snapshot");
-      entry.snapshot = reply.snapshot;
-    } catch (cause) {
-      entry.detail = cause instanceof Error ? cause.message : "Snapshot failed";
-    }
+    await entry.connection.call({ type: "snapshot" }, "snapshot").then(
+      ({ snapshot }) => {
+        entry.snapshot = snapshot;
+      },
+      (cause: unknown) => {
+        entry.detail = cause instanceof Error ? cause.message : "Snapshot failed";
+      },
+    );
 
     this.publish();
 
@@ -217,7 +297,14 @@ class EnvironmentStore {
   private publish(): void {
     this.view = [...this.live.values()].map((entry) => ({
       ...entry.saved,
-      label: entry.connection.hello?.machine.name ?? entry.saved.label,
+      name: entry.saved.name ?? null,
+      enabled: entry.saved.enabled !== false,
+      platform: entry.connection.hello?.machine.platform ?? null,
+      label:
+        entry.saved.name ??
+        entry.snapshot?.machine.name ??
+        entry.connection.hello?.machine.name ??
+        entry.saved.label,
       state: entry.state,
       stateSince: entry.stateSince,
       detail: entry.detail,

@@ -1,3 +1,9 @@
+import {
+  agentInstall,
+  outdated,
+  skillEntries,
+  skillsInstall,
+} from "@chef/client-runtime/marketplace-entries";
 import type { MarketplaceAgent, MarketplaceCatalog } from "@chef/domain";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
@@ -8,7 +14,6 @@ import { useState } from "react";
 
 import { useDesktopState } from "../../../shared/api";
 import { packIcon, skillIcon } from "../config/icons";
-import { agentInstall, outdated, skillEntries, skillsInstall } from "../lib/entries";
 import { entryKey } from "../model/actions";
 import { useMarketplaceStore } from "../model/store";
 import { AgentMenu, AgentUpdate } from "./AgentsSection";

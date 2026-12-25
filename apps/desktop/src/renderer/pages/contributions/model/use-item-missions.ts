@@ -1,6 +1,6 @@
+import { missionOwner } from "@chef/client-runtime/mission-owner";
 import { missionActivityStatuses, type Bot, type Mission } from "@chef/domain";
 
-import { missionOwner } from "../../../features/select-owner";
 import { useDesktopState } from "../../../shared/api";
 
 export type ItemMission = { mission: Mission; owner: Bot | undefined; working: boolean };

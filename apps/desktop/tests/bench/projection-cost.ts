@@ -1,9 +1,8 @@
 import { readFile } from "node:fs/promises";
 
+import { projectThread } from "@chef/client-runtime/thread-projection";
 import { ThreadEvent } from "@chef/domain";
 import { Schema } from "effect";
-
-import { projectThread } from "../../src/renderer/widgets/chat-transcript/model/thread-projection";
 
 const historyPage = 128;
 

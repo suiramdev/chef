@@ -1,3 +1,4 @@
+import type { AgentLearned } from "@chef/client-runtime/thread-projection";
 import { type AgentChange, agentChangeLabel } from "@chef/domain";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
@@ -19,7 +20,6 @@ import { memo, useCallback, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, userMessage } from "../../../shared/api";
-import type { AgentLearned } from "../model/thread-projection";
 
 type Load =
   | { status: "idle" }

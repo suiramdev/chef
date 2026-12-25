@@ -1,3 +1,13 @@
+import {
+  modelPreferences,
+  providerDefault,
+  visibleModels,
+  type VisibleModel,
+  defaultTraits,
+  supportedTraits,
+  withEngineOptions,
+  type ModelTraits,
+} from "@chef/client-runtime/agent-models";
 import type { SnapshotAgentAccount } from "@chef/protocol";
 import {
   ModelPicker,
@@ -9,12 +19,6 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
-import {
-  modelPreferences,
-  providerDefault,
-  visibleModels,
-  type VisibleModel,
-} from "../../../entities/agent-model";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { useEnvironmentStore } from "../../../shared/model";
 import { HarnessIcon } from "../../../shared/ui/harness-icon";
@@ -26,13 +30,7 @@ import {
   providerEntryId,
 } from "../model/provider-entries";
 import { harnessName, providerState } from "../model/provider-state";
-import {
-  defaultTraits,
-  supportedTraits,
-  withEngineOptions,
-  type ModelChoice,
-  type ModelTraits,
-} from "../model/selection";
+import { type ModelChoice } from "../model/selection";
 import { EffortOption, effortLabel, effortStops, effortTraits } from "./EffortOption";
 
 export function ModelSelector({

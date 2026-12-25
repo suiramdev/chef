@@ -1,3 +1,4 @@
+import { effortLabels } from "@chef/client-runtime/agent-models";
 import { rephraseInstructionsLimit, type RephraseSettings as Settings } from "@chef/domain";
 import {
   Select,
@@ -12,7 +13,6 @@ import { IconAddImage } from "@pixilui/icons/react/add-image";
 import { IconEnhance } from "@pixilui/icons/react/enhance";
 import { useEffect, useId, useRef, useState } from "react";
 
-import { effortLabels } from "../../../entities/agent-model";
 import { ModelSelector, useAccountModels } from "../../../features/select-model";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { useEnvironmentStore } from "../../../shared/model";

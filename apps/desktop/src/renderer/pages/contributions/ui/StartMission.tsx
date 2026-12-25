@@ -1,3 +1,4 @@
+import { startPrompt } from "@chef/client-runtime/forge-item-prompts";
 import { botAvailableIn } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { ButtonGroup } from "@chef/ui/components/button-group";
@@ -16,7 +17,6 @@ import { Link, useNavigate } from "@tanstack/react-router";
 
 import { OwnerIcon } from "../../../features/select-owner";
 import { useDesktopState } from "../../../shared/api";
-import { startPrompt } from "../lib/prompts";
 import { useItemMissions } from "../model/use-item-missions";
 import { useStartMission } from "../model/use-start-mission";
 import { useItem } from "./item-context";

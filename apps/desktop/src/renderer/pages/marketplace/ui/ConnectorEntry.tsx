@@ -1,3 +1,4 @@
+import { awaitsConsent } from "@chef/client-runtime/marketplace-connectors";
 import type { MarketplaceConnector, McpServer } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { Spinner } from "@chef/ui/components/spinner";
@@ -7,7 +8,6 @@ import { IconCheck } from "@pixilui/icons/react/check";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
-import { awaitsConsent } from "../lib/connectors";
 import { connect, entryKey, reconnect } from "../model/actions";
 import { useMarketplaceStore } from "../model/store";
 import { ConnectorIcon, EntryRow } from "./MarketplaceLayout";

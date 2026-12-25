@@ -1,3 +1,4 @@
+import { findPatchLine, type PatchLine } from "@chef/client-runtime/patch-lines";
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
 import { Label } from "@chef/ui/components/label";
@@ -5,8 +6,6 @@ import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@chef/ui/
 import { RadioGroup, RadioGroupItem } from "@chef/ui/components/radio-group";
 import { IconCommentAdd } from "@pixilui/icons/react/comment-add";
 import { useId, useState } from "react";
-
-import { findPatchLine, type PatchLine } from "../lib/patch";
 
 type Side = "old" | "new";
 

@@ -1,9 +1,9 @@
+import { plural } from "@chef/client-runtime/plural";
 import { Button } from "@chef/ui/components/button";
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 
 import { desktop, type UpdatedRelease, useBusyMissionIds } from "../shared/api";
-import { plural } from "../shared/lib/plural";
 import { dismissUpdate, updateDismissed, useAppUpdate } from "../shared/model";
 
 const updateToast = "app-update";

@@ -1,3 +1,4 @@
+import { listNames } from "@chef/client-runtime/marketplace-entries";
 import type { MarketplaceKind } from "@chef/domain";
 import {
   AlertDialog,
@@ -17,7 +18,6 @@ import { toast } from "sonner";
 
 import { userMessage } from "../../../shared/api";
 import { CommandError } from "../../../shared/ui/command-error";
-import { listNames } from "../lib/entries";
 import { useMarketplaceStore } from "../model/store";
 
 export function RemoveEntryDialog({

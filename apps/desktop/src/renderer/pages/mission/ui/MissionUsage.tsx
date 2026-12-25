@@ -1,3 +1,4 @@
+import type { MissionUsageSummary } from "@chef/client-runtime/mission-usage";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -11,8 +12,6 @@ import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
 import { IconBack } from "@pixilui/icons/react/back";
 import { IconForward } from "@pixilui/icons/react/forward";
 import { useEffect, useRef, type CSSProperties, type Ref } from "react";
-
-import type { MissionUsageSummary } from "../../../widgets/chat-transcript";
 
 const locale = "en-US";
 

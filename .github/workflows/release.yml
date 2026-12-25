@@ -18,6 +18,11 @@ on:
       - apps/daemon/install.sh
       - apps/daemon/tooling/**
       - apps/desktop/tooling/**
+      - apps/mobile/app.config.js
+      - apps/mobile/app.json
+      - apps/mobile/assets/**
+      - apps/mobile/package.json
+      - apps/mobile/tooling/**
 
 permissions:
   contents: read
@@ -350,11 +355,141 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+  android:
+    name: Android
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - run: bun install --frozen-lockfile
+
+      - name: Stamp the version
+        run: (cd apps/mobile && npm pkg set "version=$VERSION")
+
+      - name: Generate the Android project
+        working-directory: apps/mobile
+        run: bunx expo prebuild --platform android --no-install
+
+      # Phones are ARM and the runner's emulator is x86-64. The two APKs differ only
+      # in their native libraries, so the one that ships has no code phones can't use.
+      - name: Build the app for phones and for the emulator
+        working-directory: apps/mobile/android
+        run: |
+          build() {
+            ./gradlew assembleRelease --console=plain "-PreactNativeArchitectures=$1"
+            mv app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/$2"
+          }
+          build x86_64 emulator.apk
+          build arm64-v8a,armeabi-v7a Chef-android.apk
+
+      # Config plugins can drop a permission without failing the build.
+      - name: Check what the app declares
+        run: |
+          aapt2="$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -n 1)"
+          "$aapt2" dump badging "$RUNNER_TEMP/Chef-android.apk" > "$RUNNER_TEMP/badging"
+          grep -E "^(package|native-code|uses-permission)" "$RUNNER_TEMP/badging"
+          grep -qF "versionName='$VERSION'" "$RUNNER_TEMP/badging"
+          grep -qF "native-code: 'arm64-v8a' 'armeabi-v7a'" "$RUNNER_TEMP/badging"
+          for permission in CAMERA INTERNET POST_NOTIFICATIONS; do
+            grep -qF "android.permission.$permission'" "$RUNNER_TEMP/badging"
+          done
+
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Start the app
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: bash apps/mobile/tooling/smoke-android.sh "$RUNNER_TEMP/emulator.apk"
+
+      # Still signed with the debug key every Expo project shares, hence no
+      # `assets-` prefix: `publish` only takes the one `android-sign` signs.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-debug-signed
+          path: ${{ runner.temp }}/Chef-android.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  # Apart from the build, so no dependency's build script runs next to the key.
+  android-sign:
+    name: Sign the Android app
+    if: github.event_name == 'workflow_dispatch'
+    needs: android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    # The key lives in this environment, which only main can use.
+    environment:
+      name: android-signing
+      deployment: false
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-debug-signed
+          path: ${{ runner.temp }}/assets
+
+      - name: Sign the app
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [[ -z "$ANDROID_KEYSTORE" || -z "$ANDROID_KEYSTORE_PASSWORD" ]]; then
+            echo "::error::The Android signing key is missing. Create it as docs/releasing.md says, then re-run the failed jobs."
+            exit 1
+          fi
+          umask 077
+          keystore="$(mktemp)"
+          trap 'rm -f "$keystore"' EXIT
+          base64 --decode <<< "$ANDROID_KEYSTORE" > "$keystore"
+          apksigner="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
+          apk="$RUNNER_TEMP/assets/Chef-android.apk"
+          "$apksigner" sign --ks "$keystore" --ks-type PKCS12 --ks-key-alias chef --ks-pass env:ANDROID_KEYSTORE_PASSWORD "$apk"
+          rm -f "$apk.idsig"
+          "$apksigner" verify --print-certs "$apk" | tee "$RUNNER_TEMP/certificate"
+          if grep -q "CN=Android Debug" "$RUNNER_TEMP/certificate"; then
+            echo "::error::The app is signed with the debug key"
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: assets-android
+          path: ${{ runner.temp }}/assets/Chef-android.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
   # Tags only once every build succeeded: the Release tags ruleset forbids
   # deleting a tag, so a tag pushed before a failed build would burn the version.
   publish:
     if: github.event_name == 'workflow_dispatch'
-    needs: [prepare, desktop, daemon]
+    needs: [prepare, desktop, daemon, android-sign]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -441,6 +576,7 @@ jobs:
             echo "| Chef for macOS (Apple silicon) | \`Chef-darwin-arm64.zip\` |"
             echo "| Chef for Windows (x86-64) | \`Chef-win32-x64.zip\` |"
             echo "| Chef for Linux (x86-64) | \`Chef-linux-x64.tar.gz\` |"
+            echo "| Chef for Android | \`Chef-android.apk\` |"
             echo "| Chef daemon | \`install.sh\` and \`chef-daemon-*.tar.gz\` |"
             echo "| Chef daemon image | \`$IMAGE:$VERSION\` |"
             echo
@@ -449,6 +585,8 @@ jobs:
               echo
             fi
             echo "The Windows app is not signed: if SmartScreen stops it, click More info, then Run anyway."
+            echo
+            echo "On Android, open the APK and allow your browser to install apps when asked."
             echo
           } > "$RUNNER_TEMP/notes.md"
           if [[ -z "$PREVIOUS" ]]; then

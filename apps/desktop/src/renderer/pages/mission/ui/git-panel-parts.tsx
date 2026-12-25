@@ -1,3 +1,4 @@
+import { changeRequestReference, forgeCopy } from "@chef/client-runtime/forge-copy";
 import type { WorkspaceBranch, WorkspaceGitAction, WorkspacePullRequest } from "@chef/domain";
 import {
   AlertDialog,
@@ -36,7 +37,6 @@ import { IconPullRequest } from "@pixilui/icons/react/pull-request";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
-import { changeRequestReference, forgeCopy } from "../../../shared/lib/forge-copy";
 import type { FileChange } from "./ChangedFileRow";
 import {
   ChecksSummary,

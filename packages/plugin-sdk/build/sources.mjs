@@ -8,11 +8,16 @@ export const repository = path.resolve(import.meta.dirname, "../../..");
 const roots = [
   { prefix: "desktop", directory: "apps/desktop/src/renderer" },
   { prefix: "ui", directory: "packages/ui/src" },
+  { prefix: "runtime", directory: "packages/client-runtime/src" },
+  { prefix: "avatars", directory: "packages/avatars/src" },
 ];
 
 export const recoveryCore = {
   "desktop:app/main": "Starts Chef, with or without plug-ins.",
   "desktop:shared/plugins/": "Loads plug-ins and contains their crashes.",
+  "runtime:connection": "Runs in Electron main, which holds server connections and tokens.",
+  "runtime:links": "Runs in Electron main, which holds server connections and tokens.",
+  "runtime:pairing": "Runs in Electron main, which holds server connections and tokens.",
 };
 
 const skipped = /(?:\.d\.ts|\.test\.tsx?|\.stories\.tsx?)$/;

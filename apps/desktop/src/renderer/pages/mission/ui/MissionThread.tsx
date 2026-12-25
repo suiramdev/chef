@@ -1,3 +1,5 @@
+import { type ModelTraits } from "@chef/client-runtime/agent-models";
+import { type Delegation, type ThreadMessage } from "@chef/client-runtime/thread-projection";
 import {
   type Bot,
   replyExcerptLimit,
@@ -14,7 +16,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { toast } from "sonner";
 
 import { TeaserFruit } from "../../../features/fruit-easter-egg";
-import { ModelSelector, useAccountModels, type ModelTraits } from "../../../features/select-model";
+import { ModelSelector, useAccountModels } from "../../../features/select-model";
 import { usePromptSuggestion } from "../../../features/suggest-prompt";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { ellipsize } from "../../../shared/lib/ellipsize";
@@ -32,13 +34,7 @@ import {
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
 import { ServerOffline } from "../../../shared/ui/server-offline";
-import {
-  ChatTranscript,
-  type Delegation,
-  HeldMessages,
-  type ThreadMessage,
-  type ThreadState,
-} from "../../../widgets/chat-transcript";
+import { ChatTranscript, HeldMessages, type ThreadState } from "../../../widgets/chat-transcript";
 import { ConversationToasts } from "../../../widgets/conversation-toasts";
 import { useMissionPrompt } from "../model/use-mission-prompt";
 import { useWorkDonePullRequests } from "../model/use-work-done-pull-requests";

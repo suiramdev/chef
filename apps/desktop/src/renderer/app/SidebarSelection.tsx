@@ -1,3 +1,4 @@
+import { plural } from "@chef/client-runtime/plural";
 import { isMissionUnread, type Bot, type Mission, type Project } from "@chef/domain";
 import {
   AlertDialog,
@@ -41,7 +42,6 @@ import {
   useDesktopState,
   userMessage,
 } from "../shared/api";
-import { plural } from "../shared/lib/plural";
 import { usePendingMissionDeletionsStore } from "../shared/model";
 import { MissionsHandOffContextMenu } from "../widgets/mission-actions";
 import { listedServers } from "./ServerScope";

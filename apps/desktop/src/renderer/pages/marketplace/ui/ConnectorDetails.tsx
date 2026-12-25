@@ -1,3 +1,4 @@
+import { address, connectorServer } from "@chef/client-runtime/marketplace-connectors";
 import type { MarketplaceConnector, McpServer } from "@chef/domain";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
@@ -6,7 +7,6 @@ import { IconInfo } from "@pixilui/icons/react/info";
 import { Link } from "@tanstack/react-router";
 
 import { useDesktopState } from "../../../shared/api";
-import { address, connectorServer } from "../lib/connectors";
 import { acceptConnectorUpdate, entryKey } from "../model/actions";
 import { useMarketplaceStore } from "../model/store";
 import { ConnectorAction } from "./ConnectorEntry";

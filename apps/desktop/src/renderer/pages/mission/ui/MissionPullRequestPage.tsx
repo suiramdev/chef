@@ -1,3 +1,4 @@
+import { changeRequestReference, forgeCopy, type ForgeCopy } from "@chef/client-runtime/forge-copy";
 import type { Project, PullRequest, Repository, Mission, WorkspacePullRequest } from "@chef/domain";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Badge } from "@chef/ui/components/badge";
@@ -20,7 +21,6 @@ import { IconRegenerate } from "@pixilui/icons/react/regenerate";
 import { useState, type ReactNode } from "react";
 
 import { ForgeBadge } from "../../../entities/repository";
-import { changeRequestReference, forgeCopy, type ForgeCopy } from "../../../shared/lib/forge-copy";
 import { usePullRequestStore } from "../../../shared/model";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import type { MissionPrompt } from "../model/use-mission-prompt";

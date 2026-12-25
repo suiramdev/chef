@@ -1,3 +1,12 @@
+import { transcriptBlocks } from "@chef/client-runtime/agent-exchange";
+import type { EngineAccount } from "@chef/client-runtime/engine-capabilities";
+import { forkBlocker, rewindBlocker } from "@chef/client-runtime/rewind";
+import type {
+  ThreadMessage,
+  ThreadNotice,
+  ThreadProjection,
+  ThreadInterface,
+} from "@chef/client-runtime/thread-projection";
 import {
   type AgentAvatarId,
   type AgentReference,
@@ -29,17 +38,8 @@ import { IconWarning } from "@pixilui/icons/react/warning";
 import { Match } from "effect";
 import { Fragment, memo, useRef, useState, type ReactNode, type RefObject } from "react";
 
-import type { EngineAccount } from "../../../shared/lib/engine-capabilities";
 import { AgentAvatarBadge, agentAvatarFor } from "../../../shared/ui/agent-avatar";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
-import { transcriptBlocks } from "../model/agent-exchange";
-import { forkBlocker, rewindBlocker } from "../model/rewind";
-import type {
-  ThreadMessage,
-  ThreadNotice,
-  ThreadProjection,
-  ThreadInterface,
-} from "../model/thread-projection";
 import { AgentExchangeBlock } from "./AgentExchangeBlock";
 import { AgentLearnedRow } from "./AgentLearnedRow";
 import { AgentLink, AgentMessageRow } from "./AgentMessageRow";

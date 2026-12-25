@@ -1,3 +1,4 @@
+import { plural } from "@chef/client-runtime/plural";
 import type { Mission, Project } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
@@ -19,7 +20,6 @@ import { ProjectIcon } from "../../../entities/project";
 import { RepositoryIcon } from "../../../entities/repository";
 import { ProjectDrawer } from "../../../features/manage-project";
 import { useDesktopState } from "../../../shared/api";
-import { plural } from "../../../shared/lib/plural";
 import { repositorySummary } from "../lib/repositories";
 import {
   SettingsPage,

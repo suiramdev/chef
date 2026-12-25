@@ -1,3 +1,5 @@
+import { forgeCopy, forgeKindOf } from "@chef/client-runtime/forge-copy";
+import { forgeItemTab, onForgeItemRenamed } from "@chef/client-runtime/forge-item-summaries";
 import { botAvatar } from "@chef/domain";
 import { IconAgent } from "@pixilui/icons/react/agent";
 import { IconChat } from "@pixilui/icons/react/chat";
@@ -47,8 +49,6 @@ import {
   SourceControlSettings,
 } from "../pages/settings";
 import { serverOf, useDesktopState, type DesktopView, type ServerView } from "../shared/api";
-import { forgeItemTab, onForgeItemRenamed } from "../shared/lib/forge";
-import { forgeCopy, forgeKindOf } from "../shared/lib/forge-copy";
 import { AgentAvatar } from "../shared/ui/agent-avatar";
 import { usePageTabsStore } from "./page-tabs";
 import { RemoteMissionPage } from "./RemoteMissionPage";

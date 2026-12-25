@@ -1,3 +1,5 @@
+import { forgeCopy } from "@chef/client-runtime/forge-copy";
+import { forgeItemReference } from "@chef/client-runtime/forge-item-id";
 import {
   Dialog,
   DialogContent,
@@ -6,8 +8,6 @@ import {
   DialogTitle,
 } from "@chef/ui/components/dialog";
 
-import { forgeItemReference } from "../../../shared/lib/forge";
-import { forgeCopy } from "../../../shared/lib/forge-copy";
 import { TitleDescriptionForm } from "../../../shared/ui/title-description-form";
 import { useItem } from "./item-context";
 import { itemNoun } from "./item-parts";

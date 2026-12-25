@@ -1,8 +1,8 @@
+import { forgeRepositoryKey } from "@chef/client-runtime/forge-repository";
 import type { ForgeRepositoryChoices, ForgeRepositoryTarget } from "@chef/domain";
 import { useCallback, useRef, useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
-import { forgeRepositoryKey } from "../../../shared/lib/forge";
 import { requestCache } from "../../../shared/lib/request-cache";
 
 export type RepositoryChoicesLoad = {

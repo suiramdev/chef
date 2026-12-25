@@ -1,3 +1,4 @@
+import { changeRequestReference, forgeCopy } from "@chef/client-runtime/forge-copy";
 import type {
   ForgeItemTarget,
   GitHubBranch,
@@ -21,7 +22,6 @@ import { IconPullRequest } from "@pixilui/icons/react/pull-request";
 import { useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
-import { changeRequestReference, forgeCopy } from "../../../shared/lib/forge-copy";
 import { usePullRequestStore, workspacesKey } from "../../../shared/model";
 import type { MissionPrompt } from "../model/use-mission-prompt";
 import { MergePullRequestDialog } from "./pull-request-actions";

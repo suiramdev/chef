@@ -1,3 +1,4 @@
+import { repositoryWebUrl } from "@chef/client-runtime/repository-web-url";
 import type { Mission, MissionWorkspace, Project, Repository } from "@chef/domain";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
@@ -26,7 +27,6 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
-import { repositoryWebUrl } from "../../../shared/lib/repository-web-url";
 import { DetailRow } from "../../../shared/ui/detail-row";
 import { useMissionPullRequests } from "../model/use-mission-pull-requests";
 import { refreshMissionWorkspaces } from "../model/workspace-refresh";

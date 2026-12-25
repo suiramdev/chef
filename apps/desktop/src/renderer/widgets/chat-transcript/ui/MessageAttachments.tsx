@@ -1,3 +1,4 @@
+import { formatByteSize } from "@chef/client-runtime/format-bytes";
 import type { MessageAttachment, MessageImage } from "@chef/domain";
 import {
   Dialog,
@@ -14,7 +15,6 @@ import { IconFile } from "@pixilui/icons/react/file";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { desktop } from "../../../shared/api";
-import { formatByteSize } from "../../../shared/lib/format-bytes";
 import type { MarkdownImageRenderer } from "../../../shared/ui/markdown";
 
 const previews = new Map<string, string>();

@@ -1,8 +1,8 @@
+import { pluginState } from "@chef/client-runtime/marketplace-entries";
 import type { MarketplacePlugin, PiExtensionCatalog } from "@chef/domain";
 import { Link } from "@tanstack/react-router";
 
 import { pluginIcon } from "../config/icons";
-import { pluginState } from "../lib/entries";
 import { entryKey, installPlugin, updatePlugins } from "../model/actions";
 import { useMarketplaceStore } from "../model/store";
 import { EntryAction, EntryIcon, EntryRow } from "./MarketplaceLayout";

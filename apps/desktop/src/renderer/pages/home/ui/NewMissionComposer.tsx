@@ -1,3 +1,5 @@
+import { defaultTraits, type ModelTraits } from "@chef/client-runtime/agent-models";
+import { pickHeadline } from "@chef/client-runtime/headline";
 import { mentionedRepositoryId, threadApprovalMode } from "@chef/domain";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
@@ -18,12 +20,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { ProjectDrawer } from "../../../features/manage-project";
-import {
-  defaultTraits,
-  ModelSelector,
-  useAccountModels,
-  type ModelTraits,
-} from "../../../features/select-model";
+import { ModelSelector, useAccountModels } from "../../../features/select-model";
 import {
   desktop,
   localServerId,
@@ -44,7 +41,6 @@ import {
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
 import { ServerOffline } from "../../../shared/ui/server-offline";
-import { pickHeadline } from "../lib/headline";
 import type { ComposerServer } from "../model/composer-server";
 import { ServerSelect } from "./ServerSelect";
 import { WorkspaceOptions, type WorkspaceMode } from "./WorkspaceOptions";

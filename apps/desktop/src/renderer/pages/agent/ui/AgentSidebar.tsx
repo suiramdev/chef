@@ -1,3 +1,4 @@
+import { formatCompactRelativeTime } from "@chef/client-runtime/relative-time";
 import {
   botAvatar,
   missionActivityStatuses,
@@ -13,7 +14,7 @@ import { Link } from "@tanstack/react-router";
 
 import { MissionStatusIcon } from "../../../entities/mission";
 import { useDesktopState } from "../../../shared/api";
-import { formatCompactRelativeTime, useMinuteClock } from "../../../shared/lib/relative-time";
+import { useMinuteClock } from "../../../shared/lib/relative-time";
 import { AgentAvatarBadge, type AgentMood } from "../../../shared/ui/agent-avatar";
 import { ActivityOverview } from "../../../widgets/activity-overview";
 import { AgentDetails } from "./AgentDetails";

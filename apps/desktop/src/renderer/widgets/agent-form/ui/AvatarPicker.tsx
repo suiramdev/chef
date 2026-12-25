@@ -1,10 +1,10 @@
+import { avatarOf, colorName, lookOf, palette, shapeName } from "@chef/avatars";
 import { type AgentAvatarId, avatarEyes, avatarShapes } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { IconDice } from "@pixilui/icons/react/dice";
 import { IconTheming } from "@pixilui/icons/react/theming";
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 
-import { avatarOf, colorName, lookOf, palette, shapeName } from "../../../shared/lib/avatars";
 import { AgentAvatar, AgentAvatarBadge } from "../../../shared/ui/agent-avatar";
 
 const anyOf = <T,>(items: ReadonlyArray<T>): T => items[Math.floor(Math.random() * items.length)]!;
