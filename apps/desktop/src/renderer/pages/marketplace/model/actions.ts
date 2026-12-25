@@ -142,6 +142,18 @@ export const toggleInterfacePlugin = (id: string, name: string, enabled: boolean
     )
     .catch(report(`Couldn’t turn ${enabled ? "on" : "off"} ${name}`));
 
+export const startDaemonParts = () =>
+  useMarketplaceStore
+    .getState()
+    .track("plugins:toggle", () =>
+      useMarketplaceStore.getState().changePlugins(async () => {
+        await desktop.startDaemonParts();
+
+        return desktop.piExtensionCatalog();
+      }),
+    )
+    .catch(report("Couldn’t turn plug-ins back on"));
+
 export const togglePlugin = (path: string, name: string, enabled: boolean) =>
   useMarketplaceStore
     .getState()

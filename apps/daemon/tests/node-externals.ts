@@ -1,21 +1,10 @@
-import { readFileSync } from "node:fs";
+import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
-// SAFETY: this is the daemon's own package.json, whose build script is a string we control.
-const manifest = JSON.parse(
-  readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8"),
-) as { scripts: { build: string } };
+import { externals } from "../tooling/build.mjs";
 
-const parseBuildExternals = (buildScript: string): string[] => {
-  const modules: string[] = [];
-
-  for (const [, moduleName] of buildScript.matchAll(/--external\s+(\S+)/g))
-    if (!modules.includes(moduleName)) modules.push(moduleName);
-
-  return modules;
-};
-
-export const daemonExternals = parseBuildExternals(manifest.scripts.build);
+export const daemonExternals: ReadonlyArray<string> = externals;
 
 const piAiSharedWithExternalCodingAgent = "@earendil-works/pi-ai";
 
@@ -29,3 +18,10 @@ export const externalFlags = (...extra: string[]): string[] =>
 
 export const onlyExternal = (...moduleNames: string[]): string[] =>
   moduleNames.flatMap((moduleName) => ["--external", moduleName]);
+
+export const buildDaemon = (outfile: string) =>
+  promisify(execFile)(process.execPath, [
+    fileURLToPath(new URL("../tooling/build.mjs", import.meta.url)),
+    `--outfile=${outfile}`,
+    ...testOnlyExternals.map((moduleName) => `--external=${moduleName}`),
+  ]);

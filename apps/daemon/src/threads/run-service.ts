@@ -46,6 +46,7 @@ import {
 import type { runEngineTurn } from "../agents/run";
 import type { Generate } from "../generation/generation";
 import type { BranchChoice } from "../missions/branches";
+import { PluginError } from "../plugins/errors";
 import { attempt, runPromise } from "../shared/errors";
 import type { LocatedSkill } from "../skills/locate";
 import { type AgentChat, type ChatSurroundings, executeChatRun } from "./agent-chat-run";
@@ -617,12 +618,14 @@ export class RunService {
 
         if (!from) return refuse("Missions start from a Mission or an agent chat.");
         const started = await this.startMission(from, request).catch((cause: unknown) => {
-          if (cause instanceof ThreadError) return cause;
+          if (cause instanceof ThreadError || cause instanceof PluginError) return cause;
 
           throw cause;
         });
 
-        if (started instanceof ThreadError) return refuse(started.message);
+        if (started instanceof ThreadError || started instanceof PluginError)
+          return refuse(started.message);
+
         await this.emit(run, [{ type: "mission-started", startedMissionId: started.id }]);
 
         return { text: JSON.stringify({ id: started.id, name: started.name }), isError: false };

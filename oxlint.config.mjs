@@ -45,7 +45,11 @@ export default defineConfig({
   ],
   overrides: [
     {
-      files: ["packages/plugin-sdk/**", "apps/desktop/src/renderer/shared/plugins/**"],
+      files: [
+        "packages/plugin-sdk/**",
+        "apps/desktop/src/renderer/shared/plugins/**",
+        "apps/daemon/src/plugins/**",
+      ],
       rules: {
         "oxslop/no-in-operator": "off",
         "oxslop/no-object-parameters": "off",

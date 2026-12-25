@@ -1636,9 +1636,30 @@ export const PluginManifest = Schema.Struct({
   name: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(64))),
   sdk: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
   app: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(1024))),
+  daemon: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(1024))),
 });
 
 export type PluginManifest = typeof PluginManifest.Type;
+
+export const PluginDaemonPart = Schema.Struct({
+  running: Schema.Boolean,
+  problem: Schema.NullOr(Schema.String),
+  overrides: Schema.Array(
+    Schema.Struct({
+      address: Schema.String,
+      status: Schema.Literals(["on", "missing", "changed"]),
+    }),
+  ),
+});
+
+export type PluginDaemonPart = typeof PluginDaemonPart.Type;
+
+export const DaemonSafeMode = Schema.Struct({
+  reason: Schema.Literals(["requested", "failed-start"]),
+  plugin: Schema.NullOr(Schema.String),
+});
+
+export type DaemonSafeMode = typeof DaemonSafeMode.Type;
 
 export const InstalledPlugin = Schema.Struct({
   id: Schema.String,
@@ -1649,6 +1670,8 @@ export const InstalledPlugin = Schema.Struct({
   enabled: Schema.Boolean,
   digest: Schema.NullOr(Schema.String),
   problem: Schema.NullOr(Schema.String),
+  daemon: Schema.optional(PluginDaemonPart),
+  hasData: Schema.optional(Schema.Boolean),
 });
 
 export type InstalledPlugin = typeof InstalledPlugin.Type;

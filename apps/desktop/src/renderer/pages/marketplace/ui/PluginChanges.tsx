@@ -22,6 +22,8 @@ import { IconGuardrail } from "@pixilui/icons/react/guardrail";
 import { desktop } from "../../../shared/api";
 import { type OverrideStatus, usePluginHost } from "../../../shared/plugins";
 import { CommandError } from "../../../shared/ui/command-error";
+import { startDaemonParts } from "../model/actions";
+import { ready, useMarketplaceStore } from "../model/store";
 
 const statusLabels: Record<OverrideStatus, string> = {
   on: "On",
@@ -42,11 +44,15 @@ function useRunning(id: string) {
 
 export function PluginStatus({ plugin, summary }: { plugin: InstalledPlugin; summary: string }) {
   const running = useRunning(plugin.id);
-  const off = running?.overrides.filter((override) => override.status !== "on").length ?? 0;
+  const off = [...(running?.overrides ?? []), ...(plugin.daemon?.overrides ?? [])].filter(
+    (override) => override.status !== "on",
+  ).length;
+
   const problem =
     plugin.problem ??
     (plugin.enabled
-      ? (running?.problem ??
+      ? (plugin.daemon?.problem ??
+        running?.problem ??
         (off > 0 ? `${off} of its changes ${off === 1 ? "is" : "are"} off in this Chef` : null))
       : null);
 
@@ -61,12 +67,18 @@ export function PluginChangesDialog({
   onClose(): void;
 }) {
   const running = usePluginHost((state) => state.running);
+  const installed = ready(useMarketplaceStore((state) => state.plugins))?.plugins ?? [];
   const current = running.find((item) => item.id === plugin.id);
-  const overrides = current?.overrides ?? [];
-  const problem = plugin.problem ?? current?.problem;
+  const overrides = [...(current?.overrides ?? []), ...(plugin.daemon?.overrides ?? [])];
+  const problem = plugin.problem ?? plugin.daemon?.problem ?? current?.problem;
+
+  const everywhere = [
+    ...running,
+    ...installed.flatMap(({ id, daemon }) => (daemon ? [{ id, overrides: daemon.overrides }] : [])),
+  ];
 
   const others = (address: string) =>
-    running.flatMap((item) =>
+    everywhere.flatMap((item) =>
       item.id !== plugin.id &&
       item.overrides.some((override) => override.address === address && override.status === "on")
         ? [item.id]
@@ -80,8 +92,8 @@ export function PluginChangesDialog({
           <DialogTitle>What {plugin.name} changes</DialogTitle>
           <DialogDescription>
             {overrides.length > 0
-              ? "The parts of Chef’s interface it overrides. Its code can also do more than this list shows."
-              : "It overrides no part of Chef’s interface right now."}
+              ? "The parts of Chef it overrides. Its code can also do more than this list shows."
+              : "It overrides no part of Chef right now."}
           </DialogDescription>
         </DialogHeader>
         {problem && <CommandError message={problem} />}
@@ -127,7 +139,7 @@ export function SafeModeNotice() {
       <AlertDescription>
         {safeMode === "failed-start"
           ? "Chef didn’t finish starting with your plug-ins, so their interfaces are off. Turn off the one you suspect, then leave safe mode."
-          : "Plug-in interfaces are off. Pi extensions still load in conversations."}
+          : "Plug-ins are off, in the interface and in Chef’s local service. Pi extensions still load in conversations."}
         <div className="mt-2">
           <Button
             type="button"
@@ -136,6 +148,36 @@ export function SafeModeNotice() {
             onClick={() => desktop.setSafeMode(false)}
           >
             Leave safe mode
+          </Button>
+        </div>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+export function DaemonSafeModeNotice() {
+  const safeMode = usePluginHost((state) => state.daemonSafeMode);
+  const starting = useMarketplaceStore((state) => state.running.has("plugins:toggle"));
+
+  if (safeMode?.reason !== "failed-start") return null;
+
+  return (
+    <Alert role="status">
+      <IconGuardrail aria-hidden="true" />
+      <AlertTitle>Plug-ins are off in Chef’s local service</AlertTitle>
+      <AlertDescription>
+        It didn’t finish starting twice in a row
+        {safeMode.plugin ? `, the last time while starting “${safeMode.plugin}”` : ""}. Turn off the
+        plug-in you suspect, then turn the others back on.
+        <div className="mt-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={starting}
+            onClick={() => void startDaemonParts()}
+          >
+            Turn plug-ins back on
           </Button>
         </div>
       </AlertDescription>

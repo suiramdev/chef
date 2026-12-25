@@ -8,7 +8,8 @@ import type * as PiSdk from "@earendil-works/pi-coding-agent";
 import { Option, Schema } from "effect";
 import { log } from "evlog";
 
-import { PluginError, Plugins, type PluginPackage } from "../../plugins/plugins";
+import { PluginError } from "../../plugins/errors";
+import { Plugins, type PluginPackage } from "../../plugins/plugins";
 import { loadPiSdk, openPiDirectory } from "./sdk";
 
 export class PiExtensionError extends Error {
@@ -31,6 +32,8 @@ export interface PiExtensionsOptions {
     | "removePiPackage"
     | "plugins"
     | "savePlugins"
+    | "pluginsWithData"
+    | "deletePluginData"
   >;
   readonly plugins?: Plugins;
 }
@@ -220,7 +223,7 @@ export class PiExtensions {
     });
   }
 
-  remove(source: string): Promise<PiExtensionCatalog> {
+  remove(source: string, deleteData = false): Promise<PiExtensionCatalog> {
     return this.serial(async () => {
       const sources = await this.options.database.piPackages();
 
@@ -232,6 +235,8 @@ export class PiExtensions {
       await manager.remove(source).catch((cause: unknown) => {
         throw new PiExtensionError(`Couldn't remove ${source}. ${explain(cause)}`, "source");
       });
+
+      if (deleteData) await this.plugins.deleteData(source);
 
       await this.options.database.removePiPackage(source);
       this.changes += 1;

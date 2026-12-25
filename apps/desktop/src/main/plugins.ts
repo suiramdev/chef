@@ -1,7 +1,7 @@
 import { existsSync, rmSync } from "node:fs";
 import { rm, writeFile } from "node:fs/promises";
 
-import type { InstalledPlugin } from "@chef/domain";
+import type { DaemonSafeMode, InstalledPlugin } from "@chef/domain";
 import type { Command, Reply } from "@chef/protocol";
 import {
   app,
@@ -50,6 +50,10 @@ export class PluginHost {
         : null;
   }
 
+  get safeModeRequested(): boolean {
+    return this.safeMode === "requested";
+  }
+
   start(): void {
     session.defaultSession.protocol.handle(scheme, (request) => this.serve(new URL(request.url)));
     app.on("before-quit", () => rmSync(this.options.marker, { force: true }));
@@ -81,20 +85,25 @@ export class PluginHost {
 
   private async list(): Promise<{
     readonly safeMode: SafeMode | null;
+    readonly daemonSafeMode: DaemonSafeMode | null;
     readonly plugins: ReadonlyArray<InstalledPlugin>;
   }> {
     if (this.safeMode) {
       this.active = false;
       await this.clearMarker();
+      const reply = await this.daemonPlugins(this.safeMode === "requested");
 
-      return { safeMode: this.safeMode, plugins: [] };
+      return {
+        safeMode: this.safeMode,
+        daemonSafeMode: reply?.daemonSafeMode ?? null,
+        plugins: [],
+      };
     }
 
-    const reply = await this.options.request({ type: "plugins" });
-    const plugins =
-      reply.type === "plugins"
-        ? reply.plugins.filter((plugin) => plugin.enabled && plugin.digest !== null)
-        : [];
+    const reply = await this.daemonPlugins(false);
+    const plugins = reply
+      ? reply.plugins.filter((plugin) => plugin.enabled && plugin.digest !== null)
+      : [];
 
     this.active = plugins.length > 0;
 
@@ -104,7 +113,21 @@ export class PluginHost {
       this.starting = setTimeout(() => this.recover(), startLimit);
     }
 
-    return { safeMode: null, plugins };
+    return { safeMode: null, daemonSafeMode: reply?.daemonSafeMode ?? null, plugins };
+  }
+
+  private async daemonPlugins(safeMode: boolean) {
+    const { request } = this.options;
+    const reply = await request({ type: "plugins" });
+
+    if (reply.type !== "plugins" || reply.daemonSafeMode === undefined)
+      return reply.type === "plugins" ? reply : undefined;
+
+    if ((reply.daemonSafeMode?.reason === "requested") === safeMode) return reply;
+
+    const changed = await request({ type: "set-plugin-safe-mode", on: safeMode });
+
+    return changed.type === "plugins" ? changed : reply;
   }
 
   private started(): void {
@@ -152,7 +175,7 @@ export class PluginHost {
         type: "warning",
         message,
         detail:
-          "A plug-in may be the cause. Safe mode starts Chef without plug-in interfaces. Agents keep working, but messages you haven’t sent are lost.",
+          "A plug-in may be the cause. Safe mode starts Chef without plug-ins. Agents keep working, but messages you haven’t sent are lost.",
         buttons: ["Restart in Safe Mode", "Wait"],
         defaultId: 0,
         cancelId: 1,

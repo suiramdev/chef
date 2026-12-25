@@ -30,6 +30,8 @@ import { McpServers } from "../mcp/servers";
 import { missionDeletion } from "../missions/deletion";
 import { PullRequestWatcher } from "../missions/pull-request-watcher";
 import { missionRefresher } from "../missions/refresh";
+import { checkCommand } from "../plugins/check-command";
+import { DaemonParts } from "../plugins/daemon-parts";
 import { Plugins } from "../plugins/plugins";
 import { refreshRepositoryRemotes } from "../projects/refresh-remotes";
 import { RepositoryError } from "../projects/repositories";
@@ -57,7 +59,7 @@ function watchInterval(value: string | undefined): number | undefined {
 
 export const serve = (
   scope: Scope.Closeable,
-  { dataDir, socketPath, projectsDir, listen: listenAddress }: DaemonConfig,
+  { dataDir, socketPath, projectsDir, listen: listenAddress, safeMode }: DaemonConfig,
 ) =>
   Effect.gen(function* () {
     const remoteAuth = remoteAuthConfig(process.env);
@@ -112,7 +114,16 @@ export const serve = (
       hasSealedSecrets: () => store.hasSealedSecrets(),
     });
 
-    const plugins = new Plugins(store);
+    const daemonParts = new DaemonParts({
+      dataDirectory: dataDir,
+      safeMode,
+      database: store,
+      secrets,
+      checkArguments: checkCommand,
+      emit: (plugin, event, data) => broadcast({ type: "plugin-event", plugin, event, data }),
+    });
+
+    const plugins = new Plugins(store, daemonParts);
     const piExtensions = new PiExtensions({
       dataDirectory: dataDir,
       database: store,
@@ -278,6 +289,7 @@ export const serve = (
       mcpServers,
       piExtensions,
       plugins,
+      daemonParts,
       marketplace,
       connectors,
       refreshSessions,
@@ -354,7 +366,7 @@ export const serve = (
         pullRequestTexts.close();
         cookAssistant.close();
 
-        return draftJobs;
+        return Promise.all([draftJobs, daemonParts.close()]);
       }).pipe(
         Effect.flatMap((draftJobs) =>
           closeConnections.pipe(
@@ -365,6 +377,10 @@ export const serve = (
     );
 
     sockets.on("connection", (socket) => serveConnection(services, connections, requests, socket));
+
+    yield* attempt(() => plugins.startDaemonParts()).pipe(
+      Effect.catch((cause) => Effect.sync(() => reportError("plugin_daemon_parts_failed", cause))),
+    );
 
     yield* attempt(() => listen(server, socketPath));
 
@@ -385,6 +401,7 @@ export const serve = (
 
     connectors.start();
     hosted.start();
+    daemonParts.daemonReady();
     log.info({ action: "Chef daemon ready" });
 
     // SAFETY: delivers the hand-offs, held messages, answers, reports and wake-ups the stopped daemon left waiting, once the snapshot and the listeners exist.

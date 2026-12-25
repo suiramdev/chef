@@ -40,7 +40,12 @@ import { ready, useMarketplaceStore } from "../model/store";
 import { AddPluginDialog } from "./AddPluginDialog";
 import { EntryIcon, EntryRow, EntrySection, Loaded, UpdateNotice } from "./MarketplaceLayout";
 import { MarketplacePage, NothingFound } from "./MarketplacePage";
-import { PluginChangesDialog, PluginStatus, SafeModeNotice } from "./PluginChanges";
+import {
+  DaemonSafeModeNotice,
+  PluginChangesDialog,
+  PluginStatus,
+  SafeModeNotice,
+} from "./PluginChanges";
 import { PluginEntry } from "./PluginEntry";
 import { RemovePluginDialog } from "./RemovePluginDialog";
 
@@ -213,6 +218,7 @@ function InstalledList({ catalog, query }: { catalog: PiExtensionCatalog; query:
   return (
     <>
       <SafeModeNotice />
+      <DaemonSafeModeNotice />
       {updates.length > 0 && !query && (
         <UpdateNotice
           title={`Updates for ${names}`}
@@ -327,7 +333,14 @@ function InstalledPlugin({
         plugin && pkg ? (
           <PluginStatus
             plugin={plugin}
-            summary={["Interface", origin(pkg), plugin.version].filter(Boolean).join(" · ")}
+            summary={[
+              plugin.digest && "Interface",
+              plugin.daemon && "Local service",
+              origin(pkg),
+              plugin.version,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           />
         ) : pkg ? (
           [origin(pkg), !pkg.pinned && pkg.version, !extension && "No extensions"]
@@ -510,9 +523,7 @@ export function PluginMenu({
       {removing && pkg && (
         <RemovePluginDialog
           pkg={pkg}
-          changesInterface={
-            catalog?.plugins?.some((item) => item.source === pkg.source && item.enabled) ?? false
-          }
+          plugin={catalog?.plugins?.find((item) => item.source === pkg.source) ?? null}
           extensions={
             catalog?.extensions.filter((extension) => extension.source === pkg.source) ?? []
           }

@@ -25,6 +25,7 @@ import {
   type LocalTool,
   type MessageAttachment,
   type MarketplaceCatalog,
+  type DaemonSafeMode,
   type InstalledPlugin,
   type PiExtensionCatalog,
   type PullRequest,
@@ -173,9 +174,13 @@ declare global {
       onServerPush(listener: (push: { serverId: string; push: Push }) => void): () => void;
       plugins(): Promise<{
         safeMode: SafeMode | null;
+        daemonSafeMode: DaemonSafeMode | null;
         plugins: ReadonlyArray<InstalledPlugin>;
       }>;
       pluginsReady(): void;
+      onPluginEvent(
+        listener: (event: { plugin: string; event: string; data: string }) => void,
+      ): () => void;
       setSafeMode(on: boolean): void;
       onInspect(listener: () => void): () => void;
       chooseDirectory(): Promise<string | null>;
@@ -842,6 +847,27 @@ export const desktop = {
   pluginsReady: () => window.chef.pluginsReady(),
   setSafeMode: (on: boolean) => window.chef.setSafeMode(on),
   onInspect: (listener: () => void) => window.chef.onInspect(listener),
+  onPluginEvent: (listener: Parameters<typeof window.chef.onPluginEvent>[0]) =>
+    window.chef.onPluginEvent(listener),
+  callPlugin: async (id: string, method: string, input: string): Promise<string> => {
+    const { environment } = await window.chef.connectionState();
+
+    if (environment && !environment.capabilities["plugin-calls"])
+      throw new Error("Chef’s local service is older than the app. Restart Chef to update it.");
+
+    const response = await send({ type: "call-plugin", id, method, input }, localServerId);
+
+    if (response.type !== "plugin-result")
+      throw new Error("The local service returned an unexpected response");
+
+    return response.output;
+  },
+  startDaemonParts: async (): Promise<void> => {
+    const response = await send({ type: "set-plugin-safe-mode", on: false }, localServerId);
+
+    if (response.type !== "plugins")
+      throw new Error("The local service returned an unexpected response");
+  },
   setPluginEnabled: async (id: string, enabled: boolean): Promise<void> => {
     const response = await send({ type: "set-plugin-enabled", id, enabled });
 
