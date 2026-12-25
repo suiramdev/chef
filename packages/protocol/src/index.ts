@@ -22,6 +22,7 @@ import {
   DaemonSafeMode,
   InstalledPlugin,
   PluginId,
+  PluginUpdate,
   PiPackageSource,
   ThreadEvent,
   ThreadId,
@@ -808,6 +809,10 @@ export const PluginCommand = Schema.Union([
     input: Schema.String,
   }),
   Schema.Struct({ type: Schema.Literal("set-plugin-safe-mode"), on: Schema.Boolean }),
+  Schema.Struct({
+    type: Schema.Literal("plugin-updates"),
+    sources: Schema.Array(PiPackageSource).check(Schema.isMaxLength(200)),
+  }),
 ]);
 
 export type PluginCommand = typeof PluginCommand.Type;
@@ -1404,6 +1409,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "set-plugin-order": "admin",
   "plugin-file": "admin",
   "set-plugin-safe-mode": "admin",
+  "plugin-updates": "admin",
   "remove-pi-package": "admin",
   "update-pi-packages": "admin",
   "add-skill-folder": "admin",
@@ -1708,6 +1714,12 @@ export const Response = Schema.Union([
     output: Schema.String,
   }),
   Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("plugin-updates"),
+    updates: Schema.Array(PluginUpdate),
+  }),
+  Schema.Struct({ type: Schema.Literal("plugins-changed") }),
+  Schema.Struct({
     type: Schema.Literal("plugin-event"),
     plugin: Schema.String,
     event: Schema.String,
@@ -1839,7 +1851,8 @@ export type Reply = Exclude<
       | "pairing-changed"
       | "devices-changed"
       | "remote-listener-changed"
-      | "plugin-event";
+      | "plugin-event"
+      | "plugins-changed";
   }
 >;
 
@@ -1854,6 +1867,7 @@ export const pushScopes: { readonly [Type in Push["type"]]: CommandScope } = {
   "devices-changed": "admin",
   "remote-listener-changed": "admin",
   "plugin-event": "admin",
+  "plugins-changed": "admin",
 };
 
 export function isPush(response: Response): response is Push {

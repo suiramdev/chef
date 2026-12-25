@@ -12,7 +12,7 @@ ARG CHEF_DAEMON_BUILD_VERSION=
 RUN npm install --global "bun@${BUN_VERSION}"
 WORKDIR /src
 COPY . .
-RUN bun install --frozen-lockfile --filter @chef/daemon
+RUN bun install --frozen-lockfile --filter @chef/daemon --filter @chef/plugin-sdk --filter @chef/ui
 RUN CHEF_DAEMON_BUILD_VERSION="${CHEF_DAEMON_BUILD_VERSION}" bun run --cwd apps/daemon package \
   && mkdir /dist \
   && cp apps/daemon/out/chef-daemon-*.tar.gz apps/daemon/out/chef-daemon-*.tar.gz.sha256 /dist/

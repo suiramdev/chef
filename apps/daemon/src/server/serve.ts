@@ -32,6 +32,7 @@ import { PullRequestWatcher } from "../missions/pull-request-watcher";
 import { missionRefresher } from "../missions/refresh";
 import { checkCommand } from "../plugins/check-command";
 import { DaemonParts } from "../plugins/daemon-parts";
+import { FolderWatch } from "../plugins/folder-watch";
 import { Plugins } from "../plugins/plugins";
 import { refreshRepositoryRemotes } from "../projects/refresh-remotes";
 import { RepositoryError } from "../projects/repositories";
@@ -123,8 +124,16 @@ export const serve = (
       emit: (plugin, event, data) => broadcast({ type: "plugin-event", plugin, event, data }),
     });
 
-    const plugins = new Plugins(store, daemonParts);
-    const piExtensions = new PiExtensions({
+    const pluginFolders = new FolderWatch(
+      () =>
+        void piExtensions
+          .catalog()
+          .then(() => broadcast({ type: "plugins-changed" }))
+          .catch((cause: unknown) => reportError("plugin_reload_failed", cause)),
+    );
+
+    const plugins = new Plugins(store, daemonParts, pluginFolders);
+    const piExtensions: PiExtensions = new PiExtensions({
       dataDirectory: dataDir,
       database: store,
       plugins,
@@ -365,6 +374,8 @@ export const serve = (
         commitMessages.close();
         pullRequestTexts.close();
         cookAssistant.close();
+
+        pluginFolders.close();
 
         return Promise.all([draftJobs, daemonParts.close()]);
       }).pipe(

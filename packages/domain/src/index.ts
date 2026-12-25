@@ -1641,6 +1641,10 @@ export const PluginManifest = Schema.Struct({
 
 export type PluginManifest = typeof PluginManifest.Type;
 
+export const PluginPart = Schema.Literals(["app", "daemon"]);
+
+export type PluginPart = typeof PluginPart.Type;
+
 export const PluginDaemonPart = Schema.Struct({
   running: Schema.Boolean,
   problem: Schema.NullOr(Schema.String),
@@ -1672,9 +1676,28 @@ export const InstalledPlugin = Schema.Struct({
   problem: Schema.NullOr(Schema.String),
   daemon: Schema.optional(PluginDaemonPart),
   hasData: Schema.optional(Schema.Boolean),
+  newParts: Schema.optional(Schema.Array(PluginPart)),
 });
 
 export type InstalledPlugin = typeof InstalledPlugin.Type;
+
+export const PackagePart = Schema.Literals(["app", "daemon", "pi"]);
+
+export type PackagePart = typeof PackagePart.Type;
+
+export const PluginUpdate = Schema.Struct({
+  source: Schema.String,
+  name: Schema.String,
+  version: Schema.NullOr(Schema.String),
+  nextVersion: Schema.NullOr(Schema.String),
+  problem: Schema.NullOr(Schema.String),
+  addedParts: Schema.Array(PackagePart),
+  removedParts: Schema.Array(PackagePart),
+  addedOverrides: Schema.Array(Schema.String),
+  removedOverrides: Schema.Array(Schema.String),
+});
+
+export type PluginUpdate = typeof PluginUpdate.Type;
 
 export const PiExtensionCatalog = Schema.Struct({
   directory: Schema.String,
@@ -2525,9 +2548,20 @@ export const MarketplacePlugin = Schema.Struct({
   license: Schema.NonEmptyString,
   author: Schema.NonEmptyString,
   source: PiPackageSource,
+  name: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(64))),
+  parts: Schema.optional(Schema.Array(PackagePart)),
 });
 
 export type MarketplacePlugin = typeof MarketplacePlugin.Type;
+
+export const ListedChefPlugin = Schema.Struct({
+  ...MarketplacePlugin.fields,
+  name: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
+  parts: Schema.NonEmptyArray(PackagePart),
+  sdk: PluginManifest.fields.sdk,
+});
+
+export type ListedChefPlugin = typeof ListedChefPlugin.Type;
 
 export const MarketplaceConnector = Schema.Struct({
   slug: MarketplaceSlug,

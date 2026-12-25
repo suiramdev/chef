@@ -3,13 +3,22 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { stagePluginSdkForAgents } from "@chef/plugin-sdk/package";
+
 import { copyPackageClosure } from "./package-closure.mjs";
 
 const daemonDir = fileURLToPath(new URL("../", import.meta.url));
 const repositoryDir = path.resolve(daemonDir, "../..");
 const daemonRequire = createRequire(path.join(daemonDir, "package.json"));
 
-export const runtimeEntries = ["dist", "package.json", "node_modules", "marketplace", "LICENSE"];
+export const runtimeEntries = [
+  "dist",
+  "package.json",
+  "node_modules",
+  "marketplace",
+  "plugin-sdk",
+  "LICENSE",
+];
 
 export async function stageDaemonRuntime(resourcesDir, manifest = { type: "module" }) {
   const modulesDir = path.join(resourcesDir, "node_modules");
@@ -97,6 +106,13 @@ export async function stageDaemonRuntime(resourcesDir, manifest = { type: "modul
   await cp(path.resolve(daemonDir, "../../marketplace"), path.join(resourcesDir, "marketplace"), {
     recursive: true,
   });
+
+  const { version } = JSON.parse(await readFile(path.join(daemonDir, "package.json"), "utf8"));
+
+  await stagePluginSdkForAgents(
+    path.join(resourcesDir, "plugin-sdk"),
+    process.env.CHEF_DAEMON_BUILD_VERSION || version,
+  );
 
   const pty = await copyRuntimePackage(daemonRequire, "node-pty", ["lib", "LICENSE"]);
   const ptyLoader = pty.require("./lib/utils.js");

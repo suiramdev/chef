@@ -11,12 +11,13 @@ const types = [
   "plugin-file",
   "call-plugin",
   "set-plugin-safe-mode",
+  "plugin-updates",
 ] as const;
 
 export const isPluginCommand = commandsOf(types);
 
 export const pluginCommand: Handler<CommandOf<(typeof types)[number]>> = (
-  { plugins, daemonParts },
+  { plugins, daemonParts, piExtensions },
   { id, send, connection },
   command,
 ) =>
@@ -69,6 +70,12 @@ export const pluginCommand: Handler<CommandOf<(typeof types)[number]>> = (
       Effect.map(
         attempt(() => plugins.setOrder(input.ids)),
         (list) => send({ id, type: "plugins", plugins: list }),
+      ),
+    ),
+    Match.when({ type: "plugin-updates" }, ({ sources }) =>
+      Effect.map(
+        attempt(() => piExtensions.describeUpdates(sources)),
+        (updates) => send({ id, type: "plugin-updates", updates }),
       ),
     ),
     Match.when({ type: "plugin-file" }, (input) =>

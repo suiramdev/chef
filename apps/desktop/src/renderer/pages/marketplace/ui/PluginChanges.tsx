@@ -1,5 +1,5 @@
 import { listNames } from "@chef/client-runtime/names";
-import type { InstalledPlugin } from "@chef/domain";
+import type { InstalledPlugin, PluginPart } from "@chef/domain";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
@@ -36,6 +36,11 @@ const statusHelp: Record<OverrideStatus, string | null> = {
   missing: "This version of Chef has nothing at this address, so the change is off.",
   changed:
     "Chef changed this part, or several parts share the address. Copy the address again with Inspect interface.",
+};
+
+const newPartNames: Record<PluginPart, string> = {
+  app: "Chef’s interface",
+  daemon: "Chef’s local service",
 };
 
 type ChangingPlugin = {
@@ -96,6 +101,9 @@ export function PluginStatus({ plugin, summary }: { plugin: InstalledPlugin; sum
       : null);
 
   if (problem) return <span className="text-destructive">{problem}</span>;
+
+  if (plugin.newParts)
+    return `New and off: its part in ${listNames(plugin.newParts.map((part) => newPartNames[part]))}`;
 
   return sharing.length > 0
     ? `${summary} · Changes the same part as ${listNames(sharing)}`

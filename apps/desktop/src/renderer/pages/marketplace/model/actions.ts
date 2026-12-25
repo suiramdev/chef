@@ -49,7 +49,7 @@ export const updateEntry = (
       report(`Couldn’t update ${name}`),
     );
 
-export const installPlugin = ({ slug, source }: MarketplacePlugin) =>
+export const installPlugin = ({ slug, source, name = slug }: MarketplacePlugin) =>
   useMarketplaceStore
     .getState()
     .track(entryKey("plugin", slug), () =>
@@ -59,9 +59,9 @@ export const installPlugin = ({ slug, source }: MarketplacePlugin) =>
     )
     .then(
       () => {
-        toast.success(`Installed ${slug}`);
+        toast.success(`Installed ${name}`);
       },
-      report(`Couldn’t install ${slug}`),
+      report(`Couldn’t install ${name}`),
     );
 
 const signIn = (name: string) => desktop.mcpServer({ type: "sign-in-mcp-server", name });

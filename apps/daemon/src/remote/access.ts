@@ -57,7 +57,10 @@ export function pluginCallAllowed(access: ConnectionAccess, requirement: Command
 export function pushAllowed(access: ConnectionAccess, push: Push): boolean {
   if (access.transport === "tcp" && access.client === null) return false;
 
-  if (push.type === "plugin-event" && !(access.owner && access.accepts?.has(push.type)))
+  if (
+    (push.type === "plugin-event" || push.type === "plugins-changed") &&
+    !(access.owner && access.accepts?.has(push.type))
+  )
     return false;
 
   return granted(access, pushScopes[push.type]);

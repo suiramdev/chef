@@ -1,9 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { mkdtemp, rm } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import type { Database } from "@chef/database";
-import type { PiExtensionCatalog, PiExtensionEntry, PiPackage } from "@chef/domain";
+import type { PiExtensionCatalog, PiExtensionEntry, PiPackage, PluginUpdate } from "@chef/domain";
 import type * as PiSdk from "@earendil-works/pi-coding-agent";
 import { Option, Schema } from "effect";
 import { log } from "evlog";
@@ -270,6 +271,49 @@ export class PiExtensions {
     });
   }
 
+  async describeUpdates(requested: ReadonlyArray<string>): Promise<ReadonlyArray<PluginUpdate>> {
+    const directory = await mkdtemp(join(tmpdir(), "chef-plugin-update-"));
+
+    return this.describeDownloads(requested, directory).finally(() =>
+      rm(directory, { recursive: true, force: true }),
+    );
+  }
+
+  private async describeDownloads(
+    requested: ReadonlyArray<string>,
+    directory: string,
+  ): Promise<ReadonlyArray<PluginUpdate>> {
+    const sdk = await this.sdk();
+    const sources = await this.options.database.piPackages();
+    const { manager } = this.packages(sdk, sources);
+    const updates: PluginUpdate[] = [];
+
+    const withoutInstallScripts = new sdk.DefaultPackageManager({
+      cwd: directory,
+      agentDir: directory,
+      settingsManager: sdk.SettingsManager.inMemory(
+        { npmCommand: ["npm", "--ignore-scripts"] },
+        { projectTrusted: false },
+      ),
+    });
+
+    for (const source of requested.filter((entry) => sources.includes(entry))) {
+      await withoutInstallScripts.install(source).catch((cause: unknown) => {
+        throw new PiExtensionError(`Couldn't download ${source}. ${explain(cause)}`, "source");
+      });
+
+      const next = this.packageRoot(withoutInstallScripts, source);
+      const update =
+        next === undefined
+          ? undefined
+          : await this.plugins.describeUpdate(source, this.packageRoot(manager, source), next);
+
+      if (update) updates.push(update);
+    }
+
+    return updates;
+  }
+
   checkForUpdates(): Promise<PiExtensionCatalog> {
     return this.serial(async () => {
       const sources = await this.options.database.piPackages();
@@ -409,7 +453,7 @@ export class PiExtensions {
     return {
       settings,
       manager: new sdk.DefaultPackageManager({
-        cwd: this.directory,
+        cwd: this.agentDir,
         agentDir: this.agentDir,
         settingsManager: settings,
       }),

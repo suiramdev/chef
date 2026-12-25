@@ -147,7 +147,7 @@ await Effect.runPromise(
         yield* withDaemon(dataDir, environment, (daemon) =>
           Effect.gen(function* () {
             const owner = yield* daemon.unix();
-            const hello = yield* greet(owner, "desktop", ["plugin-event"]);
+            const hello = yield* greet(owner, "desktop", ["plugin-event", "plugins-changed"]);
 
             assert.ok(hello.type === "hello" && hello.capabilities["plugin-calls"] === true);
 
@@ -362,10 +362,31 @@ await Effect.runPromise(
               entry: "2.1.0",
             });
 
+            yield* write("2.2.0");
+
+            yield* eventually(
+              "the new version of the folder, without a request to reload",
+              Effect.map(call(owner, "stir", { by: 0 }), (reply) =>
+                JSON.stringify(output(reply)) ===
+                JSON.stringify({ total: 4, version: "2.2.0", entry: "2.2.0" })
+                  ? true
+                  : undefined,
+              ),
+            );
+
+            yield* eventually(
+              "the push that reloads the interface",
+              Effect.sync(() =>
+                owner.pushes.some((push) => push.type === "plugins-changed") ? true : undefined,
+              ),
+            );
+
+            assert.ok(older.pushes.every((push) => push.type !== "plugins-changed"));
+
             yield* eventually(
               "the previous version stopping",
               Effect.map(call(owner, "disposed"), (reply) =>
-                output(reply) === "1.0.0" ? true : undefined,
+                output(reply) === "2.1.0" ? true : undefined,
               ),
             );
 
@@ -385,7 +406,7 @@ await Effect.runPromise(
             const owner = yield* daemon.unix();
 
             assert.equal(output(yield* call(owner, "recipe")), "butter");
-            assert.equal(output(yield* call(owner, "disposed")), "2.1.0");
+            assert.equal(output(yield* call(owner, "disposed")), "2.2.0");
 
             assert.deepEqual(
               catalogOf(yield* owner.request({ type: "remove-pi-package", source: root })),
@@ -401,8 +422,8 @@ await Effect.runPromise(
             assert.equal(again?.hasData, true);
             assert.deepEqual(output(yield* call(owner, "stir", { by: 1 })), {
               total: 5,
-              version: "2.1.0",
-              entry: "2.1.0",
+              version: "2.2.0",
+              entry: "2.2.0",
             });
 
             yield* owner.request({ type: "remove-pi-package", source: root, deleteData: true });
@@ -411,8 +432,8 @@ await Effect.runPromise(
             assert.equal(output(yield* call(owner, "recipe")), null);
             assert.deepEqual(output(yield* call(owner, "stir", { by: 1 })), {
               total: 1,
-              version: "2.1.0",
-              entry: "2.1.0",
+              version: "2.2.0",
+              entry: "2.2.0",
             });
 
             const off = yield* owner.request({ type: "set-plugin-safe-mode", on: true });

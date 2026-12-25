@@ -12,6 +12,8 @@ import type {
 } from "./calls";
 
 export type { Json, PluginApi } from "./calls";
+export type { Mission, ThreadEvent } from "@chef/domain";
+export type { Command, Reply, Snapshot } from "@chef/protocol";
 
 export interface ComponentOverrideProps<Props extends object> {
   readonly Original: ComponentType<Props>;

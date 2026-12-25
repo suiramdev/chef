@@ -159,6 +159,24 @@ async function exercise(directory: string, source: string) {
 
   const listing = decodeListing(Buffer.from(listingFile.content, "base64").toString("utf8"));
 
+  const chefPlugin = {
+    slug: "chef-jar",
+    name: "Jar",
+    summary: "A jar",
+    description: "",
+    author: "Chef",
+    license: "MIT",
+    source: "npm:chef-jar",
+    parts: ["app"],
+    sdk: "^0.1.0",
+  };
+
+  const chefPlugins = [
+    chefPlugin,
+    { ...chefPlugin, slug: "chef-future", sdk: "^9.0.0" },
+    { ...chefPlugin, slug: "chef-partless", parts: [] },
+  ];
+
   const release = (version: string, extra: ReadonlyArray<Record<string, Schema.Json>> = []) =>
     original.map((file) =>
       file.path === "catalog.json"
@@ -167,6 +185,7 @@ async function exercise(directory: string, source: string) {
             content: encoded(
               JSON.stringify({
                 ...listing,
+                chefPlugins,
                 agents: [...listing.agents.map((agent) => ({ ...agent, version })), ...extra],
               }),
             ),
@@ -216,6 +235,13 @@ async function exercise(directory: string, source: string) {
     }, "the default pack");
 
     assert.equal(first.hosted, "ready");
+
+    assert.deepEqual(
+      first.plugins.filter(({ slug }) => slug.startsWith("chef-") && !slug.endsWith("-bridge")),
+      [(({ sdk: _sdk, ...entry }) => entry)(chefPlugin)],
+      "only the Chef plug-ins this version can run are offered",
+    );
+
     assert.notEqual((await chef.snapshot()).marketplaceRevision, before);
 
     const script = path.join("skills", "webapp-testing", "scripts", "with_server.py");
