@@ -1,6 +1,6 @@
 # Pi extensions in Chef
 
-Chef runs its agents on an embedded [Pi](https://pi.dev). A Pi extension, or a Pi package that ships extensions, loads in Chef's conversations. This page lists what an extension can rely on in Chef, and what Chef ignores. To change Chef's interface instead, write a [Chef plug-in](plugins.md).
+Chef runs its agents on an embedded [Pi](https://pi.dev). A Pi extension, or a Pi package that ships extensions, loads in Chef's conversations. This page lists what an extension can rely on in Chef, and what Chef ignores. To change Chef's interface instead, write a [Chef plug-in](plugins.md). An extension can also work with one: see [Add a tool for agents](plugins.md#add-a-tool-for-agents).
 
 ## Installing
 

@@ -90,6 +90,17 @@ export async function sources(part) {
   }));
 }
 
+export async function uiModules() {
+  const manifest = await readFile(path.join(repository, "packages/ui/package.json"), "utf8");
+
+  return Object.entries(JSON.parse(manifest).exports)
+    .filter(([entry]) => !entry.endsWith(".css"))
+    .map(([entry, file]) => ({
+      name: `@chef/ui${entry.slice(1)}`,
+      file: path.join(repository, "packages/ui", file),
+    }));
+}
+
 export const addresses = async (part) =>
   Object.fromEntries(
     (await sources(part)).flatMap((file) =>

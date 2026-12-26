@@ -27,6 +27,7 @@ import {
   type MarketplaceCatalog,
   type DaemonSafeMode,
   type InstalledPlugin,
+  type PluginUpdate,
   type PiExtensionCatalog,
   type PullRequest,
   type Skill,
@@ -138,6 +139,21 @@ export class RequestError extends Error {
   }
 }
 
+export const isPluginUnavailable = (cause: unknown): cause is RequestError =>
+  cause instanceof RequestError && cause.code === "plugin-unavailable";
+
+export type PluginEvent = {
+  readonly serverId: string;
+  readonly plugin: string;
+  readonly event: string;
+  readonly data: string;
+};
+
+export type ServerPlugins = {
+  readonly plugins: ReadonlyArray<InstalledPlugin>;
+  readonly allOff: boolean;
+};
+
 export type RemoteAccessPush = Extract<
   Push,
   { type: "pairing-changed" | "devices-changed" | "remote-listener-changed" }
@@ -180,6 +196,7 @@ declare global {
       onPluginEvent(
         listener: (event: { plugin: string; event: string; data: string }) => void,
       ): () => void;
+      onPluginsChanged(listener: () => void): () => void;
       setSafeMode(on: boolean): void;
       onInspect(listener: () => void): () => void;
       chooseDirectory(): Promise<string | null>;
@@ -842,20 +859,72 @@ export const desktop = {
   pluginsReady: () => window.chef.pluginsReady(),
   setSafeMode: (on: boolean) => window.chef.setSafeMode(on),
   onInspect: (listener: () => void) => window.chef.onInspect(listener),
-  onPluginEvent: (listener: Parameters<typeof window.chef.onPluginEvent>[0]) =>
-    window.chef.onPluginEvent(listener),
-  callPlugin: async (id: string, method: string, input: string): Promise<string> => {
-    const { environment } = await window.chef.connectionState();
+  onPluginsChanged: (listener: () => void) => window.chef.onPluginsChanged(listener),
+  pluginUpdates: async (sources: ReadonlyArray<string>): Promise<ReadonlyArray<PluginUpdate>> => {
+    const response = await send({ type: "plugin-updates", sources });
 
-    if (environment && !environment.capabilities["plugin-calls"])
-      throw new Error("Chef’s local service is older than the app. Restart Chef to update it.");
+    if (response.type !== "plugin-updates")
+      throw new Error("The local service returned an unexpected response");
 
-    const response = await send({ type: "call-plugin", id, method, input }, localServerId);
+    return response.updates;
+  },
+  onPluginEvent: (listener: (event: PluginEvent) => void): (() => void) => {
+    const local = window.chef.onPluginEvent((event) =>
+      listener({ ...event, serverId: localServerId }),
+    );
+
+    const remote = onServerPush(({ serverId, push }) => {
+      if (push.type === "plugin-event") listener({ ...push, serverId });
+    });
+
+    return () => {
+      local();
+      remote();
+    };
+  },
+  callPlugin: async (
+    serverId: string,
+    call: { id: string; method: string; input: string; version: string | null },
+  ): Promise<string> => {
+    const { version, ...command } = call;
+
+    if (serverId === localServerId) {
+      const { environment } = await window.chef.connectionState();
+
+      if (environment && !environment.capabilities["plugin-calls"])
+        throw new Error("Chef’s local service is older than the app. Restart Chef to update it.");
+    }
+
+    const response = await send(
+      {
+        type: "call-plugin",
+        ...command,
+        version: serverId === localServerId ? undefined : (version ?? undefined),
+      },
+      serverId,
+    ).catch(async (cause: unknown) => {
+      if (serverId === localServerId || !isPluginUnavailable(cause)) throw cause;
+      const name = (await desktop.servers()).find((server) => server.id === serverId)?.name;
+
+      throw new RequestError(
+        `On ${name ?? "the server"}: ${cause.message}`,
+        undefined,
+        undefined,
+        cause.code,
+      );
+    });
 
     if (response.type !== "plugin-result")
       throw new Error("The local service returned an unexpected response");
 
     return response.output;
+  },
+  serverPlugins: async (serverId: string): Promise<ServerPlugins> => {
+    const response = await send({ type: "plugins" }, serverId);
+
+    if (response.type !== "plugins") throw new Error("The server returned an unexpected response");
+
+    return { plugins: response.plugins, allOff: response.daemonSafeMode != null };
   },
   startDaemonParts: async (): Promise<void> => {
     const response = await send({ type: "set-plugin-safe-mode", on: false }, localServerId);

@@ -3,6 +3,7 @@ import { basename, join } from "node:path";
 
 import {
   ListedAgent,
+  ListedChefPlugin,
   type MarketplaceAgent,
   MarketplaceCategory,
   type MarketplacePack,
@@ -15,6 +16,7 @@ import {
 import { Option, Schema } from "effect";
 import { log } from "evlog";
 
+import { sdkProblem } from "../plugins/sdk-version";
 import { locateSkillsIn } from "../skills/locate";
 import { filesIn } from "./folders";
 
@@ -30,6 +32,7 @@ const decodeListing = Schema.decodeUnknownSync(
       skills: Entries,
       packs: Entries,
       plugins: Entries,
+      chefPlugins: Schema.optional(Entries),
     }),
   ),
 );
@@ -39,6 +42,7 @@ const decodeAgent = Schema.decodeUnknownOption(ListedAgent);
 const decodeSkill = Schema.decodeUnknownOption(MarketplaceSkillEntry);
 const decodePack = Schema.decodeUnknownOption(MarketplacePackEntry);
 const decodePlugin = Schema.decodeUnknownOption(MarketplacePlugin);
+const decodeChefPlugin = Schema.decodeUnknownOption(ListedChefPlugin);
 
 export type SourceAgent = ListedAgent & {
   readonly instructions: MarketplaceAgent["instructions"];
@@ -160,7 +164,16 @@ export async function readMarketplace(directory: string): Promise<MarketplaceSou
     async (plugin) => plugin,
   );
 
-  if (agents.length + skills.length + packs.length + plugins.length === 0)
+  const chefPlugins = await readable(
+    "chef-plugin",
+    (listing.chefPlugins ?? []).map((entry) => decodeChefPlugin(entry)),
+    async ({ sdk, ...plugin }) => (sdkProblem(sdk) === null ? [plugin] : []),
+  );
+
+  const taken = new Set(plugins.map(({ slug }) => slug));
+  const allPlugins = [...chefPlugins.flat().filter(({ slug }) => !taken.has(slug)), ...plugins];
+
+  if (agents.length + skills.length + packs.length + allPlugins.length === 0)
     throw new Error("The Marketplace lists nothing Chef can read.");
 
   return {
@@ -169,7 +182,7 @@ export async function readMarketplace(directory: string): Promise<MarketplaceSou
     agents,
     skills,
     packs,
-    plugins,
+    plugins: allPlugins,
     bundles,
     directory,
   };

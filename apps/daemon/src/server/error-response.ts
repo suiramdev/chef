@@ -65,7 +65,8 @@ export function failureResponse(id: string, cause: unknown): Response {
     code:
       cause instanceof RemoteAccessError ||
       cause instanceof BotError ||
-      cause instanceof McpServerError
+      cause instanceof McpServerError ||
+      cause instanceof PluginError
         ? cause.code
         : undefined,
     details: cause instanceof RemoteAccessError ? cause.details : undefined,

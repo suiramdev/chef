@@ -1,5 +1,5 @@
 import { pluginState } from "@chef/client-runtime/marketplace-entries";
-import type { MarketplacePlugin } from "@chef/domain";
+import type { MarketplacePlugin, PackagePart } from "@chef/domain";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import { Spinner } from "@chef/ui/components/spinner";
@@ -9,7 +9,7 @@ import { IconGuardrail } from "@pixilui/icons/react/guardrail";
 import { Link } from "@tanstack/react-router";
 
 import { pluginIcon } from "../config/icons";
-import { entryKey, installPlugin, updatePlugins } from "../model/actions";
+import { entryKey, installPlugin } from "../model/actions";
 import { ready, useMarketplaceStore } from "../model/store";
 import {
   BackLabel,
@@ -20,7 +20,15 @@ import {
   EntrySection,
 } from "./MarketplaceLayout";
 import { MissingEntry } from "./MissingEntry";
-import { PluginMenu, PluginSwitch } from "./PluginsSection";
+import { PluginStatus } from "./PluginChanges";
+import { InterfacePluginSwitch, NewPartsButton, PluginMenu, PluginSwitch } from "./PluginsSection";
+import { usePluginUpdate } from "./UpdatePluginsDialog";
+
+const partLabels: Record<PackagePart, string> = {
+  app: "Chef’s interface",
+  daemon: "Chef’s local service",
+  pi: "Agents, in every new conversation",
+};
 
 export function MarketplacePluginDetails({ slug }: { slug: string }) {
   return (
@@ -38,6 +46,9 @@ function Details({ plugin }: { plugin: MarketplacePlugin }) {
   const plugins = ready(useMarketplaceStore((state) => state.plugins));
   const running = useMarketplaceStore((state) => state.running);
   const { extensions, pkg, installed } = pluginState(plugin, plugins);
+  const { name = plugin.slug } = plugin;
+  const chefPlugin = pkg && plugins?.plugins?.find((item) => item.source === pkg.source);
+  const update = usePluginUpdate();
   const updating = running.has("plugins:update");
   const installing = running.has(entryKey("plugin", plugin.slug));
 
@@ -49,7 +60,7 @@ function Details({ plugin }: { plugin: MarketplacePlugin }) {
         </Link>
       }
       media={<EntryIcon icon={pluginIcon(plugin.slug)} large />}
-      name={plugin.slug}
+      name={name}
       summary={plugin.summary}
       actions={
         plugins && (
@@ -72,7 +83,7 @@ function Details({ plugin }: { plugin: MarketplacePlugin }) {
               <Button
                 type="button"
                 disabled={updating}
-                onClick={() => void updatePlugins([pkg.source], plugin.slug)}
+                onClick={() => update.start([pkg.source], name)}
               >
                 <IconArrowUpCircle data-icon="inline-start" aria-hidden="true" />
                 {updating ? "Updating…" : "Update"}
@@ -80,17 +91,22 @@ function Details({ plugin }: { plugin: MarketplacePlugin }) {
             )}
             {pkg && (
               <PluginMenu
-                name={plugin.slug}
+                name={name}
                 pkg={pkg}
-                location={extensions[0]?.path ?? null}
+                plugin={chefPlugin ?? null}
+                location={extensions[0]?.path ?? chefPlugin?.root ?? null}
                 busy={updating}
               />
             )}
+            {update.dialog}
           </>
         )
       }
       facts={[
         ...(pkg?.version ? ([["Installed", pkg.version]] as const) : []),
+        ...(plugin.parts
+          ? ([["Changes", plugin.parts.map((part) => partLabels[part]).join(", ")]] as const)
+          : []),
         ["Made by", plugin.author],
         ["License", plugin.license],
         ["Source", plugin.source],
@@ -99,6 +115,21 @@ function Details({ plugin }: { plugin: MarketplacePlugin }) {
       <DetailSection title="What it does">
         <p className="text-sm">{plugin.description}</p>
       </DetailSection>
+      {chefPlugin && (
+        <EntrySection title="In Chef" layout="list">
+          <EntryRow
+            layout="list"
+            media={<EntryIcon icon={pluginIcon(plugin.slug)} />}
+            name={chefPlugin.name}
+            description={
+              <PluginStatus plugin={chefPlugin} summary={chefPlugin.enabled ? "On" : "Off"} />
+            }
+          >
+            <NewPartsButton plugin={chefPlugin} />
+            <InterfacePluginSwitch plugin={chefPlugin} />
+          </EntryRow>
+        </EntrySection>
+      )}
       {extensions.length > 0 && (
         <EntrySection title="Extensions in this plug-in" layout="list">
           {extensions.map((extension) => (

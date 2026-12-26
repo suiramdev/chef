@@ -11,7 +11,11 @@
       "default": "./build/bun.mjs"
     },
     "./daemon": "./src/daemon.ts",
+    "./package": "./build/package.mjs",
+    "./pi": "./src/pi.ts",
+    "./scan": "./src/scan.ts",
     "./seams": "./src/seams.ts",
+    "./targets": "./src/targets.ts",
     "./version": "./src/version.ts",
     "./vite": {
       "types": "./build/vite.d.mts",
@@ -20,20 +24,27 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "bun test"
+    "test": "bun test",
+    "package": "node build/package.mjs"
   },
   "dependencies": {
     "@babel/parser": "^7.28.0",
     "@chef/domain": "workspace:*",
     "@chef/protocol": "workspace:*",
+    "effect": "4.0.5",
+    "esbuild": "^0.28.0",
     "magic-string": "^0.30.0",
     "react": "^19.1.1"
   },
   "devDependencies": {
+    "@chef/ui": "workspace:*",
     "@types/react": "^19.1.10",
     "@types/react-dom": "^19.1.7",
-    "esbuild": "^0.28.0",
+    "@types/semver": "^7.8.0",
     "react-dom": "^19.1.1",
+    "rollup": "^4.50.0",
+    "rollup-plugin-dts": "^6.5.1",
+    "semver": "^7.8.6",
     "typescript": "^5.9.0",
     "vite": "^7.1.3"
   }

@@ -13,6 +13,7 @@ import { RunningWork } from "./work";
 export interface DaemonPartFile {
   readonly id: string;
   readonly name: string;
+  readonly version: string | null;
   readonly file: string;
   readonly digest: string;
 }
