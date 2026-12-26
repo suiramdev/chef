@@ -32,8 +32,8 @@ explains its signing key. Pull requests that change the native setup build it to
 
 Plain http is accepted only for localhost, `100.64.0.0/10`, `*.ts.net`, `*.netbird.cloud` and the
 domains in `EXPO_PUBLIC_CHEF_OVERLAY_DOMAINS` (comma-separated, read when Metro starts). Those
-networks encrypt traffic themselves. The app refuses http anywhere else, including `192.168.x.x`,
-which is why `app.json` lets the system pass http through. Tokens stay in the Keychain or Keystore.
+networks encrypt traffic themselves. For a self-hosted NetBird on a private range such as `10.99.x.x`,
+the app asks you to confirm that the address is yours on NetBird. It refuses http anywhere else, which is why `app.json` lets the system pass http through. Tokens stay in the Keychain or Keystore.
 
 ## Where things are
 

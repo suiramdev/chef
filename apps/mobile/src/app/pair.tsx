@@ -153,6 +153,7 @@ export default function PairScreen() {
   if (step.name === "manual")
     return (
       <EntryStep
+        key={`${step.address} ${step.code}`}
         initialAddress={step.address}
         initialCode={step.code}
         busy={busy}

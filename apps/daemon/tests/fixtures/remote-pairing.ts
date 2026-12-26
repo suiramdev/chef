@@ -111,7 +111,10 @@ await Effect.runPromise(
             assert.ok(initial.listener.candidates.some((item) => item.host === "127.0.0.1"));
             assert.ok(
               initial.listener.candidates.every(
-                (item) => item.kind === "loopback" || item.host.startsWith("100."),
+                (item) =>
+                  item.kind === "loopback" ||
+                  item.host.startsWith("100.") ||
+                  item.network === "netbird",
               ),
               "only loopback and overlay addresses are offered",
             );

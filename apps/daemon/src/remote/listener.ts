@@ -17,6 +17,7 @@ import {
   urlHost,
   isLoopbackHost,
   isOverlayAddress,
+  isOverlayCandidate,
   hostPresent,
   normalizeHttpUrl,
 } from "./network";
@@ -146,6 +147,14 @@ export class TcpListener {
     if (!saved?.enabled) return;
 
     this.desired = { ...saved, source: "settings" };
+
+    if (this.onAnotherNetwork(this.desired)) {
+      this.markUnreachable();
+      this.watch();
+
+      return;
+    }
+
     await this.serialized(() => this.bindDesired()).catch((cause: unknown) => {
       this.handlers.reportError(cause);
       this.markUnreachable();
@@ -159,16 +168,24 @@ export class TcpListener {
 
     const address = host.trim();
 
-    if (!isLoopbackHost(address) && !isOverlayAddress(address))
+    const present = hostPresent(address, this.interfaces());
+    const returning = !present && this.saved?.host === address;
+
+    if (
+      !isLoopbackHost(address) &&
+      !isOverlayAddress(address) &&
+      !isOverlayCandidate(address, this.interfaces()) &&
+      !returning
+    )
       return Promise.reject(
         new RemoteAccessError(
-          "Listen on 127.0.0.1 or an overlay address in 100.64.0.0/10. Raw internet exposure isn't supported.",
+          "Listen on 127.0.0.1, this computer's NetBird address or an overlay address in 100.64.0.0/10. Raw internet exposure isn't supported.",
           "address-not-allowed",
         ),
       );
 
     // SAFETY: reject missing overlay addresses before bind — some hosts (GHA) return EADDRINUSE instead of EADDRNOTAVAIL for an unassigned overlay IP, which would otherwise map to port-in-use.
-    if (!isLoopbackHost(address) && !hostPresent(address, this.interfaces()))
+    if (!isLoopbackHost(address) && !present)
       return Promise.reject(
         new RemoteAccessError(
           `${address} isn't an address of this computer right now. Check that the overlay network is up.`,
@@ -221,7 +238,8 @@ export class TcpListener {
 
       if (!desired) return;
 
-      const present = hostPresent(desired.host, this.interfaces());
+      const present =
+        hostPresent(desired.host, this.interfaces()) && !this.onAnotherNetwork(desired);
 
       if (this.bound && !present) {
         this.unbind();
@@ -241,6 +259,15 @@ export class TcpListener {
         }
       }
     });
+  }
+
+  private onAnotherNetwork({ host, source }: Desired): boolean {
+    return (
+      source === "settings" &&
+      !isLoopbackHost(host) &&
+      !isOverlayAddress(host) &&
+      !isOverlayCandidate(host, this.interfaces())
+    );
   }
 
   private envOverride(): RemoteAccessError {
