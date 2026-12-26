@@ -159,7 +159,7 @@ The daemon speaks plain HTTP and WebSocket and never terminates TLS. Keep it on 
 
 **Exposing the daemon's port directly to the internet is not supported.** Don't listen on `0.0.0.0` on a host with a public address, and don't forward the port from your router.
 
-A server has one owner, who pairs devices with it. The daemon knows devices, not people: it has no accounts, sign-in or roles. Pair a device with a short code or a secret link from `chef-daemon pair` on the server (see [Add it to Chef](#add-it-to-chef)), or from the Devices settings of a Chef client that already reaches the daemon. Each paired device gets its own token with the scopes it was granted, `read`, `operate`, `git`, `terminal` or `admin`, and you can revoke it at any time. Every paired device sees every mission on the server.
+A server has one owner, who pairs devices with it. The daemon knows devices, not people: it has no accounts, sign-in or roles. Pair a device with a short code or a secret link from `chef-daemon pair` on the server (see [Add it to Chef](#add-it-to-chef)), or from the Connections settings of a Chef client that already reaches the daemon. Each paired device gets its own token with the scopes it was granted, `read`, `operate`, `git`, `terminal` or `admin`, and you can revoke it at any time. Every paired device sees every mission on the server.
 
 Scripts can use a static token instead, set in `daemon.env`, at least 32 characters, for example from `openssl rand -hex 32`:
 
@@ -233,7 +233,7 @@ chef-daemon pair
 
 It prints a pairing code, like `7KQM-4XPD`, a `chef://pair` link and the address it advertises. `--url https://chef.example.com` puts the address the app reaches, such as the proxy's, in the link. The command talks to the daemon over its local socket, so only someone logged in to the server as its user can run it. The code works once and expires after a few minutes.
 
-In the desktop app, open **Settings > Servers > Add server**, enter the server's address and the code, or paste the link. The app pairs as a device of the server and keeps the device token encrypted with the operating system's keychain. The server's missions then appear in the sidebar next to This computer's. Removing the server in the app forgets the token on that computer; revoke the device from the server to cut its access.
+In the desktop app, open **Settings > Connections > Add server** and paste the link, or type the code and the server's address. Check the details the server answers with, then add it. The app pairs as a device of the server and keeps the device token encrypted with the operating system's keychain. The server's missions then appear in the sidebar next to This computer's. Removing the server in the app forgets the token on that computer; remove the device from the server to cut its access.
 
 ## Configuration
 

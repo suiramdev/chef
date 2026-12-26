@@ -9,7 +9,6 @@ import { IconGuardrail } from "@pixilui/icons/react/guardrail";
 import { IconKeyboard } from "@pixilui/icons/react/keyboard";
 import { IconNotify } from "@pixilui/icons/react/notify";
 import { IconResponsive } from "@pixilui/icons/react/responsive";
-import { IconServer } from "@pixilui/icons/react/server";
 import { IconSettings } from "@pixilui/icons/react/settings";
 
 export const forgePages = [
@@ -34,8 +33,7 @@ export const settingsGroups = [
         icon: IconKeyboard,
         submenu: null,
       },
-      { to: "/settings/servers", label: "Servers", icon: IconServer, submenu: null },
-      { to: "/settings/devices", label: "Devices", icon: IconResponsive, submenu: null },
+      { to: "/settings/connections", label: "Connections", icon: IconResponsive, submenu: null },
     ],
   },
   {

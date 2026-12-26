@@ -1,13 +1,5 @@
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogMedia,
-  AlertDialogTitle,
-} from "@chef/ui/components/alert-dialog";
+import { plural } from "@chef/client-runtime/plural";
+import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
 import {
   DropdownMenu,
@@ -16,14 +8,14 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
-import { Input } from "@chef/ui/components/input";
-import { Spinner } from "@chef/ui/components/spinner";
-import { Switch } from "@chef/ui/components/switch";
+import { IconCopyLink } from "@pixilui/icons/react/copy-link";
 import { IconDelete } from "@pixilui/icons/react/delete";
 import { IconEdit } from "@pixilui/icons/react/edit";
-import { IconMonitor } from "@pixilui/icons/react/monitor";
+import { IconLaptop } from "@pixilui/icons/react/laptop";
 import { IconMore } from "@pixilui/icons/react/more";
+import { IconPower } from "@pixilui/icons/react/power";
 import { IconServer } from "@pixilui/icons/react/server";
+import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -34,28 +26,36 @@ import {
   serverStatusLabels,
   userMessage,
 } from "../../../shared/api";
-import { CommandError } from "../../../shared/ui/command-error";
-import { serverFailed, serverTone, versionLabel } from "../model/servers";
-import { StatusDot, Tag } from "./device-parts";
+import { serverDetail, serverFix, serverTone } from "../model/servers";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { ConnectionStatus, rowIcon } from "./device-parts";
+import { NameEditor } from "./NameEditor";
 
-const iconTile =
-  "grid size-8 shrink-0 place-items-center rounded-md border bg-muted/40 text-muted-foreground [&_svg]:size-4";
+function reportFailure(cause: unknown) {
+  toast.error(userMessage(cause));
+}
 
-export function ServerRow({ server }: { server: ServerInfo }) {
+export function ServerRow({
+  server,
+  name,
+  missions,
+  onPairAgain,
+}: {
+  server: ServerInfo;
+  name: string;
+  missions: number | null;
+  onPairAgain(): void;
+}) {
   const local = server.id === localServerId;
   const [editing, setEditing] = useState(false);
-  const [name, setName] = useState(server.name);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
-  const [retrying, setRetrying] = useState(false);
+  const [working, setWorking] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
   const afterMenu = useRef<"rename" | "remove" | null>(null);
   const nameInput = useRef<HTMLInputElement>(null);
-  const hintId = useId();
-  const detailId = useId();
-  const version = versionLabel(server);
+  const statusId = useId();
+  const fix = serverFix(server);
 
   useEffect(() => {
     if (editing || !restoreFocus.current) return;
@@ -66,150 +66,98 @@ export function ServerRow({ server }: { server: ServerInfo }) {
   const stopEditing = () => {
     afterMenu.current = null;
     setEditing(false);
-    setError(null);
     restoreFocus.current = true;
   };
 
-  const save = async () => {
-    const value = name.trim();
-
-    if (!value || value.length > 64) {
-      setError("Enter a name between 1 and 64 characters.");
-
-      return;
-    }
-
-    if (value === server.name) {
-      stopEditing();
-
-      return;
-    }
-
-    setPending(true);
-    setError(null);
-
-    try {
-      await desktop.renameServer(server.id, value);
-      stopEditing();
-    } catch (cause) {
-      setError(userMessage(cause));
-    } finally {
-      setPending(false);
-    }
+  const work = (change: Promise<void>) => {
+    setWorking(true);
+    void change.catch(reportFailure).finally(() => setWorking(false));
   };
 
-  const retry = () => {
-    setRetrying(true);
-    void desktop
-      .retryServer(server.id)
-      .catch((cause: unknown) => toast.error(userMessage(cause)))
-      .finally(() => setRetrying(false));
-  };
+  const { address } = server;
 
   return (
     <li
       className={`flex flex-wrap items-center gap-3 px-4 py-3 ${editing ? "bg-muted/30" : "min-h-14"}`}
-      aria-label={server.name}
+      aria-label={name}
       data-testid="server-row"
     >
-      <span aria-hidden="true" className={iconTile}>
-        {local ? <IconMonitor /> : <IconServer />}
+      <span aria-hidden="true" className={rowIcon}>
+        {local ? <IconLaptop /> : <IconServer />}
       </span>
       {editing ? (
-        <form
-          className="min-w-0 flex-1"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void save();
+        <NameEditor
+          name={server.name}
+          hint="Shown in this app only."
+          inputRef={nameInput}
+          rename={async (next) => {
+            await desktop.renameServer(server.id, next);
           }}
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            <Input
-              ref={nameInput}
-              autoFocus
-              aria-label={`Name for ${server.name}`}
-              aria-describedby={hintId}
-              aria-invalid={error !== null}
-              autoComplete="off"
-              maxLength={64}
-              className="w-70"
-              value={name}
-              disabled={pending}
-              onChange={(event) => setName(event.target.value)}
-              onFocus={(event) => event.target.select()}
-              onKeyDown={(event) => {
-                if (event.key === "Escape" && !pending) {
-                  event.preventDefault();
-                  stopEditing();
-                }
-              }}
-            />
-            <Button type="submit" disabled={pending}>
-              {pending && <Spinner data-icon="inline-start" aria-hidden />}Save
-            </Button>
-            <Button type="button" variant="ghost" disabled={pending} onClick={stopEditing}>
-              Cancel
-            </Button>
-          </div>
-          <p id={hintId} className="mt-1.5 text-xs text-muted-foreground">
-            Shown in this app only. Enter saves, Esc cancels.
-          </p>
-          {error && (
-            <p role="alert" className="mt-1.5 text-xs text-destructive">
-              {error}
-            </p>
-          )}
-        </form>
+          onClose={stopEditing}
+        />
       ) : (
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
-            <span className="break-words">{server.name}</span>
-            {server.outdated && server.status === "connected" && (
-              <Tag tone="warning">Older than this app</Tag>
+            <span className="min-w-0 break-words">{name}</span>
+            {local && (
+              <Badge variant="secondary" size="sm">
+                This computer
+              </Badge>
             )}
           </div>
-          <div
-            id={detailId}
-            className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground"
-          >
-            <StatusDot tone={serverTone(server)} />
-            {[serverStatusLabels[server.status], server.address, version]
-              .filter((part): part is string => Boolean(part))
-              .map((part, index) => (
-                <span key={part} className="inline-flex min-w-0 items-center gap-1.5 break-all">
-                  {index > 0 && <span aria-hidden="true">·</span>}
-                  {part}
-                </span>
-              ))}
-          </div>
-          {serverFailed(server) && server.detail && (
-            <p className="mt-1 text-xs text-muted-foreground">{server.detail}</p>
-          )}
+          <ConnectionStatus
+            id={statusId}
+            tone={serverTone(server)}
+            parts={[
+              serverStatusLabels[server.status],
+              ...serverDetail(server),
+              server.status === "connected" && missions !== null
+                ? plural(missions, "mission")
+                : null,
+            ]}
+          />
         </div>
       )}
-      {!editing && serverFailed(server) && (
+      {!editing && fix === "retry" && (
         <Button
           type="button"
           variant="outline"
           size="sm"
-          disabled={retrying}
-          aria-label={`Try again to connect to ${server.name}`}
-          onClick={retry}
+          disabled={working}
+          aria-label={`Try again to connect to ${name}`}
+          onClick={() => work(desktop.retryServer(server.id))}
         >
           Try again
         </Button>
       )}
-      {!local && !editing && (
-        <Switch
-          aria-label={`Connect to ${server.name}`}
-          aria-describedby={detailId}
-          checked={server.enabled}
-          onCheckedChange={(enabled: boolean) =>
-            void desktop
-              .setServerEnabled(server.id, enabled)
-              .catch((cause: unknown) => toast.error(userMessage(cause)))
-          }
-        />
+      {!editing && fix === "pair" && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-label={`Pair ${name} again`}
+          onClick={onPairAgain}
+        >
+          Pair again
+        </Button>
+      )}
+      {!editing && fix === "update" && (
+        <Button variant="outline" size="sm" render={<Link to="/settings/general" />}>
+          Update Chef
+        </Button>
+      )}
+      {!editing && fix === "turn-on" && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={working}
+          aria-label={`Turn on ${name}`}
+          aria-describedby={statusId}
+          onClick={() => work(desktop.setServerEnabled(server.id, true))}
+        >
+          Turn on
+        </Button>
       )}
       {!local && (
         <DropdownMenu
@@ -227,7 +175,7 @@ export function ServerRow({ server }: { server: ServerInfo }) {
                   type="button"
                   variant="ghost"
                   size="icon-sm"
-                  aria-label={`Actions for ${server.name}`}
+                  aria-label={`Actions for ${name}`}
                 />
               }
             >
@@ -244,14 +192,31 @@ export function ServerRow({ server }: { server: ServerInfo }) {
             <DropdownMenuItem
               onClick={() => {
                 afterMenu.current = "rename";
-                setName(server.name);
-                setError(null);
                 setEditing(true);
               }}
             >
               <IconEdit aria-hidden="true" />
               Rename
             </DropdownMenuItem>
+            {address && (
+              <DropdownMenuItem
+                onClick={() =>
+                  void navigator.clipboard.writeText(address).then(
+                    () => toast.success("Address copied"),
+                    () => toast.error("Couldn’t copy to the clipboard"),
+                  )
+                }
+              >
+                <IconCopyLink aria-hidden="true" />
+                Copy address
+              </DropdownMenuItem>
+            )}
+            {server.enabled && (
+              <DropdownMenuItem onClick={() => work(desktop.setServerEnabled(server.id, false))}>
+                <IconPower aria-hidden="true" />
+                Turn off
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem
               variant="destructive"
@@ -260,76 +225,24 @@ export function ServerRow({ server }: { server: ServerInfo }) {
               }}
             >
               <IconDelete aria-hidden="true" />
-              Remove…
+              Remove server…
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       )}
       {!local && (
-        <RemoveServerDialog
-          key={removing ? "open" : "closed"}
+        <ConfirmDialog
           open={removing}
           onOpenChange={setRemoving}
-          server={server}
+          title={`Remove ${name}?`}
+          description="Its missions leave your sidebar but keep running there. To add it again, you need a new link."
+          action="Remove server"
+          destructive
+          confirm={async () => {
+            await desktop.removeServer(server.id);
+          }}
         />
       )}
     </li>
-  );
-}
-
-function RemoveServerDialog({
-  open,
-  onOpenChange,
-  server,
-}: {
-  open: boolean;
-  onOpenChange(open: boolean): void;
-  server: ServerInfo;
-}) {
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const confirm = async () => {
-    setPending(true);
-    setError(null);
-
-    try {
-      await desktop.removeServer(server.id);
-      onOpenChange(false);
-    } catch (cause) {
-      setError(userMessage(cause));
-      setPending(false);
-    }
-  };
-
-  return (
-    <AlertDialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
-      <AlertDialogContent className="data-[size=default]:sm:max-w-125">
-        <AlertDialogHeader>
-          <AlertDialogMedia>
-            <IconDelete className="text-destructive" />
-          </AlertDialogMedia>
-          <AlertDialogTitle>Remove {server.name}?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Chef forgets this server and its token on this computer, and its Missions leave the
-            sidebar. Nothing stops on the server: its Missions keep running there, and you can add
-            it again with a new code.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        {error && <CommandError message={error} />}
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-          <Button
-            type="button"
-            variant="destructive"
-            disabled={pending}
-            onClick={() => void confirm()}
-          >
-            {pending && <Spinner data-icon="inline-start" aria-hidden />}
-            Remove {server.name}
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
   );
 }

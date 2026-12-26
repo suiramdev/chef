@@ -263,7 +263,7 @@ test("a mission starts on the server picked in the composer, in one of that serv
 
       await expect
         .poll(() => home.options("Server"), { timeout: 20_000 })
-        .toEqual(["This computer Connected", "Kitchen Connected", "Attic Incompatible"]);
+        .toEqual(["This computer Connected", "Kitchen Connected", "Attic Can't connect"]);
 
       await home.server.click();
 

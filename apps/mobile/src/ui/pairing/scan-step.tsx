@@ -168,8 +168,8 @@ export function ScanStep({
           Point at the code on your computer
         </Txt>
         <Txt variant="small" style={styles.dim}>
-          In Chef: Settings, Devices, Pair a device. On a server without a screen, run chef-daemon
-          pair.
+          In Chef: Settings, Connections, Pair a device. On a server without a screen, run
+          chef-daemon pair.
         </Txt>
         <View style={styles.enter}>
           <Button label="Enter address" icon="keyboard" onPress={onManual} />

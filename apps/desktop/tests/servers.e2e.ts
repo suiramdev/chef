@@ -118,9 +118,9 @@ function sidebar(window: Page) {
 
 async function openServers(window: Page) {
   await openMoreLink(window, "Settings");
-  await window.getByRole("link", { name: "Servers", exact: true }).click();
+  await window.getByRole("link", { name: "Connections", exact: true }).click();
 
-  await expect(window.getByRole("heading", { name: "Servers", level: 1 })).toBeVisible();
+  await expect(window.getByRole("heading", { name: "Connections", level: 1 })).toBeVisible();
 
   return window.getByRole("list", { name: "Servers", exact: true });
 }
@@ -163,36 +163,95 @@ test("the desktop app uses a second server over TCP next to This computer: add, 
       let servers = await openServers(window);
 
       await expect(servers.getByRole("listitem")).toHaveCount(1);
-      await expect(row(servers, "This computer")).toContainText("Connected");
-      await expect(
-        row(servers, "This computer").getByRole("switch", { name: /^Connect to/ }),
-      ).toHaveCount(0);
+
+      const local = servers.getByRole("listitem").filter({ hasText: "This computer" });
+
+      await expect(local).toContainText("Connected");
+      await expect(local).toContainText("1 mission");
+      await expect(local.getByRole("button")).toHaveCount(0);
 
       const pairing = await server.pair();
 
       expect(pairing.url).toBe(`http://127.0.0.1:${server.port}`);
 
       await window.getByRole("button", { name: "Add server", exact: true }).click();
-      const dialog = window.getByRole("dialog", { name: "Add server", exact: true });
+      const dialog = window.getByRole("dialog", { name: "Add a server", exact: true });
+      const code = dialog.getByLabel("Link or code", { exact: true });
+      const address = dialog.getByLabel("Address", { exact: true });
+      const next = dialog.getByRole("button", { name: /^(Continue|Try again)$/ });
+      const netbird = dialog.getByRole("checkbox", { name: /NetBird address/ });
 
-      await dialog.getByLabel("Pairing code or link", { exact: true }).fill("ZZZZ-ZZZZ");
-      await dialog.getByLabel("Address", { exact: true }).fill(pairing.url);
-      await dialog.getByRole("button", { name: "Add server", exact: true }).click();
+      await expect(address).toHaveCount(0);
+
+      await capture(desktop, "servers-add");
+      await dialog.getByRole("button", { name: "Set up a new server", exact: true }).click();
+      const setup = window.getByRole("dialog", { name: "Set up a new server", exact: true });
+
+      await expect(setup).toContainText("tailscale serve --bg 7420");
+
+      await capture(desktop, "servers-setup");
+      await setup.getByRole("tab", { name: "Your own domain", exact: true }).click();
+
+      await expect(setup).toContainText("chef-daemon pair --url https://chef.example.com");
+
+      await setup.getByRole("button", { name: "I have the link", exact: true }).click();
+      await code.fill("ZZZZ-ZZZZ");
+      await address.fill("http://10.99.1.20:8787");
+
+      await expect(netbird).not.toBeChecked();
+
+      await next.click();
+
+      await expect(dialog.getByRole("alert")).toContainText("Confirm that 10.99.1.20");
+
+      await netbird.click();
+
+      await expect(netbird).toBeChecked();
+      await expect(dialog.getByRole("alert")).toHaveCount(0);
+
+      await capture(desktop, "servers-netbird");
+      await address.fill("http://10.99.1.21:8787");
+
+      await expect(netbird).not.toBeChecked();
+
+      await address.fill("http://127.0.0.1:9");
+
+      await expect(netbird).toHaveCount(0);
+
+      await next.click();
+
+      await expect(dialog.getByRole("alert")).toContainText("can't reach this address");
+      await expect(address).toHaveAttribute("aria-invalid", "true");
+
+      await address.fill(pairing.url);
+      await next.click();
 
       await expect(dialog.getByRole("alert")).toContainText("doesn't know this code");
+      await expect(code).toHaveAttribute("aria-invalid", "true");
 
-      await dialog.getByLabel("Pairing code or link", { exact: true }).fill(pairing.code);
-      await dialog.getByLabel("Name (optional)", { exact: true }).fill("Kitchen");
-      await dialog.getByRole("button", { name: "Add server", exact: true }).click();
+      await code.fill(pairing.link);
 
-      await expect(dialog).toBeHidden();
+      await expect(address).toHaveCount(0);
+
+      await next.click();
+      const check = window.getByRole("dialog", { name: /^Add .+\?$/ });
+
+      await expect(check).toContainText(pairing.url);
+      await expect(check).toContainText("On this computer");
+      await expect(window.getByTestId("server-row")).toHaveCount(1);
+
+      await capture(desktop, "servers-check");
+      await check.getByLabel("Name", { exact: true }).fill("Kitchen");
+      await check.getByRole("button", { name: "Add server", exact: true }).click();
+
+      await expect(check).toBeHidden();
 
       const kitchen = row(servers, "Kitchen");
 
-      await expect(servers.getByRole("listitem").first()).toHaveAccessibleName("This computer");
+      await expect(servers.getByRole("listitem").first()).toContainText("This computer");
       await expect(kitchen).toContainText("Connected");
-      await expect(kitchen).toContainText(pairing.url);
-      await expect(kitchen.getByRole("switch", { name: "Connect to Kitchen" })).toBeChecked();
+      await expect(kitchen).toContainText(`127.0.0.1:${server.port}`);
+      await expect(kitchen).toContainText("2 missions");
 
       await capture(desktop, "servers-settings");
 
@@ -365,9 +424,10 @@ test("the desktop app uses a second server over TCP next to This computer: add, 
 
       await expect(pantry).toContainText("Connected");
 
-      await pantry.getByRole("switch", { name: "Connect to Pantry" }).click();
+      await pantry.getByRole("button", { name: "Actions for Pantry" }).click();
+      await window.getByRole("menuitem", { name: "Turn off", exact: true }).click();
 
-      await expect(pantry).toContainText("Off");
+      await expect(pantry).toContainText("Turned off");
 
       await exitSettings(window);
       side = sidebar(window);
@@ -376,7 +436,7 @@ test("the desktop app uses a second server over TCP next to This computer: add, 
       await expect(side.mission("Local picnic")).toBeVisible();
 
       servers = await openServers(window);
-      await row(servers, "Pantry").getByRole("switch", { name: "Connect to Pantry" }).click();
+      await row(servers, "Pantry").getByRole("button", { name: "Turn on Pantry" }).click();
 
       await expect(row(servers, "Pantry")).toContainText("Connected");
 
@@ -384,14 +444,39 @@ test("the desktop app uses a second server over TCP next to This computer: add, 
 
       await expect(side.mission("Remote soup")).toHaveAccessibleDescription(/On Pantry/);
 
+      const listed = await server.request({ type: "list-devices" });
+
+      if (listed.type !== "devices") throw new Error(`Expected devices: ${listed.type}`);
+
+      for (const device of listed.devices)
+        await server.request({ type: "revoke-device", deviceId: device.id });
+
       servers = await openServers(window);
+
+      await expect(row(servers, "Pantry")).toContainText("No access");
+
+      await capture(desktop, "servers-no-access");
+      await row(servers, "Pantry").getByRole("button", { name: "Pair Pantry again" }).click();
+      const again = window.getByRole("dialog", { name: /^Pair Pantry again/ });
+
+      await again.getByLabel("Link or code", { exact: true }).fill((await server.pair()).code);
+
+      await expect(again.getByLabel("Address", { exact: true })).toHaveValue(pairing.url);
+
+      await again.getByRole("button", { name: "Continue", exact: true }).click();
+      await again.getByRole("button", { name: "Pair again", exact: true }).click();
+
+      await expect(again).toBeHidden();
+      await expect(servers.getByRole("listitem")).toHaveCount(2);
+      await expect(row(servers, "Pantry")).toContainText("Connected");
+
       await row(servers, "Pantry").getByRole("button", { name: "Actions for Pantry" }).click();
-      await window.getByRole("menuitem", { name: "Remove…", exact: true }).click();
+      await window.getByRole("menuitem", { name: "Remove server…", exact: true }).click();
       const confirm = window.getByRole("alertdialog", { name: "Remove Pantry?", exact: true });
 
-      await expect(confirm).toContainText("Nothing stops on the server");
+      await expect(confirm).toContainText("keep running there");
 
-      await confirm.getByRole("button", { name: "Remove Pantry", exact: true }).click();
+      await confirm.getByRole("button", { name: "Remove server", exact: true }).click();
 
       await expect(servers.getByRole("listitem")).toHaveCount(1);
 

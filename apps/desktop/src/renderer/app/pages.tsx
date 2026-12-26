@@ -9,7 +9,6 @@ import { IconIssue } from "@pixilui/icons/react/issue";
 import { IconNote } from "@pixilui/icons/react/note";
 import { IconPieChart } from "@pixilui/icons/react/pie-chart";
 import { IconPullRequest } from "@pixilui/icons/react/pull-request";
-import { IconResponsive } from "@pixilui/icons/react/responsive";
 import { IconSettings } from "@pixilui/icons/react/settings";
 import { IconStore } from "@pixilui/icons/react/store";
 
@@ -36,7 +35,7 @@ import {
   ArchiveSettings,
   AvailableModelsSettings,
   BehaviorSettings,
-  DevicesSettings,
+  ConnectionsSettings,
   ForgeSettings,
   GeneralSettings,
   KeybindsSettings,
@@ -45,7 +44,6 @@ import {
   ProjectSettings,
   ProjectsSettings,
   RephraseSettings,
-  ServersSettings,
   SourceControlSettings,
 } from "../pages/settings";
 import { serverOf, useDesktopState, type DesktopView, type ServerView } from "../shared/api";
@@ -115,10 +113,8 @@ export function renderPage(match: PageMatch) {
       return <KeybindsSettings />;
     case "/settings/notifications":
       return <NotificationsSettings />;
-    case "/settings/devices":
-      return <DevicesSettings />;
-    case "/settings/servers":
-      return <ServersSettings />;
+    case "/settings/connections":
+      return <ConnectionsSettings />;
     case "/settings/agents":
       return <AgentsSettings />;
     case "/settings/agents/$agentId":
@@ -187,7 +183,6 @@ export function pageTitle(
   if (match.routeId === "/contributions/$itemId") return forgeItemTab(match.params.itemId).title;
   if (match.routeId === "/drafts") return "Drafts";
   if (match.routeId === "/analytics") return "Analytics";
-  if (match.routeId === "/settings/devices") return "Devices";
   if (match.routeId.startsWith("/marketplace")) return "Marketplace";
 
   return match.routeId.startsWith("/settings") ? "Settings" : "Page not found";
@@ -225,11 +220,9 @@ export function PageIcon({ match }: { match: PageMatch }) {
               ? IconPieChart
               : match.routeId.startsWith("/marketplace")
                 ? IconStore
-                : match.routeId === "/settings/devices"
-                  ? IconResponsive
-                  : match.routeId.startsWith("/settings")
-                    ? IconSettings
-                    : IconCompass;
+                : match.routeId.startsWith("/settings")
+                  ? IconSettings
+                  : IconCompass;
 
   return <Icon aria-hidden="true" className="size-3.5 shrink-0" />;
 }

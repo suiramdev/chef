@@ -5,6 +5,7 @@ import { expect, test } from "bun:test";
 import { normalizeShortCode } from "@chef/protocol";
 
 import {
+  confirmableNetbirdHost,
   normalizeEnvironmentUrl,
   pairingLink,
   pairingSecretLink,
@@ -12,6 +13,7 @@ import {
   parsePairingLink,
   parsePairLink,
   routeSendsTokenInClear,
+  trustedOverlays,
   missionLink,
   webSocketUrl,
 } from "../src/links";
@@ -110,4 +112,15 @@ test("short codes accept lowercase, no dash, spaces and Crockford aliases", () =
   expect(normalizeShortCode("7KQM-4XP")).toBeNull();
   expect(normalizeShortCode("7KQM-4XPU")).toBeNull();
   expect(normalizeShortCode("7KQM-4XPD-1")).toBeNull();
+});
+
+test("a private address needs a NetBird confirmation, for that address only", () => {
+  const unsafe = (url: string, netbirdHost?: string) =>
+    routeSendsTokenInClear({ url }, trustedOverlays({ url, netbirdHost }, []));
+
+  expect(unsafe("http://10.99.1.20:8787")).toBe(true);
+  expect(unsafe("http://10.99.1.20:8787", "10.99.1.20")).toBe(false);
+  expect(unsafe("http://10.99.1.21:8787", "10.99.1.20")).toBe(true);
+  expect(unsafe("http://203.0.113.4:8787", "203.0.113.4")).toBe(true);
+  expect(confirmableNetbirdHost("http://172.32.0.1:8787")).toBeNull();
 });

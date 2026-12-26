@@ -1,6 +1,7 @@
+import { protocolVersion } from "@chef/protocol";
 import { useEffect, useState } from "react";
 
-import { desktop, type ServerInfo, userMessage } from "../../../shared/api";
+import { desktop, localServerId, type ServerInfo, userMessage } from "../../../shared/api";
 
 export type ServersLoad =
   | { readonly status: "loading" }
@@ -34,22 +35,59 @@ export function useServers(): ServersLoad {
   return load;
 }
 
-export function serverTone(server: ServerInfo): "online" | "offline" | "warning" {
+export function serverTone(server: ServerInfo): "online" | "offline" | "warning" | "blocked" {
   if (server.status === "connected") return server.outdated ? "warning" : "online";
 
-  return server.status === "incompatible" || server.status === "refused" ? "warning" : "offline";
+  return server.status === "incompatible" || server.status === "refused" ? "blocked" : "offline";
 }
 
-export function serverFailed(server: ServerInfo): boolean {
-  return (
-    server.status === "offline" || server.status === "incompatible" || server.status === "refused"
-  );
+function newerThanApp(server: ServerInfo): boolean {
+  return server.protocolVersion !== null && server.protocolVersion > protocolVersion;
 }
 
-export function versionLabel(server: ServerInfo): string | null {
-  if (server.daemonVersion === null) return null;
+export function serverDetail(server: ServerInfo): ReadonlyArray<string | null> {
+  switch (server.status) {
+    case "connected":
+      return [
+        server.address ? (URL.parse(server.address)?.host ?? server.address) : null,
+        server.outdated ? "Older than this app, some features may be missing" : null,
+      ];
+    case "offline":
+      return ["Chef connects again when it's back"];
+    case "refused":
+      return [server.detail];
+    case "incompatible":
+      if (server.id === localServerId) return [server.detail];
 
-  return server.protocolVersion === null
-    ? `Chef daemon ${server.daemonVersion}`
-    : `Chef daemon ${server.daemonVersion}, protocol ${server.protocolVersion}`;
+      return [
+        newerThanApp(server)
+          ? "It runs a newer version than this app"
+          : "It runs an older version. Update Chef on the server",
+      ];
+    case "off":
+      return ["Still paired"];
+    case "connecting":
+      return [];
+  }
+}
+
+export type ServerFix = "retry" | "pair" | "update" | "turn-on";
+
+export function serverFix(server: ServerInfo): ServerFix | null {
+  if (server.id === localServerId)
+    return server.status === "offline" || server.status === "incompatible" ? "retry" : null;
+
+  switch (server.status) {
+    case "offline":
+      return "retry";
+    case "refused":
+      return "pair";
+    case "incompatible":
+      return newerThanApp(server) ? "update" : "retry";
+    case "off":
+      return "turn-on";
+    case "connected":
+    case "connecting":
+      return null;
+  }
 }

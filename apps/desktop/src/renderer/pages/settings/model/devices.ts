@@ -64,10 +64,6 @@ export const unsupportedMessage =
 
 const networkNames: Record<OverlayNetwork, string> = { netbird: "NetBird", tailscale: "Tailscale" };
 
-export function networkName(network: OverlayNetwork | null | undefined): string {
-  return network ? networkNames[network] : "the overlay network";
-}
-
 export function address(host: string, port: number): string {
   return `${host.includes(":") ? `[${host}]` : host}:${port}`;
 }
@@ -107,55 +103,94 @@ export type ScopeOption = {
   readonly scope: CommandScope;
   readonly label: string;
   readonly description: string;
-  readonly sensitive: boolean;
   readonly locked: boolean;
 };
 
-export const sensitiveScopes: ReadonlyArray<CommandScope> = ["git", "terminal", "admin"];
-
-export const defaultScopes: ReadonlyArray<CommandScope> = ["read", "operate"];
-
 const scopeOrder: ReadonlyArray<CommandScope> = ["read", "operate", "git", "terminal", "admin"];
 
-export function scopeOptions(machineName: string): ReadonlyArray<ScopeOption> {
+export function scopeOptions(here: string): ReadonlyArray<ScopeOption> {
   return [
     {
       scope: "read",
       label: "Read",
-      description: "Missions, transcripts, diffs, pull requests and usage.",
-      sensitive: false,
+      description: "Missions, diffs, pull requests and usage.",
       locked: true,
     },
     {
       scope: "operate",
       label: "Operate",
-      description:
-        "Prompts, approvals, starting and stopping runs, drafts, opening and editing files.",
-      sensitive: false,
+      description: "Prompts, approvals, missions and files.",
       locked: false,
     },
     {
       scope: "git",
       label: "Git",
-      description: "Commit, push, create and merge pull requests.",
-      sensitive: true,
+      description: "Commit, push, open and merge pull requests.",
       locked: false,
     },
     {
       scope: "terminal",
       label: "Terminal",
-      description: `Open a shell on ${machineName} and run any command.`,
-      sensitive: true,
+      description: `Run any command on ${here}.`,
       locked: false,
     },
     {
       scope: "admin",
-      label: "Admin",
-      description: "Every command, including projects, provider accounts and skills.",
-      sensitive: true,
+      label: "Settings",
+      description: "Projects, accounts, skills and every other command.",
       locked: false,
     },
   ];
+}
+
+export type AccessKey = "read" | "operate" | "full" | "custom";
+
+export type AccessPreset = {
+  readonly key: Exclude<AccessKey, "custom">;
+  readonly label: string;
+  readonly summary: string;
+  readonly scopes: ReadonlyArray<CommandScope>;
+};
+
+export const accessPresets: ReadonlyArray<AccessPreset> = [
+  { key: "read", label: "Only read", summary: "Can only read", scopes: ["read"] },
+  {
+    key: "operate",
+    label: "Read and operate",
+    summary: "Can read and operate",
+    scopes: ["read", "operate"],
+  },
+  { key: "full", label: "Full access", summary: "Full access", scopes: scopeOrder },
+];
+
+export function accessDescription(key: AccessPreset["key"], here: string): string {
+  switch (key) {
+    case "read":
+      return "Missions, diffs, pull requests and usage.";
+    case "operate":
+      return "Also send prompts, approve, start and stop missions, and edit files.";
+    case "full":
+      return `Also Git, a terminal on ${here}, and settings.`;
+  }
+}
+
+function presetOf(scopes: ReadonlyArray<CommandScope>): AccessPreset | undefined {
+  return accessPresets.find((preset) => sameAccess(preset.scopes, scopes));
+}
+
+export function accessKey(scopes: ReadonlyArray<CommandScope>): AccessKey {
+  return presetOf(scopes)?.key ?? "custom";
+}
+
+export function accessSummary(scopes: ReadonlyArray<CommandScope>): string {
+  const preset = presetOf(scopes);
+
+  if (preset) return preset.summary;
+
+  return `Custom access: ${scopeOptions("")
+    .filter((option) => scopes.includes(option.scope))
+    .map((option) => option.label.toLowerCase())
+    .join(", ")}`;
 }
 
 export function toggleScope(
@@ -171,10 +206,6 @@ export function toggleScope(
   next.add("read");
 
   return scopeOrder.filter((entry) => next.has(entry));
-}
-
-export function isSensitive(scope: CommandScope): boolean {
-  return sensitiveScopes.includes(scope);
 }
 
 export type Countdown = {
@@ -196,14 +227,13 @@ export function countdown(offer: PairingOffer, now: number): Countdown {
   };
 }
 
-export type DeviceKind = "phone" | "phone-island" | "tablet" | "computer";
+export type DeviceKind = "phone" | "tablet" | "computer";
 
 export function deviceKind(device: Device): DeviceKind {
   const model = device.platform?.model ?? "";
 
   if (/ipad|tablet|tab\b/i.test(model)) return "tablet";
-  if (device.platform?.os === "ios") return "phone-island";
-  if (device.platform?.os === "android") return "phone";
+  if (device.platform?.os === "ios" || device.platform?.os === "android") return "phone";
 
   return device.clientKind === "mobile" ? "phone" : "computer";
 }
@@ -230,17 +260,13 @@ export function modelLabel(platform: DevicePlatform | null): string | null {
   if (!platform) return null;
   const os = osLabel(platform);
 
-  return platform.model ? `${platform.model} · ${os}` : os;
+  return platform.model ? `${platform.model}, ${os}` : os;
 }
 
 export type DeviceStatus = { readonly online: boolean; readonly text: string };
 
 export function deviceStatus(device: Device, now: number): DeviceStatus {
-  if (device.online)
-    return {
-      online: true,
-      text: device.lastSeenIp ? `Online via ${device.lastSeenIp}` : "Online",
-    };
+  if (device.online) return { online: true, text: "Online" };
 
   return {
     online: false,
@@ -250,67 +276,40 @@ export function deviceStatus(device: Device, now: number): DeviceStatus {
   };
 }
 
-export function deviceDetails(device: Device, now: number): ReadonlyArray<string> {
-  const os = osLabel(device.platform);
-
-  return [
-    deviceStatus(device, now).text,
-    ...(os ? [os] : []),
-    `paired ${formatMoment(device.createdAt, now)}`,
-  ];
+export function removeDescription(here: string): string {
+  return `It loses access to ${here} now. Missions keep running here. To use it again, pair it again.`;
 }
 
-export function isPhone(device: Device): boolean {
-  return deviceKind(device) !== "computer";
-}
-
-export function revokeDescription(device: Device, machineName: string): string {
-  const what = deviceKind(device) === "tablet" ? "tablet" : isPhone(device) ? "phone" : "device";
-  const connections = device.scopes.includes("terminal")
-    ? "its open connections close, terminal included"
-    : "its open connections close";
-
-  return `Its token stops working now and ${connections}. Missions keep running on ${machineName}. To use this ${what} again, pair it again.`;
-}
-
-export function stopListeningWarning(
-  devices: ReadonlyArray<Device>,
-  machineName: string,
-): string | null {
+export function stopConnectionsWarning(devices: ReadonlyArray<Device>): string | null {
   if (devices.length === 0) return null;
-  const count =
-    devices.length === 1
-      ? `1 paired device loses access to ${machineName}`
-      : `${devices.length} paired devices lose access to ${machineName}`;
-
   const online = devices.filter((device) => device.online).map((device) => device.name);
   const connected =
     online.length === 0
       ? ""
       : online.length === 1
-        ? `, and ${online[0]} is connected right now`
+        ? `${online[0]} is connected and will be cut off. `
         : online.length === 2
-          ? `, and ${online[0]} and ${online[1]} are connected right now`
-          : `, and ${online.length} of them are connected right now`;
+          ? `${online[0]} and ${online[1]} are connected and will be cut off. `
+          : `${online.length} devices are connected and will be cut off. `;
 
   const stay =
     devices.length === 1
-      ? "It stays paired and reconnects when you turn this back on."
-      : "They stay paired and reconnect when you turn this back on.";
+      ? "Your device stays paired and connects again when you turn this back on."
+      : `All ${devices.length} devices stay paired and connect again when you turn this back on.`;
 
-  return `${count}${connected}. ${stay}`;
+  return `${connected}${stay}`;
 }
 
-export type NetworkOptionKey = "netbird" | "tailscale" | "loopback" | "lan";
+export type NetworkOptionKey = "netbird" | "tailscale" | "loopback";
 
 export type NetworkOption = {
   readonly key: NetworkOptionKey;
   readonly label: string;
   readonly host: string | null;
   readonly selectable: boolean;
-  readonly badge: "Detected" | "Not running" | "Not offered" | null;
+  readonly badge: "Detected" | "Not running" | null;
   readonly description: string;
-  readonly interfaceName: string | null;
+  readonly reach: string;
 };
 
 const loopbackHost = "127.0.0.1";
@@ -333,13 +332,13 @@ function overlayOption(
       host: null,
       selectable: false,
       badge: "Not running",
-      description: `Start ${name} on ${here} to listen on its 100.x address.`,
-      interfaceName: null,
+      description: `Start ${name} on ${here} to use it.`,
+      reach: `Start ${name} on ${here} to use it.`,
     };
 
-  const where = candidate.interfaceName ? `Interface ${candidate.interfaceName}. ` : "";
-
-  const tunnel = network === "netbird" ? "the WireGuard tunnel" : "the tailnet";
+  const confirmation = isPrivateOverlayHost(candidate.host)
+    ? ""
+    : ` The other device asks you to confirm that ${candidate.host} is your ${name} address.`;
 
   return {
     key: network,
@@ -347,8 +346,8 @@ function overlayOption(
     host: candidate.host,
     selectable: true,
     badge: "Detected",
-    description: `${where}Plain http is accepted here: traffic stays in ${tunnel}.`,
-    interfaceName: candidate.interfaceName,
+    description: `Encrypted. The other device needs ${name} too, on the same network.${confirmation}`,
+    reach: `Encrypted. Only devices on your ${name} network can connect.${confirmation}`,
   };
 }
 
@@ -365,28 +364,18 @@ export function networkOptions(
     overlayOption("tailscale", listener.candidates, here),
     {
       key: "loopback",
-      label: "Localhost behind an https proxy",
+      label: "Your own https address",
       host: loopbackHost,
       selectable: true,
       badge: null,
-      description: "",
-      interfaceName: null,
-    },
-    {
-      key: "lan",
-      label: "Local network",
-      host: null,
-      selectable: false,
-      badge: "Not offered",
-      description:
-        "A phone refuses plain http outside an overlay network. Put an https proxy in front instead.",
-      interfaceName: null,
+      description: "Through a reverse proxy or tailscale serve.",
+      reach: "Devices connect through your reverse proxy or tailscale serve.",
     },
   ];
 }
 
 export type ListenerChoice = {
-  readonly option: Exclude<NetworkOptionKey, "lan">;
+  readonly option: NetworkOptionKey;
   readonly port: number;
   readonly publicUrl: string;
 };
@@ -431,15 +420,10 @@ export function choiceHost(choice: ListenerChoice, listener: RemoteListener): st
   return networkOptions(listener).find((option) => option.key === choice.option)?.host ?? null;
 }
 
-export type ListenerSummary =
-  | { readonly kind: "unsupported"; readonly text: string }
-  | { readonly kind: "off"; readonly text: string; readonly address: string | null }
-  | {
-      readonly kind: "listening";
-      readonly address: string | null;
-      readonly fromEnvironment: boolean;
-    }
-  | { readonly kind: "unreachable"; readonly text: string; readonly network: string };
+export type ListenerSummary = {
+  readonly kind: "unsupported" | "off" | "listening" | "unreachable";
+  readonly text: string;
+};
 
 export function listenerSummary(access: RemoteAccess, here = "this Mac"): ListenerSummary {
   const { listener } = access;
@@ -448,59 +432,57 @@ export function listenerSummary(access: RemoteAccess, here = "this Mac"): Listen
     return { kind: "unsupported", text: `Off. ${unsupportedMessage}` };
 
   if (listener.state === "unreachable") {
-    const name = networkName(listenerNetwork(listener));
-    const gone = listener.host
-      ? `${listener.host} is gone${listener.unreachableSince ? ` since ${formatClock(listener.unreachableSince)}` : ""}.`
-      : "its address is gone.";
+    const network = listenerNetwork(listener);
 
     return {
       kind: "unreachable",
-      text: `${name === "the overlay network" ? "The overlay network" : name} is down on ${here}: ${gone}`,
-      network: name,
+      text: network
+        ? `On, but ${networkNames[network]} isn't running on ${here}.`
+        : `On, but ${listener.host ?? "its address"} isn't available on ${here}.`,
     };
   }
 
   if (listener.state === "listening")
     return {
       kind: "listening",
-      address:
-        listener.host && listener.port !== null ? address(listener.host, listener.port) : null,
-      fromEnvironment: listener.source === "env",
+      text:
+        listener.host && listener.port !== null
+          ? `On, at ${listener.publicUrl ?? address(listener.host, listener.port)}.`
+          : "On, at the address set by CHEF_DAEMON_TCP.",
     };
 
-  const choice = initialChoice(listener);
-  const host = choiceHost(choice, listener);
-
-  if (choice.option === "loopback")
-    return {
-      kind: "off",
-      text: `Off. When on, Chef listens on ${here} for an https proxy:`,
-      address: address(loopbackHost, choice.port),
-    };
-
-  return {
-    kind: "off",
-    text: `Off. When on, Chef uses ${networkNames[choice.option]}, detected on ${here}:`,
-    address: host ? address(host, choice.port) : null,
-  };
+  return { kind: "off", text: `Off. Only ${here} can use Chef here.` };
 }
 
-export function reaches(listener: RemoteListener): { address: string; via: string } | null {
+export function unreachableMessage(listener: RemoteListener): string {
+  const network = listenerNetwork(listener);
+  const since = listener.unreachableSince ? ` at ${formatClock(listener.unreachableSince)}` : "";
+
+  return `${network ? networkNames[network] : "The network"} stopped${since}. Chef resumes by itself when it's back.`;
+}
+
+export function reachedAddress(listener: RemoteListener): string | null {
   if (listener.state !== "listening") return null;
-  if (listener.publicUrl) return { address: listener.publicUrl, via: "through the https proxy" };
+  if (listener.publicUrl) return listener.publicUrl;
 
-  if (!listener.host || listener.port === null) return null;
-  const option = optionFor(listener.host, listener);
+  return listener.host && listener.port !== null ? address(listener.host, listener.port) : null;
+}
 
-  return {
-    address: address(listener.host, listener.port),
-    via:
-      option === "netbird" || option === "tailscale"
-        ? `on ${networkNames[option]}`
-        : listener.source === "env"
-          ? "from CHEF_DAEMON_TCP"
-          : "",
-  };
+export function pairingRequirement(listener: RemoteListener, here: string): string {
+  if (listener.publicUrl) return `The other device must be able to open ${listener.publicUrl}.`;
+  const network = listener.host ? optionFor(listener.host, listener) : null;
+
+  if (network === "loopback")
+    return `Only apps on ${here} can use this code until you add your https address.`;
+
+  if (network === null || !listener.host)
+    return "The other device must be able to open this address.";
+
+  const confirmation = isPrivateOverlayHost(listener.host)
+    ? ""
+    : ` It asks you to confirm that ${listener.host} is your ${networkNames[network]} address.`;
+
+  return `The other device must be on your ${networkNames[network]} network.${confirmation}`;
 }
 
 export const unsafeAddressMessage =
@@ -535,11 +517,13 @@ export type ListenerProblem = {
 };
 
 export function portInUseMessage(details: PortInUse): string {
-  const holder = [details.processName, details.pid === null ? null : `pid ${details.pid}`]
-    .filter((part) => part !== null)
-    .join(", ");
+  const holder = details.processName
+    ? `${details.processName}${details.pid === null ? "" : ` (pid ${details.pid})`}`
+    : details.pid === null
+      ? "Another app"
+      : `Another app (pid ${details.pid})`;
 
-  return `Port ${details.port} is already in use on ${details.host}${holder ? ` (${holder})` : ""}. Pick another port, then turn listening on.`;
+  return `${holder} already uses port ${details.port}. Choose another one.`;
 }
 
 export function listenerProblem(cause: unknown): ListenerProblem {
@@ -577,86 +561,64 @@ export function parsePort(value: string): number | null {
   return port >= 1 && port <= 65535 ? port : null;
 }
 
-export type PairingState =
-  | { readonly stage: "access"; readonly scopes: ReadonlyArray<CommandScope> }
-  | { readonly stage: "creating"; readonly scopes: ReadonlyArray<CommandScope> }
-  | {
-      readonly stage: "failed";
-      readonly scopes: ReadonlyArray<CommandScope>;
-      readonly message: string;
-    }
-  | {
-      readonly stage: "offer";
-      readonly scopes: ReadonlyArray<CommandScope>;
-      readonly started: PairingStarted;
-    }
-  | {
-      readonly stage: "expired";
-      readonly scopes: ReadonlyArray<CommandScope>;
-      readonly started: PairingStarted;
-    }
-  | {
-      readonly stage: "connected";
-      readonly scopes: ReadonlyArray<CommandScope>;
-      readonly started: PairingStarted;
-      readonly device: Device;
-    };
+export type PairingStep =
+  | { readonly stage: "idle" }
+  | { readonly stage: "creating" }
+  | { readonly stage: "failed"; readonly message: string }
+  | { readonly stage: "offer"; readonly started: PairingStarted }
+  | { readonly stage: "expired"; readonly started: PairingStarted }
+  | { readonly stage: "connected"; readonly device: Device };
+
+export type PairingState = {
+  readonly access: ReadonlyArray<CommandScope>;
+  readonly step: PairingStep;
+};
 
 export type PairingEvent =
-  | { readonly type: "toggle-scope"; readonly scope: CommandScope; readonly checked: boolean }
-  | { readonly type: "create" }
+  | { readonly type: "create"; readonly scopes: ReadonlyArray<CommandScope> }
   | { readonly type: "started"; readonly started: PairingStarted }
   | { readonly type: "failed"; readonly message: string }
   | { readonly type: "change"; readonly change: PairingChange }
-  | { readonly type: "tick"; readonly now: number }
-  | { readonly type: "change-access" }
-  | { readonly type: "reset" };
+  | { readonly type: "tick"; readonly now: number };
 
-export const initialPairing: PairingState = { stage: "access", scopes: defaultScopes };
+export function initialPairing(replacing: Device | null = null): PairingState {
+  return { access: replacing?.scopes ?? ["read", "operate"], step: { stage: "idle" } };
+}
 
 export function pairingReducer(state: PairingState, event: PairingEvent): PairingState {
+  const { step } = state;
+
   switch (event.type) {
-    case "toggle-scope":
-      return state.stage === "access" || state.stage === "failed"
-        ? { stage: "access", scopes: toggleScope(state.scopes, event.scope, event.checked) }
-        : state;
     case "create":
-      return state.stage === "access" || state.stage === "failed" || state.stage === "expired"
-        ? { stage: "creating", scopes: state.scopes }
-        : state;
+      return { access: event.scopes, step: { stage: "creating" } };
     case "started":
-      return state.stage === "creating"
-        ? { stage: "offer", scopes: state.scopes, started: event.started }
+      return step.stage === "creating"
+        ? { ...state, step: { stage: "offer", started: event.started } }
         : state;
     case "failed":
-      return state.stage === "creating"
-        ? { stage: "failed", scopes: state.scopes, message: event.message }
+      return step.stage === "creating"
+        ? { ...state, step: { stage: "failed", message: event.message } }
         : state;
     case "change": {
-      if (state.stage !== "offer" || event.change.offer.id !== state.started.offer.id) return state;
+      if (step.stage !== "offer" || event.change.offer.id !== step.started.offer.id) return state;
       if (event.change.status === "created") return state;
       if (event.change.status === "consumed")
-        return { ...state, stage: "connected", device: event.change.device };
+        return { ...state, step: { stage: "connected", device: event.change.device } };
 
-      return event.change.status === "expired" || event.change.status === "locked"
-        ? { ...state, stage: "expired" }
-        : { stage: "access", scopes: state.scopes };
+      return { ...state, step: { stage: "expired", started: step.started } };
     }
     case "tick":
-      return state.stage === "offer" && countdown(state.started.offer, event.now).expired
-        ? { ...state, stage: "expired" }
+      return step.stage === "offer" && countdown(step.started.offer, event.now).expired
+        ? { ...state, step: { stage: "expired", started: step.started } }
         : state;
-    case "change-access":
-      return state.stage === "offer" || state.stage === "expired"
-        ? { stage: "access", scopes: state.scopes }
-        : state;
-    case "reset":
-      return initialPairing;
   }
 }
 
-export function pendingOffer(state: PairingState): PairingOffer | null {
-  return state.stage === "offer" ? state.started.offer : null;
+export function sameAccess(
+  one: ReadonlyArray<CommandScope>,
+  other: ReadonlyArray<CommandScope>,
+): boolean {
+  return one.length === other.length && one.every((scope) => other.includes(scope));
 }
 
 export function offersAfter(

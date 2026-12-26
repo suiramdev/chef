@@ -8,11 +8,21 @@ import {
   RequestFailed,
   type TransportState,
 } from "@chef/client-runtime/connection";
-import { normalizeEnvironmentUrl, parsePairLink } from "@chef/client-runtime/links";
-import { openPairing, PairingFailed, pairingTarget } from "@chef/client-runtime/pairing";
+import {
+  normalizeEnvironmentUrl,
+  parsePairLink,
+  trustedOverlays,
+} from "@chef/client-runtime/links";
+import {
+  openPairing,
+  PairingFailed,
+  type PairingSession,
+  pairingTarget,
+} from "@chef/client-runtime/pairing";
 import {
   protocolVersion,
   type Command,
+  type CommandScope,
   type DevicePlatform,
   type Push,
   type Reply,
@@ -48,7 +58,24 @@ export type AddServerInput = {
   readonly address: string;
   readonly code: string;
   readonly name: string;
+  readonly netbirdHost?: string;
 };
+
+export type PreviewServerInput = Omit<AddServerInput, "name">;
+
+export type ServerField = "code" | "address";
+
+export type ServerPreview =
+  | {
+      readonly type: "found";
+      readonly url: string;
+      readonly name: string;
+      readonly machineName: string;
+      readonly platform: string;
+      readonly scopes: ReadonlyArray<CommandScope>;
+      readonly known: boolean;
+    }
+  | { readonly type: "refused"; readonly field: ServerField; readonly message: string };
 
 export type TokenVault = {
   readonly available: () => boolean;
@@ -79,14 +106,29 @@ export const AddServerRequest = Schema.Struct({
   address: Schema.String,
   code: Schema.String,
   name: Schema.String,
+  netbirdHost: Schema.optional(Schema.String),
 });
 
+export const PreviewServerRequest = Schema.Struct({
+  address: Schema.String,
+  code: Schema.String,
+  netbirdHost: Schema.optional(Schema.String),
+});
+
+export const decodePreviewServer = Schema.decodeUnknownSync(PreviewServerRequest);
 export const decodeAddServer = Schema.decodeUnknownSync(AddServerRequest);
 export const decodeServerId = Schema.decodeUnknownSync(Schema.String);
 export const decodeEnabled = Schema.decodeUnknownSync(Schema.Boolean);
 const decodeServerName = Schema.decodeUnknownOption(ServerName);
 
-export class ServerRequestFailed extends Error {}
+export class ServerRequestFailed extends Error {
+  constructor(
+    message: string,
+    readonly field: ServerField | null = null,
+  ) {
+    super(message);
+  }
+}
 
 type Entry = {
   stored: StoredServer;
@@ -106,8 +148,8 @@ function platform(): DevicePlatform {
   return { os: platformNames[process.platform] ?? "other", osVersion: release().slice(0, 64) };
 }
 
-function defaultName(url: string): string {
-  return new URL(url).hostname.slice(0, 64) || "Server";
+function serverName(machineName: string, url: string): string {
+  return machineName.trim().slice(0, 64) || new URL(url).hostname.slice(0, 64) || "Server";
 }
 
 const statuses: Record<TransportState, ServerStatus> = {
@@ -175,42 +217,39 @@ export class Servers {
     });
   }
 
+  preview(input: PreviewServerInput): Promise<ServerPreview> {
+    return this.open(input).then(
+      (session): ServerPreview => {
+        session.close();
+        const { machine, scopes } = session.preview;
+        const known = this.known(session.url);
+
+        return {
+          type: "found",
+          url: session.url,
+          name: known?.stored.name ?? serverName(machine.name, session.url),
+          machineName: machine.name,
+          platform: machine.platform,
+          scopes,
+          known: known !== undefined,
+        };
+      },
+      (cause: unknown): ServerPreview => {
+        if (cause instanceof ServerRequestFailed && cause.field)
+          return { type: "refused", field: cause.field, message: cause.message };
+
+        throw cause;
+      },
+    );
+  }
+
   async add(input: AddServerInput): Promise<ServerInfo> {
-    const link = parsePairLink(input.code);
-    const url = link?.url ?? normalizeEnvironmentUrl(input.address);
+    const chosen = input.name.trim();
 
-    if (link?.kind === "token")
-      throw new ServerRequestFailed(
-        "This link carries a token, not a pairing code. Run chef-daemon pair on the server for a new code.",
-      );
+    if (chosen !== "" && Option.isNone(decodeServerName(chosen)))
+      throw new ServerRequestFailed("Use a name of 64 characters or fewer.");
 
-    if (!url)
-      throw new ServerRequestFailed("Enter the server's address, like https://chef.example.com.");
-
-    const target = link ?? pairingTarget(url, input.code);
-
-    if (!target)
-      throw new ServerRequestFailed(
-        "Enter the 8-character code from chef-daemon pair, like 7KQM-4XPD, or paste its link.",
-      );
-
-    if (!this.options.vault.available())
-      throw new ServerRequestFailed(
-        "Chef can't store a server's token on this computer: the system keychain isn't available.",
-      );
-
-    const name =
-      input.name.trim() === ""
-        ? defaultName(url)
-        : Option.getOrUndefined(decodeServerName(input.name.trim()));
-
-    if (name === undefined) throw new ServerRequestFailed("Use a name of 64 characters or fewer.");
-
-    const session = await openPairing(target, {
-      client: { kind: "desktop", version: this.options.appVersion },
-    }).catch((cause: Error) => {
-      throw new ServerRequestFailed(pairingMessage(cause));
-    });
+    const session = await this.open(input);
 
     const paired = await session
       .pair({
@@ -219,14 +258,17 @@ export class Servers {
         platform: platform(),
       })
       .catch((cause: Error) => {
-        throw new ServerRequestFailed(pairingMessage(cause));
+        throw pairingFailure(cause);
       });
 
-    const existing = [...this.entries.values()].find((entry) => entry.stored.url === target.url);
+    const existing = this.known(session.url);
     const stored: StoredServer = {
       id: existing?.stored.id ?? this.mintId(),
-      name: existing && input.name.trim() === "" ? existing.stored.name : name,
-      url: target.url,
+      name:
+        chosen === ""
+          ? (existing?.stored.name ?? serverName(paired.machine.name, session.url))
+          : chosen,
+      url: session.url,
       enabled: true,
       sealedToken: this.options.vault.seal(paired.route.token),
     };
@@ -322,6 +364,49 @@ export class Servers {
     for (const entry of this.entries.values()) this.disconnect(entry);
   }
 
+  private known(url: string): Entry | undefined {
+    return [...this.entries.values()].find((entry) => entry.stored.url === url);
+  }
+
+  private async open(input: PreviewServerInput): Promise<PairingSession & { url: string }> {
+    const link = parsePairLink(input.code);
+    const url = link?.url ?? normalizeEnvironmentUrl(input.address);
+
+    if (link?.kind === "token")
+      throw new ServerRequestFailed(
+        "This link carries a token, not a pairing code. Run chef-daemon pair on the server for a new code.",
+        "code",
+      );
+
+    if (!url)
+      throw new ServerRequestFailed(
+        "Enter the server's address, like https://chef.example.com.",
+        "address",
+      );
+
+    const target = link ?? pairingTarget(url, input.code);
+
+    if (!target)
+      throw new ServerRequestFailed(
+        "Enter the 8-character code from chef-daemon pair, like 7KQM-4XPD, or paste its link.",
+        "code",
+      );
+
+    if (!this.options.vault.available())
+      throw new ServerRequestFailed(
+        "Chef can't store a server's token on this computer: the system keychain isn't available.",
+      );
+
+    const session = await openPairing(target, {
+      client: { kind: "desktop", version: this.options.appVersion },
+      overlayDomains: trustedOverlays({ url: target.url, netbirdHost: input.netbirdHost }, []),
+    }).catch((cause: Error) => {
+      throw pairingFailure(cause);
+    });
+
+    return { ...session, url: target.url };
+  }
+
   private info(id: string): ServerInfo {
     const found = this.list().find((server) => server.id === id);
 
@@ -351,8 +436,7 @@ export class Servers {
 
     if (Result.isFailure(opened)) {
       entry.state = "unauthorized";
-      entry.detail =
-        "Chef couldn't read this server's token from the keychain. Add the server again.";
+      entry.detail = "Chef couldn't read this server's token from the keychain.";
 
       this.options.changed();
 
@@ -434,16 +518,8 @@ function describe(
       () =>
         `This server speaks protocol ${connection.hello?.protocolVersion ?? "?"} (Chef daemon ${connection.hello?.daemonVersion ?? "unknown"}); this app speaks protocol ${protocolVersion}. Update Chef on one side.`,
     ),
-    Match.when(
-      "unauthorized",
-      () =>
-        "The server refused this computer's token. Remove the server and add it again with a new code.",
-    ),
-    Match.when(
-      "revoked",
-      () =>
-        "The server removed this computer from its devices. Remove the server and add it again with a new code.",
-    ),
+    Match.when("unauthorized", () => "The server refused this computer's token."),
+    Match.when("revoked", () => "The server removed this computer from its devices."),
     Match.when("offline", () =>
       detail === null || detail === "Connection lost"
         ? "Chef can't reach this server."
@@ -465,8 +541,17 @@ const pairingMessages: Partial<Record<PairingFailed["code"], string>> = {
     "Use https for this address. Plain http only works on this computer or a private network like Tailscale.",
 };
 
-function pairingMessage(cause: Error): string {
-  return cause instanceof PairingFailed
-    ? (pairingMessages[cause.code] ?? cause.message)
-    : cause.message;
+const addressFailures: ReadonlyArray<PairingFailed["code"]> = [
+  "unreachable",
+  "insecure-route",
+  "incompatible",
+];
+
+function pairingFailure(cause: Error): ServerRequestFailed {
+  if (!(cause instanceof PairingFailed)) return new ServerRequestFailed(cause.message);
+
+  return new ServerRequestFailed(
+    pairingMessages[cause.code] ?? cause.message,
+    addressFailures.includes(cause.code) ? "address" : "code",
+  );
 }

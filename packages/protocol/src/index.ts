@@ -1830,6 +1830,10 @@ function matchesDomain(host: string, domain: string): boolean {
   return suffix !== "" && (host === suffix || host.endsWith(`.${suffix}`));
 }
 
+export function isPrivateIpv4(host: string): boolean {
+  return /^(10\.\d{1,3}|172\.(1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}\.\d{1,3}$/.test(host);
+}
+
 export function isPrivateOverlayHost(
   hostname: string,
   overlayDomains: readonly string[] = [],

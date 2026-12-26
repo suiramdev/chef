@@ -9,7 +9,7 @@ export function PairingQr({ link, expired }: { link: string; expired: boolean })
 
   return (
     <div
-      className={`relative size-53 shrink-0 overflow-hidden rounded-xl ${expired ? "bg-muted" : ""}`}
+      className={`relative size-52 shrink-0 overflow-hidden rounded-xl ${expired ? "bg-muted" : ""}`}
       data-testid="pairing-qr"
     >
       <svg

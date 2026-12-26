@@ -28,11 +28,21 @@ async function freePort(): Promise<number> {
   return port;
 }
 
+type Phone = {
+  readonly states: TransportState[];
+  readonly connection: EnvironmentConnection;
+};
+
+const here = process.platform === "darwin" ? "this Mac" : "this computer";
+const shots = process.env.CHEF_DEVICES_SHOTS;
+const phones: Phone[] = [];
+const held: Array<Server | null> = [];
+
 async function openDevices(window: Page) {
   await openMoreLink(window, "Settings");
-  await window.getByRole("link", { name: "Devices", exact: true }).click();
+  await window.getByRole("link", { name: "Connections", exact: true }).click();
 
-  await expect(window.getByRole("heading", { name: "Devices", level: 1 })).toBeVisible();
+  await expect(window.getByRole("heading", { name: "Connections", level: 1 })).toBeVisible();
 }
 
 async function settle(window: Page) {
@@ -46,33 +56,174 @@ async function settle(window: Page) {
   );
 }
 
-test("Settings > Devices shows the first-run state", async () => {
+test("Settings > Connections shows the first-run state", async () => {
   await withDesktop(async (desktop) => {
     const window = await desktop.launch({ CHEF_DAEMON_LOOPBACK_ONLY: "1" });
 
     await openDevices(window);
 
-    const machine = window.getByText(/Phones and computers that use Chef on/);
-
-    await expect(machine).toBeVisible();
     await expect(
-      window.getByText("No device yet. Turn on Listen on the network below", { exact: false }),
+      window.getByText(`Phones and computers that can use Chef on ${here}.`),
     ).toBeVisible();
 
-    await expect(window.getByRole("button", { name: "Pair a device" })).toBeDisabled();
-    await expect(window.getByRole("switch", { name: "Listen on the network" })).not.toBeChecked();
+    await expect(window.getByText("No devices yet")).toBeVisible();
+    await expect(
+      window.getByRole("switch", { name: "Let paired devices connect" }),
+    ).not.toBeChecked();
+
     await expect(window.getByTestId("listener-status")).toHaveText(
-      "Off. When on, Chef listens on this computer for an https proxy:127.0.0.1:8787",
+      `Off. Only ${here} can use Chef here.`,
     );
 
-    await expect(
-      window.getByText("The phone needs the Chef app, and NetBird or Tailscale"),
-    ).toBeVisible();
-
-    await window.getByRole("link", { name: "Devices", exact: true }).focus();
+    await window.getByRole("link", { name: "Connections", exact: true }).focus();
     await window.keyboard.press("Enter");
 
-    await expect(window).toHaveURL(/#\/settings\/devices$/);
+    await expect(window).toHaveURL(/#\/settings\/connections$/);
+
+    for (const old of ["devices", "servers"]) {
+      await window.evaluate((page) => {
+        location.hash = `#/settings/${page}`;
+      }, old);
+
+      await expect(window).toHaveURL(/#\/settings\/connections$/);
+    }
+
+    await desktop.close();
+  });
+});
+
+test("Pair a device turns connections on first, then shows a code for the chosen address", async () => {
+  const port = await freePort();
+
+  held.push(await holdPort(8787));
+
+  await withDesktop(async (desktop) => {
+    const window = await desktop.launch({ CHEF_DAEMON_LOOPBACK_ONLY: "1" });
+    const shot = async (name: string) => {
+      if (!shots) return;
+      await settle(window);
+      await desktop.screenshot(path.join(shots, `${name}.png`));
+    };
+
+    await openDevices(window);
+    await shot("devices-first-run");
+    await window.getByRole("button", { name: "Pair a device" }).click();
+
+    const network = window.getByRole("dialog", { name: `Let devices connect to ${here}?` });
+    const dialog = window.getByRole("dialog");
+
+    await expect(network).toContainText("Chef found no private network.");
+    await expect(dialog.getByRole("radio", { name: /^Your own https address/ })).toBeChecked();
+    await expect(dialog.getByRole("radio", { name: /^NetBird/ })).toBeDisabled();
+    await expect(dialog.getByRole("radio", { name: /^Tailscale/ })).toBeDisabled();
+
+    const next = dialog.getByRole("button", { name: "Turn on and show code" });
+
+    await next.click();
+
+    await expect(dialog.getByRole("alert")).toContainText("Enter the https address");
+
+    await dialog.getByRole("textbox", { name: "Https address" }).fill("https://chef.example.com");
+    await next.click();
+
+    await expect(dialog.getByRole("alert")).toContainText("already uses port 8787");
+
+    await shot("devices-pair-network");
+    await dialog.getByLabel("Port").fill(String(port));
+    await next.click();
+
+    await expect(dialog.getByRole("img", { name: "Pairing QR code" })).toBeVisible();
+    await expect(dialog.getByTestId("pairing-typed")).toHaveCount(0);
+
+    await dialog.getByRole("button", { name: /^More options/ }).click();
+
+    await expect(dialog.getByTestId("pairing-typed")).toContainText("https://chef.example.com");
+
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+
+    await expect(dialog).toBeHidden();
+    await expect(window.getByTestId("listener-status")).toHaveText(
+      "On, at https://chef.example.com.",
+    );
+
+    await desktop.close();
+  });
+});
+
+async function detectTailscale(desktop: { application(): ElectronApplication }, host: string) {
+  await desktop.application().evaluate(({ BrowserWindow, ipcMain }, overlay) => {
+    const registry = Object.getOwnPropertyDescriptor(ipcMain, "_invokeHandlers")?.value;
+
+    if (!(registry instanceof Map))
+      throw new Error("Electron no longer exposes its invoke handlers");
+
+    const candidate = {
+      host: overlay,
+      kind: "overlay",
+      network: "tailscale",
+      interfaceName: "utun9",
+      label: "Tailscale",
+    };
+
+    for (const window of BrowserWindow.getAllWindows())
+      window.webContents.ipc.handle("chef:command", async (event, command) => {
+        const enabling = command.type === "enable-remote-listener" && command.host === overlay;
+        const reply = await registry.get("chef:command")(
+          event,
+          enabling ? { ...command, host: "127.0.0.1" } : command,
+        );
+
+        if (!reply?.listener) return reply;
+
+        return {
+          ...reply,
+          listener: {
+            ...reply.listener,
+            host: enabling ? overlay : reply.listener.host,
+            candidates: [...reply.listener.candidates, candidate],
+          },
+        };
+      });
+  }, host);
+}
+
+test("the first pairing only asks to confirm when one network is detected", async () => {
+  const port = await freePort();
+
+  await withDesktop(async (desktop) => {
+    const window = await desktop.launch({ CHEF_DAEMON_LOOPBACK_ONLY: "1" });
+
+    await detectTailscale(desktop, "100.92.41.17");
+    await openDevices(window);
+    await window.getByRole("button", { name: "Pair a device" }).click();
+
+    const dialog = window.getByRole("dialog");
+    const settings = dialog.getByRole("button", { name: /^Network and port/ });
+
+    await expect(dialog).toContainText("Through Tailscale");
+    await expect(settings).toHaveAttribute("aria-expanded", "false");
+    await expect(dialog.getByRole("radio")).toHaveCount(0);
+
+    if (shots) {
+      await settle(window);
+      await desktop.screenshot(path.join(shots, "devices-pair-detected.png"));
+    }
+
+    await settings.click();
+
+    await expect(dialog.getByRole("radio", { name: /^Tailscale/ })).toBeChecked();
+
+    if (shots) {
+      await settle(window);
+      await desktop.screenshot(path.join(shots, "devices-pair-detected-open.png"));
+    }
+
+    await dialog.getByLabel("Port").fill(String(port));
+    await dialog.getByRole("button", { name: "Turn on and show code" }).click();
+
+    await expect(dialog.getByRole("heading", { name: "Pair a device" })).toBeVisible();
+    await expect(dialog).toContainText("The other device must be on your Tailscale network.");
+    await expect(dialog.getByRole("img", { name: "Pairing QR code" })).toBeVisible();
 
     await desktop.close();
   });
@@ -89,20 +240,18 @@ test("CHEF_DAEMON_TCP listening opens the pair dialog with its access rules, all
 
     await openDevices(window);
 
-    const listen = window.getByRole("switch", { name: "Listen on the network" });
+    const listen = window.getByRole("switch", { name: "Let paired devices connect" });
 
     await expect(listen).toBeChecked();
     await expect(listen).toBeDisabled();
     await expect(window.getByText("From CHEF_DAEMON_TCP")).toBeVisible();
-    await expect(window.getByTestId("listener-status")).toHaveText(
-      `Listening on 127.0.0.1:${port}`,
-    );
+    await expect(window.getByTestId("listener-status")).toHaveText(`On, at 127.0.0.1:${port}.`);
 
     const pair = window.getByRole("button", { name: "Pair a device" });
 
     await expect(pair).toBeEnabled();
 
-    await window.getByRole("link", { name: "Devices", exact: true }).focus();
+    await window.getByRole("link", { name: "Connections", exact: true }).focus();
 
     const focused = () => pair.evaluate((node) => node === document.activeElement);
 
@@ -116,40 +265,64 @@ test("CHEF_DAEMON_TCP listening opens the pair dialog with its access rules, all
 
     await expect(dialog).toBeVisible();
 
-    const read = dialog.getByRole("checkbox", { name: /^Read/ });
-    const operate = dialog.getByRole("checkbox", { name: /^Operate/ });
-    const terminal = dialog.getByRole("checkbox", { name: /^Terminal/ });
+    const options = dialog.getByRole("button", { name: /^More options/ });
 
-    await expect(read).toBeChecked();
-    await expect(read).toBeDisabled();
-    await expect(operate).toBeChecked();
+    await expect(options).toHaveAccessibleName(/Can read and operate/);
+    await expect(options).toHaveAttribute("aria-expanded", "false");
 
-    for (const name of ["Git", "Terminal", "Admin"])
+    await options.focus();
+    await window.keyboard.press("Enter");
+
+    await expect(options).toHaveAttribute("aria-expanded", "true");
+
+    const code = dialog.getByTestId("pairing-code");
+    const access = dialog.getByRole("combobox", { name: "This device can" });
+
+    await expect(access).toHaveText("Read and operate");
+    await expect(code).toHaveText(/^[0-9A-Z]{4}-[0-9A-Z]{4}$/);
+
+    const first = await code.textContent();
+
+    await access.focus();
+    await window.keyboard.press("Enter");
+
+    await expect(window.getByRole("option", { name: /^Read and operate/ })).toBeFocused();
+
+    await window.keyboard.press("End");
+
+    await expect(window.getByRole("option", { name: /^Custom/ })).toBeFocused();
+
+    await window.keyboard.press("Enter");
+
+    const custom = window.getByRole("dialog", { name: "Custom access" });
+    const terminal = custom.getByRole("checkbox", { name: /^Terminal/ });
+
+    await expect(custom.getByRole("checkbox", { name: /^Read/ })).toBeDisabled();
+    await expect(custom.getByRole("checkbox", { name: /^Operate/ })).toBeChecked();
+
+    for (const name of ["Git", "Terminal", "Settings"])
       await expect(
-        dialog.getByRole("checkbox", { name: new RegExp(`^${name}`) }),
+        custom.getByRole("checkbox", { name: new RegExp(`^${name}`) }),
       ).not.toBeChecked();
-
-    await expect(dialog.getByText("Sensitive", { exact: true })).toHaveCount(3);
 
     await terminal.focus();
     await window.keyboard.press("Space");
 
     await expect(terminal).toBeChecked();
 
-    await dialog.getByRole("button", { name: "Create code" }).click();
+    await window.keyboard.press("Enter");
 
-    const scan = window.getByRole("dialog", { name: "Scan with your phone" });
+    await expect(access).toHaveText("Custom");
+    await expect(code).toHaveText(/^[0-9A-Z]{4}-[0-9A-Z]{4}$/);
+    await expect(code).not.toHaveText(first ?? "");
 
-    await expect(scan).toBeVisible();
-    await expect(scan.getByTestId("pairing-code")).toHaveText(/^[0-9A-Z]{4}-[0-9A-Z]{4}$/);
-    await expect(scan).toContainText("Accessreadoperateterminal");
-    await expect(scan.locator("code")).toHaveText(
+    expect(await copyLink(window)).toMatch(
       new RegExp(`^chef://pair\\?env=http%3A%2F%2F127\\.0\\.0\\.1%3A${port}#cps_`),
     );
 
     await window.keyboard.press("Escape");
 
-    await expect(scan).toBeHidden();
+    await expect(dialog).toBeHidden();
     await expect(pair).toBeFocused();
 
     await desktop.close();
@@ -158,25 +331,45 @@ test("CHEF_DAEMON_TCP listening opens the pair dialog with its access rules, all
 
 async function holdPort(port: number): Promise<Server | null> {
   const server = createServer();
-  const listening = once(server, "listening").then(() => server);
-  const taken = once(server, "error").then(() => null);
+  const held = once(server, "listening").then(
+    () => server,
+    () => null,
+  );
 
   server.listen(port, "127.0.0.1");
 
-  return Promise.race([listening, taken]);
+  return held;
 }
 
-type Phone = {
-  readonly states: TransportState[];
-  readonly connection: EnvironmentConnection;
-};
+async function copyLink(window: Page): Promise<string> {
+  await window.evaluate(() => {
+    navigator.clipboard.writeText = async (text) => {
+      document.documentElement.dataset.copied = text;
+    };
+  });
+
+  await window.getByRole("dialog").getByRole("button", { name: "Copy link" }).click();
+
+  await expect(window.getByRole("button", { name: "Link copied" })).toBeVisible();
+
+  return window.evaluate(() => document.documentElement.dataset.copied ?? "");
+}
+
+async function openOptions(window: Page) {
+  const options = window.getByRole("button", { name: /^(More options|Type it instead)/ });
+
+  if ((await options.getAttribute("aria-expanded")) === "false") await options.click();
+}
 
 async function pairPhone(
   window: Page,
   input: { secretOrCode: "code" | "secret"; deviceName: string; platform: DevicePlatform },
 ) {
   const dialog = window.getByRole("dialog");
-  const link = parsePairLink((await dialog.locator("code").textContent()) ?? "");
+
+  await openOptions(window);
+
+  const link = parsePairLink(await copyLink(window));
 
   if (link?.kind !== "secret") throw new Error("Expected a one-time pairing link");
   const code = (await dialog.getByTestId("pairing-code").textContent()) ?? "";
@@ -189,6 +382,11 @@ async function pairPhone(
     deviceName: input.deviceName,
     platform: input.platform,
   });
+}
+
+async function chooseAccess(window: Page, name: string) {
+  await window.getByRole("combobox", { name: "This device can" }).click();
+  await window.getByRole("option", { name: new RegExp(`^${name}`) }).click();
 }
 
 function connectPhone(route: { url: string; token: string }): Phone {
@@ -221,9 +419,6 @@ async function shortenPairingTtl(desktop: { application(): ElectronApplication }
   }, seconds);
 }
 
-const phones: Phone[] = [];
-const held: Array<Server | null> = [];
-
 test.afterEach(() => {
   for (const phone of phones.splice(0)) phone.connection.stop();
   for (const server of held.splice(0)) server?.close();
@@ -231,7 +426,6 @@ test.afterEach(() => {
 
 test("a phone pairs, is renamed and revoked through the real daemon on loopback", async () => {
   test.setTimeout(300_000);
-  const shots = process.env.CHEF_DEVICES_SHOTS;
   const port = await freePort();
 
   held.push(await holdPort(8787));
@@ -261,32 +455,22 @@ test("a phone pairs, is renamed and revoked through the real daemon on loopback"
 
     await expect(window.getByTestId("machine-name")).toHaveText("mac-maison");
 
-    await window.getByRole("link", { name: "Devices", exact: true }).click();
+    await window.getByRole("link", { name: "Connections", exact: true }).click();
 
-    const listen = window.getByRole("switch", { name: "Listen on the network" });
+    const listen = window.getByRole("switch", { name: "Let paired devices connect" });
     const status = window.getByTestId("listener-status");
     const network = window.getByTestId("network-access");
     const pair = window.getByRole("button", { name: "Pair a device" });
     const rows = window.getByRole("list", { name: "Paired devices" }).getByTestId("device-row");
 
-    await expect(status).toHaveText(
-      "Off. When on, Chef listens on this computer for an https proxy:127.0.0.1:8787",
-    );
-
-    await expect(pair).toBeDisabled();
+    await expect(status).toHaveText(`Off. Only ${here} can use Chef here.`);
 
     await shot("desktop-d1-off");
 
     await listen.click();
 
-    await expect(network.getByRole("alert")).toContainText(
-      "Port 8787 is already in use on 127.0.0.1",
-    );
-
-    await expect(network.getByRole("alert")).toContainText(
-      "Pick another port, then turn listening on.",
-    );
-
+    await expect(network.getByRole("alert")).toContainText("already uses port 8787");
+    await expect(status).toHaveText("Off. Port 8787 isn't available.");
     await expect(listen).not.toBeChecked();
     await expect(network.getByLabel("Port")).toHaveAttribute("aria-invalid", "true");
 
@@ -297,32 +481,32 @@ test("a phone pairs, is renamed and revoked through the real daemon on loopback"
     await listen.click();
 
     await expect(listen).toBeChecked();
-    await expect(status).toHaveText(`Listening on 127.0.0.1:${port}`);
-    await expect(
-      network.getByRole("radio", { name: /^Localhost behind an https proxy/ }),
-    ).toBeChecked();
+    await expect(status).toHaveText(`On, at 127.0.0.1:${port}.`);
+    await expect(network.getByRole("combobox", { name: "Network" })).toHaveText(
+      "Your own https address",
+    );
 
-    await expect(network.getByRole("radio", { name: /^NetBird/ })).toBeDisabled();
-    await expect(network.getByRole("radio", { name: /^Local network/ })).toBeDisabled();
-    await expect(window.getByText("No device yet. Pair your phone with a QR code.")).toBeVisible();
+    await expect(window.getByText("No devices yet")).toBeVisible();
 
     await pair.click();
 
     const pairDialog = window.getByRole("dialog");
 
     await expect(pairDialog.getByRole("heading", { name: "Pair a device" })).toBeVisible();
-    await expect(pairDialog).toContainText(`Reaches 127.0.0.1:${port}`);
 
-    await shot("desktop-d3-access");
-    await pairDialog.getByRole("button", { name: "Create code" }).click();
+    await openOptions(window);
 
-    await expect(pairDialog.getByRole("heading", { name: "Scan with your phone" })).toBeVisible();
+    await expect(pairDialog.getByTestId("pairing-typed")).toContainText(`127.0.0.1:${port}`);
     await expect(pairDialog.getByTestId("pairing-countdown")).toHaveText(/^(5:00|4:5\d)$/);
     await expect(pairDialog.getByRole("img", { name: "Pairing QR code" })).toBeVisible();
-    await expect(pairDialog.getByTestId("pairing-code")).toHaveText(/^[0-9A-Z]{4}-[0-9A-Z]{4}$/);
-    await expect(pairDialog.getByText("Waiting for a scan")).toBeVisible();
+    await expect(pairDialog.getByText("Waiting for your device")).toBeVisible();
 
-    await shot("desktop-d4-qr");
+    await shot("desktop-d4-options");
+    await pairDialog.getByRole("combobox", { name: "This device can" }).click();
+    await shot("desktop-d3-access");
+    await window.getByRole("option", { name: /^Read and operate/ }).click();
+
+    await expect(pairDialog.getByText("Waiting for your device")).toBeVisible();
 
     const iphone = await pairPhone(window, {
       secretOrCode: "code",
@@ -337,8 +521,8 @@ test("a phone pairs, is renamed and revoked through the real daemon on loopback"
       pairDialog.getByRole("heading", { name: "iPhone de Romain is paired" }),
     ).toBeVisible();
 
-    await expect(pairDialog.getByLabel("Name on this computer")).toBeFocused();
-    await expect(pairDialog).toContainText("iPhone · iOS 26.0");
+    await expect(pairDialog.getByLabel("Name")).toBeFocused();
+    await expect(pairDialog).toContainText(`Can read and operate on ${here}.`);
 
     await shot("desktop-d5-connected");
     await pairDialog.getByRole("button", { name: "Done" }).click();
@@ -348,16 +532,20 @@ test("a phone pairs, is renamed and revoked through the real daemon on loopback"
 
     phones.push(connectPhone(iphone.route));
 
-    await expect(rows.nth(0)).toContainText("Online via 127.0.0.1");
-    await expect(rows.nth(0)).toContainText("iOS 26.0");
+    await expect(rows.nth(0)).toContainText("Online");
+    await expect(rows.nth(0)).toContainText("Can read and operate");
 
     await shot("desktop-d5-connected-real");
 
     await pair.click();
-    await pairDialog.getByRole("checkbox", { name: /^Terminal/ }).check();
-    await pairDialog.getByRole("button", { name: "Create code" }).click();
 
-    await expect(pairDialog.getByText("Waiting for a scan")).toBeVisible();
+    await expect(pairDialog.getByText("Waiting for your device")).toBeVisible();
+
+    await shot("desktop-d4-qr");
+    await openOptions(window);
+    await chooseAccess(window, "Full access");
+
+    await expect(pairDialog.getByText("Waiting for your device")).toBeVisible();
 
     const pixel = await pairPhone(window, {
       secretOrCode: "secret",
@@ -365,7 +553,7 @@ test("a phone pairs, is renamed and revoked through the real daemon on loopback"
       platform: { os: "android", osVersion: "16", model: "Pixel 8" },
     });
 
-    expect(pixel.device.scopes).toEqual(["read", "operate", "terminal"]);
+    expect(pixel.device.scopes).toEqual(["read", "operate", "git", "terminal", "admin"]);
 
     await expect(
       pairDialog.getByRole("heading", { name: "Pixel 8 (test) is paired" }),
@@ -378,9 +566,8 @@ test("a phone pairs, is renamed and revoked through the real daemon on loopback"
     phones.push(pixelPhone);
 
     await expect(rows).toHaveCount(2);
-    await expect(window.getByText("Online via 127.0.0.1")).toHaveCount(2);
-    await expect(rows.filter({ hasText: "Pixel 8 (test)" })).toContainText("Android 16");
-    await expect(rows.filter({ hasText: "Pixel 8 (test)" })).toContainText("terminal");
+    await expect(rows.filter({ hasText: "Online" })).toHaveCount(2);
+    await expect(rows.filter({ hasText: "Pixel 8 (test)" })).toContainText("Full access");
 
     await desktop.resize(1440, 1340);
     await shot("desktop-d2-on");
@@ -405,31 +592,55 @@ test("a phone pairs, is renamed and revoked through the real daemon on loopback"
     await expect(window.getByRole("button", { name: "Actions for iPhone cuisine" })).toBeFocused();
 
     await window.getByRole("button", { name: "Actions for Pixel 8 (test)" }).click();
-    await window.getByRole("menuitem", { name: "Revoke access…" }).click();
+    await window.getByRole("menuitem", { name: "Change access…" }).click();
 
-    const revoke = window.getByRole("alertdialog", { name: "Revoke Pixel 8 (test)?" });
+    await expect(
+      pairDialog.getByRole("heading", { name: "Change access for Pixel 8 (test)" }),
+    ).toBeVisible();
 
-    await expect(revoke).toContainText(
-      "Its token stops working now and its open connections close, terminal included. Missions keep running on mac-maison. To use this phone again, pair it again.",
-    );
+    await chooseAccess(window, "Only read");
 
-    await shot("desktop-d8-revoke");
-    await revoke.getByRole("button", { name: "Revoke Pixel 8 (test)" }).click();
+    await expect(pairDialog.getByText("Waiting for your device")).toBeVisible();
 
-    await expect(revoke).toBeHidden();
-    await expect(rows).toHaveCount(1);
+    await shot("desktop-d9-change-access");
+
+    const reader = await pairPhone(window, {
+      secretOrCode: "secret",
+      deviceName: "Pixel again",
+      platform: { os: "android", osVersion: "16", model: "Pixel 8" },
+    });
+
+    expect(reader.device.scopes).toEqual(["read"]);
+
+    await pairDialog.getByRole("button", { name: "Done" }).click();
+
+    await expect(rows).toHaveCount(2);
+    await expect(rows.filter({ hasText: "Pixel 8 (test)" })).toContainText("Can only read");
     await expect.poll(() => pixelPhone.connection.state).toBe("revoked");
+
+    await window.getByRole("button", { name: "Actions for Pixel 8 (test)" }).click();
+    await window.getByRole("menuitem", { name: "Remove device…" }).click();
+
+    const remove = window.getByRole("alertdialog", { name: "Remove Pixel 8 (test)?" });
+
+    await expect(remove).toContainText(`It loses access to ${here} now.`);
+
+    await shot("desktop-d8-remove");
+    await remove.getByRole("button", { name: "Remove device" }).click();
+
+    await expect(remove).toBeHidden();
+    await expect(rows).toHaveCount(1);
 
     await listen.click();
 
-    const stop = window.getByRole("alertdialog", { name: "Stop listening on the network?" });
+    const stop = window.getByRole("alertdialog", { name: "Stop letting devices connect?" });
 
     await expect(stop).toContainText(
-      "1 paired device loses access to mac-maison, and iPhone cuisine is connected right now. It stays paired and reconnects when you turn this back on.",
+      "iPhone cuisine is connected and will be cut off. Your device stays paired and connects again when you turn this back on.",
     );
 
     await shot("desktop-e4-stop-listening");
-    await stop.getByRole("button", { name: "Stop listening" }).click();
+    await stop.getByRole("button", { name: "Turn off" }).click();
 
     await expect(stop).toBeHidden();
     await expect(listen).not.toBeChecked();
@@ -438,35 +649,36 @@ test("a phone pairs, is renamed and revoked through the real daemon on loopback"
 
     await listen.click();
 
-    await expect(status).toHaveText(`Listening on 127.0.0.1:${port}`);
+    await expect(status).toHaveText(`On, at 127.0.0.1:${port}.`);
 
     phones[0]?.connection.retryNow();
 
-    await expect(rows.nth(0)).toContainText("Online via 127.0.0.1");
+    await expect(rows.nth(0)).toContainText("Online");
 
     await shortenPairingTtl(desktop, 30);
     await pair.click();
-    await pairDialog.getByRole("button", { name: "Create code" }).click();
 
     await expect(pairDialog.getByTestId("pairing-countdown")).toHaveText(/^0:[23]\d$/);
-    await expect(pairDialog.getByText("Nobody scanned this code")).toBeVisible({
+    await expect(pairDialog.getByText("Nobody used this code in time")).toBeVisible({
       timeout: 40_000,
     });
 
     await expect(pairDialog.getByRole("img", { name: "Expired pairing QR code" })).toBeVisible();
-    await expect(pairDialog).toContainText("A new one keeps the same access: read, operate.");
+    await expect(pairDialog.getByRole("button", { name: /^More options/ })).toHaveAccessibleName(
+      /Can read and operate/,
+    );
 
     await shot("desktop-e3-expired");
     await pairDialog.getByRole("button", { name: "New code" }).click();
 
-    await expect(pairDialog.getByText("Waiting for a scan")).toBeVisible();
+    await expect(pairDialog.getByText("Waiting for your device")).toBeVisible();
 
     await pairDialog.getByRole("button", { name: "Cancel" }).click();
 
     await expect(pairDialog).toBeHidden();
 
-    await network.getByLabel("Public https URL").fill("http://mac-maison.home.arpa");
-    await network.getByRole("button", { name: "Use this URL" }).click();
+    await network.getByLabel("Https address").fill("http://mac-maison.home.arpa");
+    await network.getByRole("button", { name: "Use this address" }).click();
 
     await expect(network.getByRole("alert")).toContainText(
       "A phone refuses plain http outside NetBird, Tailscale or localhost",
@@ -492,24 +704,22 @@ test("a phone pairs, is renamed and revoked through the real daemon on loopback"
     await desktop.resize(1440, 900);
     await openDevices(window);
 
-    const downNetwork = window.getByTestId("network-access");
+    const down = window.getByTestId("network-down");
 
-    await expect(downNetwork).toContainText("Unreachable");
+    await expect(down).toContainText(`Devices can't reach ${here}`);
+    await expect(down).toContainText(/The network stopped at \d\d:\d\d\./);
     await expect(window.getByTestId("listener-status")).toHaveText(
-      /^The overlay network is down on this computer: 100\.92\.41\.17 is gone since \d\d:\d\d\.$/,
+      `On, but 100.92.41.17 isn't available on ${here}.`,
     );
 
-    await expect(window.getByRole("button", { name: "Retry now" })).toBeVisible();
+    await shot("desktop-e5-unreachable");
+    await down.getByRole("button", { name: "Try again" }).click();
 
-    await shot("desktop-e5-unreachable", downNetwork);
-
-    await window.getByRole("button", { name: "Retry now" }).click();
-
-    await expect(downNetwork.getByRole("alert")).toHaveText(
+    await expect(down).toContainText(
       "100.92.41.17 isn't an address of this computer right now. Check that the overlay network is up.",
     );
 
-    await expect(window.getByRole("switch", { name: "Listen on the network" })).toBeChecked();
+    await expect(window.getByRole("switch", { name: "Let paired devices connect" })).toBeChecked();
 
     await desktop.close();
   });

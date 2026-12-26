@@ -1,81 +1,147 @@
-import type { CommandScope } from "@chef/protocol";
-import { IconGitBranch } from "@pixilui/icons/react/git-branch";
-import { IconGuardrail } from "@pixilui/icons/react/guardrail";
-import { IconMonitor } from "@pixilui/icons/react/monitor";
+import { Button } from "@chef/ui/components/button";
+import { IconCheck } from "@pixilui/icons/react/check";
+import { IconCopyCheck } from "@pixilui/icons/react/copy-check";
+import { IconLaptop } from "@pixilui/icons/react/laptop";
 import { IconSmartphone } from "@pixilui/icons/react/smartphone";
 import { IconTablet } from "@pixilui/icons/react/tablet";
-import { IconTerminal } from "@pixilui/icons/react/terminal";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 
-import { type Device, deviceKind, isSensitive } from "../model/devices";
+import { type Device, deviceKind } from "../model/devices";
 
-const sensitiveIcons: Partial<Record<CommandScope, typeof IconTerminal>> = {
-  git: IconGitBranch,
-  terminal: IconTerminal,
-  admin: IconGuardrail,
+export type StatusTone = "online" | "offline" | "warning" | "blocked";
+
+const toneClasses: Record<StatusTone, string> = {
+  online: "bg-diff-added-foreground",
+  offline: "bg-muted-foreground/60",
+  warning: "bg-diff-modified-foreground",
+  blocked: "bg-destructive",
 };
 
-export function ScopeChips({ scopes }: { scopes: ReadonlyArray<CommandScope> }) {
-  return (
-    <span className="inline-flex flex-wrap items-center gap-1">
-      {scopes.map((scope) => {
-        const Icon = sensitiveIcons[scope];
+export const rowIcon =
+  "grid size-8 shrink-0 place-items-center rounded-md border bg-muted/40 text-muted-foreground [&_svg]:size-4";
 
-        return (
-          <span
-            key={scope}
-            className={`inline-flex h-5 items-center gap-1 rounded-md px-1.5 text-xs font-medium ${
-              isSensitive(scope)
-                ? "bg-diff-modified-foreground/10 text-diff-modified-foreground"
-                : "bg-muted text-foreground"
-            }`}
-          >
-            {Icon && <Icon aria-hidden="true" className="size-3" />}
-            {scope}
-          </span>
-        );
-      })}
-    </span>
-  );
-}
-
-export function StatusDot({ tone }: { tone: "online" | "offline" | "warning" }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={`inline-block size-1.5 shrink-0 rounded-full ${
-        tone === "online"
-          ? "bg-diff-added-foreground"
-          : tone === "warning"
-            ? "bg-diff-modified-foreground"
-            : "bg-muted-foreground/60"
-      }`}
-    />
-  );
-}
-
-export function Tag({
+export function ConnectionStatus({
+  id,
   tone,
-  icon,
-  children,
+  parts,
 }: {
-  tone: "success" | "warning" | "muted";
-  icon?: ReactNode;
-  children: ReactNode;
+  id?: string;
+  tone: StatusTone;
+  parts: ReadonlyArray<string | null>;
 }) {
   return (
-    <span
-      className={`inline-flex h-5 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs font-medium [&_svg]:size-3 ${
-        tone === "success"
-          ? "bg-diff-added-foreground/10 text-diff-added-foreground"
-          : tone === "warning"
-            ? "bg-diff-modified-foreground/10 text-diff-modified-foreground"
-            : "border text-muted-foreground"
-      }`}
+    <div
+      id={id}
+      className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground"
     >
-      {icon}
-      {children}
-    </span>
+      <span
+        aria-hidden="true"
+        className={`inline-block size-1.5 shrink-0 rounded-full ${toneClasses[tone]}`}
+      />
+      {parts
+        .filter((part): part is string => Boolean(part))
+        .map((part, index) => (
+          <span key={part} className="inline-flex min-w-0 items-center gap-1.5 break-words">
+            {index > 0 && <span aria-hidden="true">·</span>}
+            {part}
+          </span>
+        ))}
+    </div>
+  );
+}
+
+function useCopy(value: string) {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<number>(undefined);
+
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  const copy = () =>
+    navigator.clipboard.writeText(value).then(
+      () => {
+        setCopied(true);
+        window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => setCopied(false), 2000);
+      },
+      () => toast.error("Couldn’t copy to the clipboard"),
+    );
+
+  return { copied, copy: () => void copy() };
+}
+
+export function CopyButton({ label, value }: { label: string; value: string }) {
+  const { copied, copy } = useCopy(value);
+
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      aria-label={copied ? `${label} copied` : `Copy ${label}`}
+      onClick={copy}
+    >
+      {copied ? <IconCheck aria-hidden="true" /> : <IconCopyCheck aria-hidden="true" />}
+    </Button>
+  );
+}
+
+export function CopyLinkButton({ link }: { link: string | null }) {
+  const { copied, copy } = useCopy(link ?? "");
+
+  return (
+    <Button type="button" variant="outline" size="sm" disabled={link === null} onClick={copy}>
+      {copied ? (
+        <IconCheck data-icon="inline-start" aria-hidden="true" />
+      ) : (
+        <IconCopyCheck data-icon="inline-start" aria-hidden="true" />
+      )}
+      {copied ? "Link copied" : "Copy link"}
+    </Button>
+  );
+}
+
+export function CommandLine({ label, command }: { label: string; command: string }) {
+  return (
+    <div className="flex min-w-0 items-start gap-2 rounded-lg bg-muted py-1.5 pr-1.5 pl-3">
+      <pre className="min-w-0 flex-1 py-1 font-mono text-xs wrap-anywhere whitespace-pre-wrap text-foreground">
+        {command}
+      </pre>
+      <CopyButton label={label} value={command} />
+    </div>
+  );
+}
+
+export function Summary({
+  rows,
+}: {
+  rows: ReadonlyArray<{
+    label: string;
+    value: string;
+    mono?: boolean;
+    copy?: boolean;
+    testId?: string;
+  }>;
+}) {
+  return (
+    <dl className="divide-y rounded-lg border text-sm">
+      {rows.map(({ label, value, mono, copy, testId }) => (
+        <div key={label} className="flex min-h-10 items-center gap-4 py-1 pr-1.5 pl-3">
+          <dt className="shrink-0 text-muted-foreground">{label}</dt>
+          <dd
+            className={`flex min-w-0 flex-1 items-center justify-end gap-1 text-right ${copy ? "" : "pr-1.5"}`}
+          >
+            <span
+              data-testid={testId}
+              className={`min-w-0 break-words ${mono ? "font-mono text-xs break-all" : ""}`}
+            >
+              {value}
+            </span>
+            {copy && <CopyButton label={label.toLowerCase()} value={value} />}
+          </dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -85,14 +151,8 @@ export function Mono({ children }: { children: ReactNode }) {
 
 export function DeviceIcon({ device }: { device: Device }) {
   const kind = deviceKind(device);
-  const Icon =
-    kind === "tablet"
-      ? IconTablet
-      : kind === "phone-island"
-        ? IconSmartphone
-        : kind === "phone"
-          ? IconSmartphone
-          : IconMonitor;
 
-  return <Icon />;
+  if (kind === "tablet") return <IconTablet />;
+
+  return kind === "phone" ? <IconSmartphone /> : <IconLaptop />;
 }

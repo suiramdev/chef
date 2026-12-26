@@ -10,8 +10,9 @@ import {
   type RemoteAccess,
   type RemoteListener,
   RemoteAccessError,
+  accessKey,
+  accessSummary,
   countdown,
-  deviceDetails,
   deviceKind,
   deviceStatus,
   initialChoice,
@@ -21,12 +22,14 @@ import {
   networkOptions,
   offersAfter,
   pairingReducer,
+  pairingRequirement,
   publicUrlProblem,
-  reaches,
-  revokeDescription,
+  reachedAddress,
+  removeDescription,
   scopeOptions,
-  stopListeningWarning,
+  stopConnectionsWarning,
   toggleScope,
+  unreachableMessage,
 } from "../src/renderer/pages/settings/model/devices";
 
 const at = (month: number, day: number, hour: number, minute: number) =>
@@ -124,56 +127,43 @@ const started: PairingStarted = {
 };
 
 describe("listener summary", () => {
-  test("off names the detected overlay address it would use", () => {
+  test("off says who can still use Chef", () => {
     expect(listenerSummary(access(off))).toEqual({
       kind: "off",
-      text: "Off. When on, Chef uses NetBird, detected on this Mac:",
-      address: "100.92.41.17:8787",
+      text: "Off. Only this Mac can use Chef here.",
     });
   });
 
-  test("off without an overlay falls back to localhost behind a proxy", () => {
-    const summary = listenerSummary(access({ ...off, candidates: [] }), "this computer");
-
-    expect(summary).toEqual({
-      kind: "off",
-      text: "Off. When on, Chef listens on this computer for an https proxy:",
-      address: "127.0.0.1:8787",
-    });
+  test("listening reports the address devices open", () => {
+    expect(listenerSummary(access(listening)).text).toBe("On, at 100.92.41.17:8787.");
+    expect(
+      listenerSummary(
+        access({ ...listening, host: "127.0.0.1", publicUrl: "https://mac-maison.ts.net" }),
+      ).text,
+    ).toBe("On, at https://mac-maison.ts.net.");
   });
 
-  test("listening reports the address", () => {
-    expect(listenerSummary(access(listening))).toEqual({
-      kind: "listening",
-      address: "100.92.41.17:8787",
-      fromEnvironment: false,
-    });
-  });
-
-  test("CHEF_DAEMON_TCP wins and is reported as the source", () => {
-    const summary = listenerSummary(access({ ...listening, source: "env" }));
-
-    expect(summary.kind === "listening" && summary.fromEnvironment).toBe(true);
-  });
-
-  test("unreachable names the overlay that went down and since when", () => {
+  test("unreachable names the network that went down and since when", () => {
     const down: RemoteListener = {
       ...listening,
       state: "unreachable",
       unreachableSince: at(10, 21, 14, 20),
     };
 
-    expect(listenerSummary(access(down))).toEqual({
-      kind: "unreachable",
-      text: "NetBird is down on this Mac: 100.92.41.17 is gone since 14:20.",
-      network: "NetBird",
-    });
+    const unknown = { ...down, candidates: [] };
 
-    expect(listenerSummary(access({ ...down, candidates: [] }))).toEqual({
-      kind: "unreachable",
-      text: "The overlay network is down on this Mac: 100.92.41.17 is gone since 14:20.",
-      network: "the overlay network",
-    });
+    expect(listenerSummary(access(down)).text).toBe("On, but NetBird isn't running on this Mac.");
+    expect(unreachableMessage(down)).toBe(
+      "NetBird stopped at 14:20. Chef resumes by itself when it's back.",
+    );
+
+    expect(listenerSummary(access(unknown)).text).toBe(
+      "On, but 100.92.41.17 isn't available on this Mac.",
+    );
+
+    expect(unreachableMessage(unknown)).toBe(
+      "The network stopped at 14:20. Chef resumes by itself when it's back.",
+    );
   });
 
   test("a daemon without pairing says so instead of offering to listen", () => {
@@ -183,20 +173,47 @@ describe("listener summary", () => {
 
 describe("network options", () => {
   test("detected overlays are selectable, missing ones say they are not running", () => {
-    const [netbird, tailscale, loopback, lan] = networkOptions(off);
+    const [netbird, tailscale, loopback] = networkOptions(off);
 
     expect(netbird).toMatchObject({
       label: "NetBird",
       host: "100.92.41.17",
       badge: "Detected",
       selectable: true,
-      description:
-        "Interface wt0. Plain http is accepted here: traffic stays in the WireGuard tunnel.",
+      description: "Encrypted. The other device needs NetBird too, on the same network.",
     });
 
     expect(tailscale).toMatchObject({ badge: "Not running", selectable: false, host: null });
     expect(loopback).toMatchObject({ host: "127.0.0.1", selectable: true });
-    expect(lan).toMatchObject({ host: null, badge: "Not offered", selectable: false });
+  });
+
+  test("NetBird on a custom range is selectable and says the other device asks to confirm it", () => {
+    const listener: RemoteListener = {
+      ...off,
+      candidates: [
+        {
+          host: "10.99.1.20",
+          kind: "overlay",
+          network: "netbird",
+          interfaceName: "utun100",
+          label: "utun100 (10.99.1.20, NetBird)",
+        },
+      ],
+    };
+
+    const [netbird, tailscale] = networkOptions(listener);
+
+    expect(netbird).toMatchObject({ host: "10.99.1.20", badge: "Detected", selectable: true });
+    expect(netbird?.description).toContain("asks you to confirm that 10.99.1.20");
+    expect(netbird?.reach).toContain("asks you to confirm that 10.99.1.20");
+    expect(
+      pairingRequirement({ ...listener, state: "listening", host: "10.99.1.20" }, "this Mac"),
+    ).toBe(
+      "The other device must be on your NetBird network. It asks you to confirm that 10.99.1.20 is your NetBird address.",
+    );
+
+    expect(tailscale?.badge).toBe("Not running");
+    expect(initialChoice(listener).option).toBe("netbird");
   });
 
   test("the saved choice wins over detection when listening is off", () => {
@@ -208,13 +225,20 @@ describe("network options", () => {
     ).toEqual({ option: "loopback", port: 9000, publicUrl: "https://m.ts.net" });
   });
 
-  test("reaches shows the proxy URL for localhost and the overlay otherwise", () => {
-    expect(reaches(listening)).toEqual({ address: "100.92.41.17:8787", via: "on NetBird" });
-    expect(
-      reaches({ ...listening, host: "127.0.0.1", publicUrl: "https://mac-maison.ts.net" }),
-    ).toEqual({ address: "https://mac-maison.ts.net", via: "through the https proxy" });
+  test("the address to type is the https one behind a proxy and the overlay otherwise", () => {
+    const proxied = { ...listening, host: "127.0.0.1", publicUrl: "https://mac-maison.ts.net" };
 
-    expect(reaches(off)).toBeNull();
+    expect(reachedAddress(listening)).toBe("100.92.41.17:8787");
+    expect(pairingRequirement(listening, "this Mac")).toBe(
+      "The other device must be on your NetBird network.",
+    );
+
+    expect(reachedAddress(proxied)).toBe("https://mac-maison.ts.net");
+    expect(pairingRequirement({ ...proxied, publicUrl: null }, "this Mac")).toContain(
+      "Only apps on this Mac can use this code",
+    );
+
+    expect(reachedAddress(off)).toBeNull();
   });
 });
 
@@ -243,8 +267,7 @@ describe("addresses and errors", () => {
       ),
     ).toEqual({
       field: "port",
-      message:
-        "Port 8787 is already in use on 100.92.41.17 (node, pid 48213). Pick another port, then turn listening on.",
+      message: "node (pid 48213) already uses port 8787. Choose another one.",
     });
   });
 
@@ -259,7 +282,7 @@ describe("addresses and errors", () => {
           processName: null,
         }),
       ).message,
-    ).toBe("Port 8787 is already in use on 127.0.0.1. Pick another port, then turn listening on.");
+    ).toBe("Another app already uses port 8787. Choose another one.");
   });
 
   test("unsafe address from the daemon sits on the URL field", () => {
@@ -276,9 +299,9 @@ describe("addresses and errors", () => {
   });
 });
 
-describe("scopes", () => {
-  test("read is always on and locked, git terminal and admin are sensitive", () => {
-    const options = scopeOptions("mac-maison");
+describe("access", () => {
+  test("read is always on and locked", () => {
+    const options = scopeOptions("this Mac");
 
     expect(options.map((option) => option.scope)).toEqual([
       "read",
@@ -291,18 +314,22 @@ describe("scopes", () => {
     expect(options.filter((option) => option.locked).map((option) => option.scope)).toEqual([
       "read",
     ]);
-
-    expect(options.filter((option) => option.sensitive).map((option) => option.scope)).toEqual([
-      "git",
-      "terminal",
-      "admin",
-    ]);
-
-    expect(options[3]?.description).toBe("Open a shell on mac-maison and run any command.");
   });
 
-  test("the dialog starts with read and operate", () => {
-    expect(initialPairing.scopes).toEqual(["read", "operate"]);
+  test("scopes read as one choice, whatever their order", () => {
+    expect(accessSummary(["read"])).toBe("Can only read");
+    expect(accessSummary(["operate", "read"])).toBe("Can read and operate");
+    expect(accessSummary(["admin", "terminal", "git", "operate", "read"])).toBe("Full access");
+    expect(accessKey(["read", "terminal"])).toBe("custom");
+    expect(accessSummary(["read", "admin"])).toBe("Custom access: read, settings");
+  });
+
+  test("every device starts with read and operate", () => {
+    expect(accessKey(initialPairing().access)).toBe("operate");
+  });
+
+  test("changing a device's access starts from what it has", () => {
+    expect(initialPairing(ipad).access).toEqual(["read"]);
   });
 
   test("unchecking read keeps it and toggles stay in canonical order", () => {
@@ -330,59 +357,49 @@ describe("pairing", () => {
     });
   });
 
-  test("a code moves from access to offer, expires on time and regenerates with the same access", () => {
-    let state = pairingReducer(initialPairing, {
-      type: "toggle-scope",
-      scope: "terminal",
-      checked: true,
-    });
+  const create = { type: "create", scopes: ["read", "terminal"] } as const;
 
-    state = pairingReducer(state, { type: "create" });
-    state = pairingReducer(state, { type: "started", started });
+  const waiting = pairingReducer(pairingReducer(initialPairing(), create), {
+    type: "started",
+    started,
+  });
 
-    expect(state.stage).toBe("offer");
+  test("a code expires on time and a new one keeps the same access", () => {
+    expect(waiting.step.stage).toBe("offer");
 
-    state = pairingReducer(state, { type: "tick", now: Date.parse(offer.expiresAt) - 1 });
+    const early = Date.parse(offer.expiresAt) - 1;
 
-    expect(state.stage).toBe("offer");
+    expect(pairingReducer(waiting, { type: "tick", now: early }).step.stage).toBe("offer");
 
-    state = pairingReducer(state, { type: "tick", now: Date.parse(offer.expiresAt) });
+    const expired = pairingReducer(waiting, { type: "tick", now: early + 1 });
 
-    expect(state.stage).toBe("expired");
-
-    state = pairingReducer(state, { type: "create" });
-
-    expect(state).toEqual({ stage: "creating", scopes: ["read", "operate", "terminal"] });
+    expect(expired.step.stage).toBe("expired");
+    expect(expired.access).toEqual(["read", "terminal"]);
   });
 
   test("a consumed code shows the connected device; changes for other codes are ignored", () => {
-    const waiting = pairingReducer(
-      pairingReducer(pairingReducer(initialPairing, { type: "create" }), {
-        type: "started",
-        started,
-      }),
-      {
-        type: "change",
-        change: { status: "consumed", offer: { ...offer, id: "other" }, device: iphone },
-      },
-    );
+    const other = pairingReducer(waiting, {
+      type: "change",
+      change: { status: "consumed", offer: { ...offer, id: "other" }, device: iphone },
+    });
 
-    expect(waiting.stage).toBe("offer");
+    expect(other.step.stage).toBe("offer");
     expect(
-      pairingReducer(waiting, {
+      pairingReducer(other, {
         type: "change",
         change: { status: "consumed", offer, device: iphone },
-      }),
-    ).toMatchObject({ stage: "connected", device: iphone });
+      }).step,
+    ).toEqual({ stage: "connected", device: iphone });
   });
 
-  test("a failed request keeps the chosen scopes", () => {
-    const failed = pairingReducer(pairingReducer(initialPairing, { type: "create" }), {
+  test("a failed request keeps the chosen access", () => {
+    const failed = pairingReducer(pairingReducer(initialPairing(), create), {
       type: "failed",
       message: "nope",
     });
 
-    expect(failed).toEqual({ stage: "failed", scopes: ["read", "operate"], message: "nope" });
+    expect(failed.step).toEqual({ stage: "failed", message: "nope" });
+    expect(failed.access).toEqual(["read", "terminal"]);
   });
 
   test("pushed pairing changes keep the pending offers in step", () => {
@@ -394,15 +411,6 @@ describe("pairing", () => {
     ]);
 
     expect(offersAfter([offer], { status: "expired", offer })).toEqual([]);
-    expect(
-      pairingReducer(
-        { stage: "offer", scopes: offer.scopes, started },
-        {
-          type: "change",
-          change: { status: "created", offer },
-        },
-      ).stage,
-    ).toBe("offer");
   });
 
   test("the QR has a four-module quiet zone", () => {
@@ -415,46 +423,33 @@ describe("pairing", () => {
 
 describe("devices", () => {
   test("online and offline labels with last seen", () => {
-    expect(deviceStatus(iphone, now)).toEqual({ online: true, text: "Online via 100.92.8.33" });
-    expect(deviceDetails(ipad, now)).toEqual([
-      "Last seen yesterday at 22:41",
-      "iPadOS",
-      "paired 3 Sep",
-    ]);
-
-    expect(deviceDetails(pixel, now)).toEqual(["Last seen 2 Oct", "Android 16", "paired 18 Sep"]);
-    expect(deviceDetails(iphone, now)).toEqual([
-      "Online via 100.92.8.33",
-      "iOS",
-      "paired today at 14:07",
-    ]);
-
+    expect(deviceStatus(iphone, now)).toEqual({ online: true, text: "Online" });
+    expect(deviceStatus(ipad, now).text).toBe("Last seen yesterday at 22:41");
+    expect(deviceStatus(pixel, now).text).toBe("Last seen 2 Oct");
     expect(deviceStatus({ ...ipad, lastSeenAt: null }, now).text).toBe("Not connected yet");
   });
 
   test("icons follow the platform", () => {
-    expect(deviceKind(iphone)).toBe("phone-island");
+    expect(deviceKind(iphone)).toBe("phone");
     expect(deviceKind(ipad)).toBe("tablet");
     expect(deviceKind(pixel)).toBe("phone");
     expect(deviceKind({ ...iphone, platform: null, clientKind: "desktop" })).toBe("computer");
   });
 
-  test("revoking names what stops and what keeps running", () => {
-    expect(revokeDescription(pixel, "mac-maison")).toBe(
-      "Its token stops working now and its open connections close, terminal included. Missions keep running on mac-maison. To use this phone again, pair it again.",
+  test("removing names what stops and what keeps running", () => {
+    expect(removeDescription("this Mac")).toBe(
+      "It loses access to this Mac now. Missions keep running here. To use it again, pair it again.",
     );
-
-    expect(revokeDescription(ipad, "mac-maison")).toContain("To use this tablet again");
   });
 
-  test("stopping listening warns only when devices are paired, and revokes nothing", () => {
-    expect(stopListeningWarning([], "mac-maison")).toBeNull();
-    expect(stopListeningWarning([iphone, ipad, pixel], "mac-maison")).toBe(
-      "3 paired devices lose access to mac-maison, and iPhone de Romain is connected right now. They stay paired and reconnect when you turn this back on.",
+  test("turning connections off warns only when devices are paired", () => {
+    expect(stopConnectionsWarning([])).toBeNull();
+    expect(stopConnectionsWarning([iphone, ipad, pixel])).toBe(
+      "iPhone de Romain is connected and will be cut off. All 3 devices stay paired and connect again when you turn this back on.",
     );
 
-    expect(stopListeningWarning([ipad], "mac-maison")).toBe(
-      "1 paired device loses access to mac-maison. It stays paired and reconnects when you turn this back on.",
+    expect(stopConnectionsWarning([ipad])).toBe(
+      "Your device stays paired and connects again when you turn this back on.",
     );
   });
 });

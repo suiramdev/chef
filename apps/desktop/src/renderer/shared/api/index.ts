@@ -89,10 +89,12 @@ import { requestCache } from "../lib/request-cache";
 import { AppUpdate, decodeAppUpdate, decodeUpdatedRelease, UpdatedRelease } from "./app-update";
 import {
   decodeServer,
+  decodeServerPreview,
   decodeServers,
   localServerId,
   qualify,
   ServerInfo,
+  ServerPreview,
   unqualify,
 } from "./servers";
 
@@ -111,6 +113,7 @@ export {
   serverOf,
   serverStatusLabels,
   type ServerInfo,
+  type ServerPreview,
   type ServerStatus,
 } from "./servers";
 
@@ -155,10 +158,16 @@ declare global {
       request(command: Command): Promise<Reply>;
       requestServer(serverId: string, command: Command): Promise<Reply>;
       servers(): Promise<ReadonlyArray<typeof ServerInfo.Encoded>>;
+      previewServer(input: {
+        address: string;
+        code: string;
+        netbirdHost?: string;
+      }): Promise<typeof ServerPreview.Encoded>;
       addServer(input: {
         address: string;
         code: string;
         name: string;
+        netbirdHost?: string;
       }): Promise<typeof ServerInfo.Encoded>;
       renameServer(id: string, name: string): Promise<void>;
       removeServer(id: string): Promise<void>;
@@ -1081,8 +1090,17 @@ export const desktop = {
   servers: async (): Promise<ReadonlyArray<ServerInfo>> =>
     decodeServers(await window.chef.servers()),
   onServersChange,
-  addServer: async (input: { address: string; code: string; name: string }): Promise<ServerInfo> =>
-    decodeServer(await window.chef.addServer(input)),
+  previewServer: async (input: {
+    address: string;
+    code: string;
+    netbirdHost?: string;
+  }): Promise<ServerPreview> => decodeServerPreview(await window.chef.previewServer(input)),
+  addServer: async (input: {
+    address: string;
+    code: string;
+    name: string;
+    netbirdHost?: string;
+  }): Promise<ServerInfo> => decodeServer(await window.chef.addServer(input)),
   renameServer: (id: string, name: string): Promise<void> => window.chef.renameServer(id, name),
   removeServer: (id: string): Promise<void> => window.chef.removeServer(id),
   setServerEnabled: (id: string, enabled: boolean): Promise<void> =>

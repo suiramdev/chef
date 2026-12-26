@@ -27,7 +27,7 @@ export function Welcome() {
           <Icon icon="laptop" tone="mutedForeground" />
           <Txt variant="small" tone="mutedForeground" style={styles.fill}>
             On your computer, open Chef, then{" "}
-            <Txt variant="label">Settings, Devices, Pair a device</Txt>.
+            <Txt variant="label">Settings, Connections, Pair a device</Txt>.
           </Txt>
         </View>
       </View>

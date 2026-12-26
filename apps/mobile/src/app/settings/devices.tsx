@@ -51,7 +51,7 @@ function Devices({ environment, editable }: ServerPage) {
       <Empty
         icon="lock"
         title="Devices need Admin access"
-        detail="Open Settings, Devices in Chef on the computer instead."
+        detail="Open Settings, Connections in Chef on the computer instead."
       />
     );
 

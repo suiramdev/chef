@@ -1,3 +1,4 @@
+import { CommandScope } from "@chef/protocol";
 import { Schema } from "effect";
 
 export const localServerId = "local";
@@ -17,9 +18,9 @@ export const serverStatusLabels: Record<ServerStatus, string> = {
   connected: "Connected",
   connecting: "Connecting…",
   offline: "Offline",
-  incompatible: "Incompatible",
-  refused: "Access refused",
-  off: "Off",
+  incompatible: "Can't connect",
+  refused: "No access",
+  off: "Turned off",
 };
 
 export const ServerInfo = Schema.Struct({
@@ -36,6 +37,26 @@ export const ServerInfo = Schema.Struct({
 
 export type ServerInfo = typeof ServerInfo.Type;
 
+export const ServerPreview = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("found"),
+    url: Schema.String,
+    name: Schema.String,
+    machineName: Schema.String,
+    platform: Schema.String,
+    scopes: Schema.Array(CommandScope),
+    known: Schema.Boolean,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("refused"),
+    field: Schema.Literals(["code", "address"]),
+    message: Schema.String,
+  }),
+]);
+
+export type ServerPreview = typeof ServerPreview.Type;
+
+export const decodeServerPreview = Schema.decodeUnknownSync(ServerPreview);
 export const decodeServers = Schema.decodeUnknownSync(Schema.Array(ServerInfo));
 export const decodeServer = Schema.decodeUnknownSync(ServerInfo);
 

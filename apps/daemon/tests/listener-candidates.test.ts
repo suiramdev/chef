@@ -53,6 +53,41 @@ test("only overlay addresses and loopback are offered as listen addresses", () =
   expect(candidates[0]?.label).toContain("tailscale0");
 });
 
+test("on macOS NetBird's utun100 is told apart from Tailscale's utun", () => {
+  const interfaces = {
+    utun4: [{ address: "100.101.102.103", family: "IPv4" as const }],
+    utun100: [{ address: "100.92.41.17", family: "IPv4" as const }],
+  };
+
+  expect(listenerCandidates(interfaces).map(({ host, network }) => [host, network])).toEqual([
+    ["100.101.102.103", "tailscale"],
+    ["100.92.41.17", "netbird"],
+    ["127.0.0.1", null],
+  ]);
+});
+
+test("NetBird is offered on a custom private range, other private addresses are not", () => {
+  const interfaces = {
+    en0: [{ address: "10.0.0.5", family: "IPv4" as const }],
+    utun5: [{ address: "10.8.0.2", family: "IPv4" as const }],
+    utun100: [
+      { address: "10.99.1.20", family: "IPv4" as const },
+      { address: "fd00:1234::1", family: "IPv6" as const },
+    ],
+    wt0: [{ address: "203.0.113.7", family: "IPv4" as const }],
+  };
+
+  expect(listenerCandidates(interfaces).map(({ host, network }) => [host, network])).toEqual([
+    ["10.99.1.20", "netbird"],
+    ["127.0.0.1", null],
+  ]);
+
+  expect(pairingNetwork("http://10.99.1.20:8787", interfaces)).toBe("overlay-netbird");
+  expect(() => assertSafeAdvertisedUrl("http://10.99.1.20:8787", [], interfaces)).not.toThrow();
+  expect(() => assertSafeAdvertisedUrl("http://10.8.0.2:8787", [], interfaces)).toThrow();
+  expect(() => assertSafeAdvertisedUrl("http://10.99.1.20:8787", [], {})).toThrow();
+});
+
 test("loopback is offered even without any overlay interface", () => {
   expect(listenerCandidates({}).map((candidate) => candidate.host)).toEqual(["127.0.0.1"]);
 });

@@ -197,12 +197,27 @@ const legacyArchivedRoute = createRoute({
   },
 });
 
+const legacyServersRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "servers",
+  beforeLoad: () => {
+    throw redirect({ to: "/settings/connections", replace: true });
+  },
+});
+
+const legacyDevicesRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "devices",
+  beforeLoad: () => {
+    throw redirect({ to: "/settings/connections", replace: true });
+  },
+});
+
 const generalRoute = settingsPage("general");
 const appearanceRoute = settingsPage("appearance");
 const keybindsRoute = settingsPage("keybinds");
 const notificationsRoute = settingsPage("notifications");
-const devicesRoute = settingsPage("devices");
-const serversRoute = settingsPage("servers");
+const connectionsRoute = settingsPage("connections");
 const agentsRoute = settingsPage("agents");
 
 const legacyNewAgentRoute = createRoute({
@@ -324,8 +339,9 @@ const routeTree = rootRoute.addChildren([
     appearanceRoute,
     keybindsRoute,
     notificationsRoute,
-    devicesRoute,
-    serversRoute,
+    connectionsRoute,
+    legacyServersRoute,
+    legacyDevicesRoute,
     agentsRoute,
     legacyNewAgentRoute,
     agentSettingsRoute,

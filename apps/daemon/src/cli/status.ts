@@ -123,7 +123,7 @@ export function formatPairing(pairing: PairingCode): string {
     `Access:       ${pairing.scopes.join(", ")}`,
     `Valid until:  ${pairing.expiresAt}, for one device.`,
     "",
-    "In Chef, open Settings > Servers > Add server, then enter the address and the code, or paste the link.",
+    "In Chef, open Settings > Connections > Add server, then enter the address and the code, or paste the link.",
   ].join("\n");
 }
 

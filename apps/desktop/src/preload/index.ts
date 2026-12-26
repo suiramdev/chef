@@ -1,5 +1,12 @@
 import type { AgentAccountLogin, TerminalEvent } from "@chef/domain";
-import type { Command, DaemonEnvironment, Push, Reply, Snapshot } from "@chef/protocol";
+import type {
+  Command,
+  CommandScope,
+  DaemonEnvironment,
+  Push,
+  Reply,
+  Snapshot,
+} from "@chef/protocol";
 import { contextBridge, ipcRenderer } from "electron";
 
 import type { AppUpdate, UpdatedRelease } from "../main/updates";
@@ -30,6 +37,18 @@ type ServerInfo = {
   readonly outdated: boolean;
 };
 
+type ServerPreview =
+  | {
+      readonly type: "found";
+      readonly url: string;
+      readonly name: string;
+      readonly machineName: string;
+      readonly platform: string;
+      readonly scopes: ReadonlyArray<CommandScope>;
+      readonly known: boolean;
+    }
+  | { readonly type: "refused"; readonly field: "code" | "address"; readonly message: string };
+
 type ServerPush = { readonly serverId: string; readonly push: Push };
 
 type AttentionNotification = {
@@ -57,8 +76,17 @@ contextBridge.exposeInMainWorld("chef", {
   requestServer: (serverId: string, command: Command): Promise<Reply> =>
     ipcRenderer.invoke("chef:server-command", serverId, command),
   servers: (): Promise<ReadonlyArray<ServerInfo>> => ipcRenderer.invoke("chef:servers"),
-  addServer: (input: { address: string; code: string; name: string }): Promise<ServerInfo> =>
-    ipcRenderer.invoke("chef:add-server", input),
+  previewServer: (input: {
+    address: string;
+    code: string;
+    netbirdHost?: string;
+  }): Promise<ServerPreview> => ipcRenderer.invoke("chef:preview-server", input),
+  addServer: (input: {
+    address: string;
+    code: string;
+    name: string;
+    netbirdHost?: string;
+  }): Promise<ServerInfo> => ipcRenderer.invoke("chef:add-server", input),
   renameServer: (id: string, name: string): Promise<void> =>
     ipcRenderer.invoke("chef:rename-server", id, name),
   removeServer: (id: string): Promise<void> => ipcRenderer.invoke("chef:remove-server", id),

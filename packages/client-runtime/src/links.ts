@@ -1,4 +1,4 @@
-import { isPrivateOverlayHost, pairingSecretPrefix } from "@chef/protocol";
+import { isPrivateIpv4, isPrivateOverlayHost, pairingSecretPrefix } from "@chef/protocol";
 
 export type EnvironmentRoute = {
   readonly url: string;
@@ -101,4 +101,19 @@ export function routeSendsTokenInClear(
   const url = new URL(route.url);
 
   return url.protocol === "http:" && !isPrivateOverlayHost(url.hostname, overlayDomains);
+}
+
+export function confirmableNetbirdHost(url: string): string | null {
+  const { hostname, protocol } = new URL(url);
+
+  return protocol === "http:" && isPrivateIpv4(hostname) ? hostname : null;
+}
+
+export function trustedOverlays(
+  target: { readonly url: string; readonly netbirdHost?: string },
+  overlayDomains: readonly string[],
+): readonly string[] {
+  const host = confirmableNetbirdHost(target.url);
+
+  return host !== null && host === target.netbirdHost ? [...overlayDomains, host] : overlayDomains;
 }

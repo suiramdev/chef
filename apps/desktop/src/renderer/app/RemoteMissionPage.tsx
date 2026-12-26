@@ -45,8 +45,8 @@ function Unavailable({
             Try again
           </Button>
         )}
-        <Button variant="outline" render={<Link to="/settings/servers" />}>
-          Servers settings
+        <Button variant="outline" render={<Link to="/settings/connections" />}>
+          Connections settings
         </Button>
       </EmptyContent>
     </Empty>

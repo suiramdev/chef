@@ -39,8 +39,10 @@ import {
   type AddServerRequest,
   decodeAddServer,
   decodeEnabled,
+  decodePreviewServer,
   decodeServerId,
   localServerId,
+  type PreviewServerRequest,
   type ServerInfo,
   Servers,
 } from "./servers";
@@ -659,6 +661,10 @@ ipcMain.handle(
 );
 
 ipcMain.handle("chef:servers", () => serverList());
+
+ipcMain.handle("chef:preview-server", (_event, input: typeof PreviewServerRequest.Encoded) =>
+  remoteServers().preview(decodePreviewServer(input)),
+);
 
 ipcMain.handle("chef:add-server", (_event, input: typeof AddServerRequest.Encoded) =>
   remoteServers().add(decodeAddServer(input)),

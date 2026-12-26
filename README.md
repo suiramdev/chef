@@ -49,7 +49,7 @@ Chef for Android connects to the computers and servers where Chef runs, so you c
 
 1. Download [`Chef-android.apk`](https://github.com/suiramdev/chef/releases/latest/download/Chef-android.apk) on the phone, open it, and allow your browser to install apps when Android asks.
 2. Put the phone and the computer on the same [Tailscale](https://tailscale.com) or [NetBird](https://netbird.io) network, or give the daemon an https address. The app refuses plain Wi-Fi addresses such as `192.168.1.20`.
-3. In Chef on the computer, open **Settings > Devices**, turn on **Listen on the network**, then choose **Pair a device** and scan the code with the app. On a server, run `chef-daemon pair`.
+3. In Chef on the computer, open **Settings > Connections**, choose **Pair a device**, say how devices reach the computer the first time, and scan the code with the app. On a server, run `chef-daemon pair`.
 
 To update, install the newer APK over the old one. Your paired servers stay.
 

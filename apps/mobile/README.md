@@ -26,14 +26,14 @@ explains its signing key. Pull requests that change the native setup build it to
 
 1. Put the phone and the computer on the same Tailscale or NetBird network, or give the daemon an
    https address.
-2. In Chef on the computer, open Settings, Devices and turn on "Listen on the network". On a server,
-   run `chef-daemon pair`.
+2. In Chef on the computer, open Settings, Connections and choose "Pair a device". The first time, it asks how
+   devices reach the computer. On a server, run `chef-daemon pair`.
 3. Scan the code, open its `chef://` link, or type the address and the short code.
 
 Plain http is accepted only for localhost, `100.64.0.0/10`, `*.ts.net`, `*.netbird.cloud` and the
 domains in `EXPO_PUBLIC_CHEF_OVERLAY_DOMAINS` (comma-separated, read when Metro starts). Those
-networks encrypt traffic themselves. The app refuses http anywhere else, including `192.168.x.x`,
-which is why `app.json` lets the system pass http through. Tokens stay in the Keychain or Keystore.
+networks encrypt traffic themselves. For a self-hosted NetBird on a private range such as `10.99.x.x`,
+the app asks you to confirm that the address is yours on NetBird. It refuses http anywhere else, which is why `app.json` lets the system pass http through. Tokens stay in the Keychain or Keystore.
 
 ## Where things are
 
