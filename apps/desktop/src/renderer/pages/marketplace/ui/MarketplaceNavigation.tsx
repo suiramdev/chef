@@ -190,7 +190,7 @@ function useItems(section: (typeof sections)[number]["id"], pathname: string): R
       ? [
           {
             key: plugin.slug,
-            label: plugin.slug,
+            label: plugin.name ?? plugin.slug,
             media: <Icon aria-hidden="true" />,
             link: <Link to="/marketplace/plugins/$slug" params={{ slug: plugin.slug }} />,
             active: pathname === `/marketplace/plugins/${plugin.slug}`,

@@ -1,24 +1,29 @@
 import { createHash } from "node:crypto";
 import { readFile, realpath } from "node:fs/promises";
-import { dirname, extname, join, resolve, sep } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 
 import type { Database, StoredPlugin } from "@chef/database";
 import {
   daemonPartProblem,
   type InstalledPlugin,
+  type PackagePart,
   type PluginDaemonPart,
   PluginManifest,
+  type PluginPart,
+  type PluginUpdate,
   versionProblem,
 } from "@chef/domain";
 import type { PluginAccess } from "@chef/plugin-sdk/daemon";
-import { sdkVersion } from "@chef/plugin-sdk/version";
+import { scanCode } from "@chef/plugin-sdk/scan";
+import { splitTarget } from "@chef/plugin-sdk/targets";
 import { Option, Result, Schema } from "effect";
 import { log } from "evlog";
-import { satisfies, validRange } from "semver";
 
 import type { DaemonPartFile } from "./daemon-part";
 import type { DaemonParts } from "./daemon-parts";
 import { errorMessage, PluginError } from "./errors";
+import type { FolderWatch } from "./folder-watch";
+import { sdkProblem } from "./sdk-version";
 
 export interface PluginCall {
   readonly id: string;
@@ -76,23 +81,110 @@ async function manifestOf(root: string) {
 
 const stopped: PluginDaemonPart = { running: false, problem: null, overrides: [] };
 
-function sdkProblem(sdk: string): string | null {
-  if (validRange(sdk) === null) return `Its SDK version, ${sdk}, isn't a valid range.`;
+const pluginParts = ["app", "daemon"] as const;
 
-  return satisfies(sdkVersion, sdk)
-    ? null
-    : `It needs version ${sdk} of the plug-in SDK, and this Chef has ${sdkVersion}.`;
+const partsOf = (manifest: PluginManifest): ReadonlyArray<PluginPart> =>
+  pluginParts.filter((part) => manifest[part] !== undefined);
+
+const newPartsOf = (manifest: PluginManifest, { enabled, parts }: StoredPlugin) =>
+  enabled && parts !== null ? partsOf(manifest).filter((part) => !parts.includes(part)) : [];
+
+function withPartsOf(
+  plugin: Omit<StoredPlugin, "parts">,
+  manifest: PluginManifest | undefined,
+  known: StoredPlugin["parts"],
+): StoredPlugin {
+  if (manifest === undefined) return { ...plugin, parts: known };
+  const current = partsOf(manifest);
+
+  return {
+    ...plugin,
+    parts: known === null ? current : current.filter((part) => known.includes(part)),
+  };
 }
 
 const inside = (directory: string, file: string) => file.startsWith(`${directory}${sep}`);
 
+async function readableManifest(root: string): Promise<PluginManifest | undefined> {
+  const manifest = await manifestOf(root);
+
+  return manifest && Result.isSuccess(manifest) ? manifest.success : undefined;
+}
+
+async function entryOf(root: string, path: string, part: "interface" | "daemon") {
+  const directory = await realpath(root);
+  const file = await realpath(resolve(directory, path)).catch(() => undefined);
+
+  if (file === undefined) throw new PluginError(`Its ${part} file, ${path}, doesn't exist.`);
+
+  if (!inside(directory, file))
+    throw new PluginError(`Its ${part} file, ${path}, is outside the package.`);
+
+  return { file, content: await readFile(file) };
+}
+
+type PackageContents = {
+  readonly name: string;
+  readonly version: string | null;
+  readonly problem: string | null;
+  readonly parts: ReadonlyArray<PackagePart>;
+  readonly overrides: ReadonlyArray<string>;
+};
+
+async function contentsOf(root: string | undefined): Promise<PackageContents | undefined> {
+  const found = root === undefined ? undefined : await readPackage(root);
+
+  if (root === undefined || found?.chef === undefined) return undefined;
+
+  const manifest = decodeManifest(found.chef);
+  const pi: ReadonlyArray<PackagePart> = found.pi === undefined ? [] : ["pi"];
+  const version = found.version ?? null;
+
+  if (Result.isFailure(manifest))
+    return {
+      name: basename(root),
+      version,
+      problem: `Chef can't read the "chef" section of its package.json. ${manifest.failure.message}`,
+      parts: pi,
+      overrides: [],
+    };
+
+  const { id, name = id, sdk, app, daemon } = manifest.success;
+  const files = [
+    ...(app === undefined ? [] : [entryOf(root, app, "interface")]),
+    ...(daemon === undefined ? [] : [entryOf(root, daemon, "daemon")]),
+  ];
+
+  const entries = await Promise.allSettled(files);
+  const broken = entries.find((entry) => entry.status === "rejected");
+
+  const overrides = entries.flatMap((entry) =>
+    entry.status === "fulfilled"
+      ? scanCode(entry.value.content.toString("utf8")).targets.map(
+          ({ target }) => splitTarget(target).address,
+        )
+      : [],
+  );
+
+  return {
+    name,
+    version,
+    problem: sdkProblem(sdk) ?? (broken ? errorMessage(broken.reason) : null),
+    parts: [...partsOf(manifest.success), ...pi],
+    overrides: [...new Set(overrides)],
+  };
+}
+
 export class Plugins {
+  private queue: Promise<unknown> = Promise.resolve();
+
   constructor(
     private readonly database: Pick<
       Database,
       "plugins" | "savePlugins" | "pluginsWithData" | "deletePluginData"
     >,
     private readonly daemonParts?: DaemonParts,
+    private readonly folders?: FolderWatch,
   ) {}
 
   async list(): Promise<ReadonlyArray<InstalledPlugin>> {
@@ -107,11 +199,13 @@ export class Plugins {
   }
 
   async startDaemonParts(): Promise<void> {
+    const plugins = await this.database.plugins();
+
+    await this.watchFolders(plugins);
+
     if (!this.daemonParts) return;
 
-    const wanted = await Promise.all(
-      (await this.database.plugins()).map((plugin) => this.daemonPart(plugin)),
-    );
+    const wanted = await Promise.all(plugins.map((plugin) => this.daemonPart(plugin)));
 
     await this.daemonParts.sync(wanted.filter((part) => part !== undefined));
   }
@@ -149,34 +243,73 @@ export class Plugins {
     }
   }
 
-  async setEnabled(id: string, enabled: boolean): Promise<ReadonlyArray<InstalledPlugin>> {
-    const plugins = await this.database.plugins();
+  setEnabled(id: string, enabled: boolean): Promise<ReadonlyArray<InstalledPlugin>> {
+    return this.serial(async () => {
+      const plugins = await this.database.plugins();
+      const changed = plugins.find((plugin) => plugin.id === id);
 
-    if (!plugins.some((plugin) => plugin.id === id))
-      throw new PluginError("This plug-in isn't installed anymore. Refresh the list.");
+      if (!changed)
+        throw new PluginError("This plug-in isn't installed anymore. Refresh the list.");
 
-    await this.database.savePlugins(
-      plugins.map((plugin) => (plugin.id === id ? { ...plugin, enabled } : plugin)),
-    );
+      const manifest = enabled ? await readableManifest(changed.root) : undefined;
+      const next = withPartsOf(
+        { ...changed, enabled },
+        manifest,
+        manifest === undefined ? changed.parts : null,
+      );
 
-    log.info({ action: "plugin_toggled", id, enabled });
-    await this.startDaemonParts();
+      await this.database.savePlugins(
+        plugins.map((plugin) => (plugin === changed ? next : plugin)),
+      );
 
-    return this.list();
+      log.info({ action: "plugin_toggled", id, enabled, parts: next.parts });
+      await this.startDaemonParts();
+
+      return this.list();
+    });
   }
 
-  async setOrder(ids: ReadonlyArray<string>): Promise<ReadonlyArray<InstalledPlugin>> {
-    const plugins = await this.database.plugins();
-    const place = (id: string) => (ids.includes(id) ? ids.indexOf(id) : ids.length);
+  setOrder(ids: ReadonlyArray<string>): Promise<ReadonlyArray<InstalledPlugin>> {
+    return this.serial(async () => {
+      const plugins = await this.database.plugins();
+      const place = (id: string) => (ids.includes(id) ? ids.indexOf(id) : ids.length);
 
-    await this.database.savePlugins(
-      plugins.toSorted((left, right) => place(left.id) - place(right.id)),
-    );
+      await this.database.savePlugins(
+        plugins.toSorted((left, right) => place(left.id) - place(right.id)),
+      );
 
-    log.info({ action: "plugins_reordered", ids });
-    await this.startDaemonParts();
+      log.info({ action: "plugins_reordered", ids });
+      await this.startDaemonParts();
 
-    return this.list();
+      return this.list();
+    });
+  }
+
+  async describeUpdate(
+    source: string,
+    currentRoot: string | undefined,
+    nextRoot: string,
+  ): Promise<PluginUpdate | undefined> {
+    const current = await contentsOf(currentRoot);
+    const next = await contentsOf(nextRoot);
+    const name = next?.name ?? current?.name;
+
+    if (name === undefined) return undefined;
+
+    const without = <Item>(items: ReadonlyArray<Item> = [], others: ReadonlyArray<Item> = []) =>
+      items.filter((item) => !others.includes(item));
+
+    return {
+      source,
+      name,
+      version: current?.version ?? null,
+      nextVersion: next?.version ?? null,
+      problem: next?.problem ?? null,
+      addedParts: without(next?.parts, current?.parts),
+      removedParts: without(current?.parts, next?.parts),
+      addedOverrides: without(next?.overrides, current?.overrides),
+      removedOverrides: without(current?.overrides, next?.overrides),
+    };
   }
 
   async assertInstallable({ source, root }: PluginPackage): Promise<void> {
@@ -200,9 +333,16 @@ export class Plugins {
       );
   }
 
-  async sync(
+  sync(
     packages: ReadonlyArray<PluginPackage>,
     installed?: string,
+  ): Promise<ReadonlyArray<InstalledPlugin>> {
+    return this.serial(() => this.syncPackages(packages, installed));
+  }
+
+  private async syncPackages(
+    packages: ReadonlyArray<PluginPackage>,
+    installed: string | undefined,
   ): Promise<ReadonlyArray<InstalledPlugin>> {
     const stored = await this.database.plugins();
     const found = new Map<string, StoredPlugin>();
@@ -226,9 +366,16 @@ export class Plugins {
         continue;
       }
 
-      const enabled = source === installed || (known?.id === id && known.enabled);
+      const same = source !== installed && known?.id === id ? known : undefined;
 
-      found.set(id, { id, source, root, enabled });
+      found.set(
+        id,
+        withPartsOf(
+          { id, source, root, enabled: source === installed || same?.enabled === true },
+          manifest && Result.isSuccess(manifest) ? manifest.success : undefined,
+          same?.parts ?? null,
+        ),
+      );
     }
 
     const kept = stored.flatMap(({ id }) => found.get(id) ?? []);
@@ -265,10 +412,14 @@ export class Plugins {
     const manifest = plugin && (await manifestOf(plugin.root));
     const app = manifest && Result.isSuccess(manifest) ? manifest.success.app : undefined;
 
-    if (!plugin?.enabled || app === undefined)
+    if (
+      !plugin?.enabled ||
+      app === undefined ||
+      (plugin.parts !== null && !plugin.parts.includes("app"))
+    )
       throw new PluginError(`${id} isn't on, or has no interface part.`);
 
-    const entry = await this.entry(plugin.root, app, "interface");
+    const entry = await entryOf(plugin.root, app, "interface");
 
     if (digestOf(entry.content) !== digest)
       throw new PluginError(`${id} changed on disk. Refresh the list of plug-ins.`);
@@ -292,32 +443,48 @@ export class Plugins {
     };
   }
 
-  private async entry(root: string, path: string, part: "interface" | "daemon") {
-    const directory = await realpath(root);
-    const file = await realpath(resolve(directory, path)).catch(() => undefined);
+  private serial<T>(run: () => Promise<T>): Promise<T> {
+    const next = this.queue.then(run, run);
 
-    if (file === undefined) throw new PluginError(`Its ${part} file, ${path}, doesn't exist.`);
+    this.queue = next.catch(() => undefined);
 
-    if (!inside(directory, file))
-      throw new PluginError(`Its ${part} file, ${path}, is outside the package.`);
-
-    return { file, content: await readFile(file) };
+    return next;
   }
 
-  private async daemonPart({
-    id,
-    root,
-    enabled,
-  }: StoredPlugin): Promise<DaemonPartFile | undefined> {
-    const manifest = enabled ? await manifestOf(root) : undefined;
+  private async watchFolders(plugins: ReadonlyArray<StoredPlugin>): Promise<void> {
+    if (!this.folders) return;
 
-    if (!manifest || Result.isFailure(manifest)) return undefined;
+    const files = await Promise.all(
+      plugins
+        .filter(({ source, enabled }) => enabled && isAbsolute(source))
+        .map(async ({ root }) => {
+          const manifest = await readableManifest(root);
 
-    const { name = id, sdk, daemon } = manifest.success;
+          return ["package.json", ...pluginParts.flatMap((part) => manifest?.[part] ?? [])].map(
+            (file) => resolve(root, file),
+          );
+        }),
+    );
 
-    if (daemon === undefined || sdkProblem(sdk) !== null) return undefined;
+    this.folders.watch(new Set(files.flat()));
+  }
 
-    return this.entry(root, daemon, "daemon").then(
+  private async daemonPart(plugin: StoredPlugin): Promise<DaemonPartFile | undefined> {
+    const { id, root, enabled } = plugin;
+    const manifest = enabled ? await readableManifest(root) : undefined;
+
+    if (!manifest) return undefined;
+
+    const { name = id, sdk, daemon } = manifest;
+
+    if (
+      daemon === undefined ||
+      sdkProblem(sdk) !== null ||
+      newPartsOf(manifest, plugin).includes("daemon")
+    )
+      return undefined;
+
+    return entryOf(root, daemon, "daemon").then(
       async ({ file, content }) => ({
         id,
         name,
@@ -329,7 +496,8 @@ export class Plugins {
     );
   }
 
-  private async describe({ id, source, root, enabled }: StoredPlugin): Promise<InstalledPlugin> {
+  private async describe(stored: StoredPlugin): Promise<InstalledPlugin> {
+    const { id, source, root, enabled } = stored;
     const plugin = { id, name: id, source, root, version: null, enabled, digest: null };
     const manifest = await manifestOf(root);
 
@@ -346,18 +514,20 @@ export class Plugins {
 
     const { name = id, sdk, app, daemon } = manifest.success;
     const problem = sdkProblem(sdk);
+    const newParts = newPartsOf(manifest.success, stored);
     const described = {
       ...plugin,
       name,
       version,
+      newParts: newParts.length > 0 ? newParts : undefined,
       daemon: daemon === undefined ? undefined : (this.daemonParts?.state(id) ?? stopped),
     };
 
     if (problem !== null) return { ...described, problem };
 
     const [interfacePart, daemonPart] = await Promise.allSettled([
-      app === undefined ? undefined : this.entry(root, app, "interface"),
-      daemon === undefined ? undefined : this.entry(root, daemon, "daemon"),
+      app === undefined ? undefined : entryOf(root, app, "interface"),
+      daemon === undefined ? undefined : entryOf(root, daemon, "daemon"),
     ]);
 
     const broken = [interfacePart, daemonPart].find((part) => part.status === "rejected");
@@ -365,7 +535,7 @@ export class Plugins {
     return {
       ...described,
       digest:
-        interfacePart.status === "fulfilled" && interfacePart.value
+        interfacePart.status === "fulfilled" && interfacePart.value && !newParts.includes("app")
           ? digestOf(interfacePart.value.content)
           : null,
       problem: broken ? errorMessage(broken.reason) : null,

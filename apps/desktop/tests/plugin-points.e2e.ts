@@ -1,12 +1,11 @@
-import path from "node:path";
-
 import type { Command, Reply } from "@chef/protocol";
 import { expect, type Page, test } from "@playwright/test";
 
 import { openInstalled, withDesktop } from "./desktop-fixture";
 import { missionSidebar, openMissionTool } from "./mission-sidebar";
+import { withNpmRegistry } from "./npm-registry";
 import { choosePi, createTeam, withPiDesktop } from "./pi-fixture";
-import { install, withRegistry, writePlugin } from "./plugin-fixture";
+import { install, writePlugin } from "./plugin-fixture";
 
 const request = (window: Page, command: Command): Promise<Reply> =>
   window.evaluate((value) => globalThis.window.chef.request(value), command);
@@ -321,14 +320,13 @@ test("the user sees that two plug-ins change the same part, and chooses which on
 
 test("a packed plug-in installs from npm", async () => {
   test.setTimeout(150_000);
-  await withDesktop(async (desktop) => {
-    const folder = await writePlugin(desktop.directory, { id: "jar", name: "Jar", app: pantry });
+  await withDesktop((desktop) =>
+    withNpmRegistry(desktop.directory, async (registry) => {
+      await registry.publish(
+        await writePlugin(desktop.directory, { id: "jar", name: "Jar", app: pantry }),
+      );
 
-    await withRegistry("chef-jar", folder, async (registry) => {
-      const window = await desktop.launch({
-        npm_config_registry: registry,
-        npm_config_cache: path.join(desktop.directory, "npm-cache"),
-      });
+      const window = await desktop.launch(registry.environment);
 
       await openInstalled(window, "Plug-ins");
       await install(window, "npm:chef-jar", "Jar");
@@ -337,6 +335,6 @@ test("a packed plug-in installs from npm", async () => {
       });
 
       await expect(window.getByRole("heading", { name: "Pantry shelf top" })).toBeVisible();
-    });
-  });
+    }),
+  );
 });

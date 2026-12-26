@@ -6,9 +6,10 @@ import { expect, type Page, test } from "@playwright/test";
 
 import { openInstalled } from "./desktop-fixture";
 import { missionSidebar, openMissionTool } from "./mission-sidebar";
+import { withNpmRegistry } from "./npm-registry";
 import { withPiDesktop } from "./pi-fixture";
 import { lastToolResult, type PiModelServer } from "./pi-model-server";
-import { install, withRegistry, writePlugin } from "./plugin-fixture";
+import { install, writePlugin } from "./plugin-fixture";
 import { type Server, standaloneServer, startRemoteMission } from "./server-fixture";
 
 declare global {
@@ -264,11 +265,9 @@ test("with servers on different versions, each mission talks to its own server, 
       `,
     });
 
-    await withRegistry("chef-jar", jar, async (registry) => {
-      const npm = {
-        npm_config_registry: registry,
-        npm_config_cache: path.join(desktop.directory, "npm-cache"),
-      };
+    await withNpmRegistry(desktop.directory, async (registry) => {
+      await registry.publish(jar);
+      const npm = registry.environment;
 
       const kitchenDirectory = path.join(desktop.directory, "kitchen");
       const pantryDirectory = path.join(desktop.directory, "pantry");

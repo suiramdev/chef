@@ -133,8 +133,61 @@ await runPromise(
             assert.deepEqual(await ids(), ["kitchen", "grown", "future"]);
 
             const extensions = new PiExtensions({ dataDirectory, database });
+            const listed = async () =>
+              (await extensions.catalog()).plugins?.find((item) => item.id === "kitchen");
 
-            assert.equal((await extensions.catalog()).plugins?.[0]?.enabled, false);
+            assert.equal((await listed())?.enabled, false);
+
+            await plugins.setEnabled("kitchen", true);
+
+            const next = await folder("kitchen-next", {
+              chef: { ...chef, daemon: "dist/daemon.js", app: undefined },
+              pi: { extensions: [] },
+            });
+
+            await writeFile(
+              path.join(next, "dist", "daemon.js"),
+              'export default (chef) => chef.function("daemon:a/b#cook@123456", (next) => next());',
+            );
+
+            assert.deepEqual(await plugins.describeUpdate(kitchen, kitchen, next), {
+              source: kitchen,
+              name: "Kitchen",
+              version: "1.0.0",
+              nextVersion: "1.0.0",
+              problem: null,
+              addedParts: ["daemon", "pi"],
+              removedParts: ["app"],
+              addedOverrides: ["daemon:a/b#cook"],
+              removedOverrides: [],
+            });
+
+            assert.match(
+              (await plugins.describeUpdate(kitchen, kitchen, future))?.problem ?? "",
+              /It needs version \^9\.0\.0/,
+            );
+
+            await writeFile(path.join(kitchen, "dist", "daemon.js"), "export default () => {};");
+            await folder("kitchen", {
+              chef: { ...chef, app: undefined, daemon: "dist/daemon.js" },
+            });
+
+            assert.deepEqual((await listed())?.newParts, ["daemon"], "an added part starts off");
+
+            await folder("kitchen", { chef: { ...chef, daemon: "dist/daemon.js" } });
+
+            const both = await listed();
+
+            assert.deepEqual(both?.newParts, ["app", "daemon"], "a part that comes back is new");
+            assert.equal(both?.digest, null, "no interface loads a part that is off");
+            await assert.rejects(plugins.file("kitchen", digest, "app.js"), /isn't on/);
+
+            await plugins.setEnabled("kitchen", true);
+
+            const accepted = await listed();
+
+            assert.equal(accepted?.newParts, undefined);
+            assert.equal(accepted?.digest, digest);
 
             const removed = await extensions.remove(kitchen);
 

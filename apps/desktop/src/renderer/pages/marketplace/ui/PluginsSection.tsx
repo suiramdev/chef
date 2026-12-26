@@ -36,7 +36,7 @@ import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { syncPlugins, useInspector } from "../../../shared/plugins";
 import { pluginIcon } from "../config/icons";
 import type { SectionSearch } from "../lib/search";
-import { toggleInterfacePlugin, togglePlugin, updatePlugins } from "../model/actions";
+import { toggleInterfacePlugin, togglePlugin } from "../model/actions";
 import { ready, useMarketplaceStore } from "../model/store";
 import { AddPluginDialog } from "./AddPluginDialog";
 import { EntryIcon, EntryRow, EntrySection, Loaded, UpdateNotice } from "./MarketplaceLayout";
@@ -51,6 +51,7 @@ import { PluginEntry } from "./PluginEntry";
 import { PluginOrderDialog } from "./PluginOrderDialog";
 import { RemovePluginDialog } from "./RemovePluginDialog";
 import { ServerPlugins } from "./ServerPlugins";
+import { usePluginUpdate } from "./UpdatePluginsDialog";
 
 type Row = {
   readonly key: string;
@@ -62,6 +63,9 @@ type Row = {
 
 const packageOf = (catalog: PiExtensionCatalog, source: string | null) =>
   catalog.packages.find((pkg) => pkg.source === source) ?? null;
+
+const nameOf = (catalog: PiExtensionCatalog, { source }: PiPackage) =>
+  catalog.plugins?.find((plugin) => plugin.source === source)?.name ?? packageName(source);
 
 const rowsOf = (catalog: PiExtensionCatalog): ReadonlyArray<Row> => [
   ...(catalog.plugins ?? []).map((plugin) => ({
@@ -187,6 +191,7 @@ function InstalledPlugins({ query }: { query: string }) {
 function InstalledList({ catalog, query }: { catalog: PiExtensionCatalog; query: string }) {
   const listed = ready(useMarketplaceStore((state) => state.catalog))?.plugins ?? [];
   const updating = useMarketplaceStore((state) => state.running.has("plugins:update"));
+  const update = usePluginUpdate();
 
   const rows = rowsOf(catalog)
     .filter((row) => query === "" || matches(query, row.name, row.pkg?.source ?? ""))
@@ -203,7 +208,7 @@ function InstalledList({ catalog, query }: { catalog: PiExtensionCatalog; query:
     }));
 
   const updates = catalog.packages.filter((pkg) => pkg.updateAvailable);
-  const names = listNames(updates.map((pkg) => packageName(pkg.source)));
+  const names = listNames(updates.map((pkg) => nameOf(catalog, pkg)));
 
   if (rows.length === 0 && query) return <NothingFound query={query} />;
 
@@ -232,7 +237,7 @@ function InstalledList({ catalog, query }: { catalog: PiExtensionCatalog; query:
               size="sm"
               disabled={updating}
               onClick={() =>
-                void updatePlugins(
+                update.start(
                   updates.map((pkg) => pkg.source),
                   names,
                 )
@@ -246,6 +251,7 @@ function InstalledList({ catalog, query }: { catalog: PiExtensionCatalog; query:
           Updating reloads the open conversations that use them.
         </UpdateNotice>
       )}
+      {update.dialog}
       {groups.length === 0 && (
         <div>
           <div className="mb-2 flex justify-end gap-1">
@@ -370,13 +376,33 @@ function InstalledPlugin({
         location={extension?.path ?? plugin?.root ?? (pkg?.local ? pkg.source : null)}
         busy={updating}
       />
+      {plugin && <NewPartsButton plugin={plugin} />}
       {plugin && <InterfacePluginSwitch plugin={plugin} />}
       {extension && <PluginSwitch extension={extension} />}
     </EntryRow>
   );
 }
 
-function InterfacePluginSwitch({ plugin }: { plugin: InterfacePlugin }) {
+export function NewPartsButton({ plugin }: { plugin: InterfacePlugin }) {
+  const busy = useMarketplaceStore((state) => state.running.has("plugins:toggle"));
+
+  if (!plugin.newParts || plugin.newParts.length === 0) return null;
+
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      disabled={busy}
+      aria-label={`Turn on the new part of ${plugin.name}`}
+      onClick={() => void toggleInterfacePlugin(plugin.id, plugin.name, true)}
+    >
+      Turn on new part
+    </Button>
+  );
+}
+
+export function InterfacePluginSwitch({ plugin }: { plugin: InterfacePlugin }) {
   const busy = useMarketplaceStore((state) => state.running.has("plugins:toggle"));
 
   return (
@@ -479,6 +505,7 @@ export function PluginMenu({
 }) {
   const [removing, setRemoving] = useState(false);
   const [showing, setShowing] = useState(false);
+  const update = usePluginUpdate();
   const catalog = ready(useMarketplaceStore((state) => state.plugins));
 
   return (
@@ -501,7 +528,7 @@ export function PluginMenu({
             <>
               <DropdownMenuItem
                 disabled={busy}
-                onClick={() => void updatePlugins([pkg.source], packageName(pkg.source))}
+                onClick={() => update.start([pkg.source], plugin?.name ?? packageName(pkg.source))}
               >
                 <IconArrowUpCircle aria-hidden="true" />
                 Update {packageName(pkg.source)}
@@ -538,6 +565,7 @@ export function PluginMenu({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
+      {update.dialog}
       {showing && plugin && (
         <PluginChangesDialog plugin={plugin} onClose={() => setShowing(false)} />
       )}

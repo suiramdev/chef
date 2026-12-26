@@ -21,7 +21,7 @@ import { IconSearch } from "@pixilui/icons/react/search";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
 
-import { useDesktopState } from "../../../shared/api";
+import { desktop, useDesktopState } from "../../../shared/api";
 import type { SectionSearch } from "../lib/search";
 import { hosted, ready, useMarketplaceStore } from "../model/store";
 import { AgentEntry } from "./AgentEntry";
@@ -73,6 +73,8 @@ export function useMarketplaceData() {
     if (view.status !== "ready") return;
     useMarketplaceStore.getState().refreshSkills();
     useMarketplaceStore.getState().refreshPlugins();
+
+    return desktop.onPluginsChanged(() => useMarketplaceStore.getState().refreshPlugins());
   }, [view.status]);
 }
 

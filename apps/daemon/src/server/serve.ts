@@ -32,6 +32,7 @@ import { PullRequestWatcher } from "../missions/pull-request-watcher";
 import { missionRefresher } from "../missions/refresh";
 import { checkCommand } from "../plugins/check-command";
 import { DaemonParts } from "../plugins/daemon-parts";
+import { FolderWatch } from "../plugins/folder-watch";
 import { connectPi } from "../plugins/pi-host";
 import { Plugins } from "../plugins/plugins";
 import { refreshRepositoryRemotes } from "../projects/refresh-remotes";
@@ -124,13 +125,21 @@ export const serve = (
       emit: (plugin, event, data) => broadcast({ type: "plugin-event", plugin, event, data }),
     });
 
-    const plugins = new Plugins(store, daemonParts);
+    const pluginFolders = new FolderWatch(
+      () =>
+        void piExtensions
+          .catalog()
+          .then(() => broadcast({ type: "plugins-changed" }))
+          .catch((cause: unknown) => reportError("plugin_reload_failed", cause)),
+    );
+
+    const plugins = new Plugins(store, daemonParts, pluginFolders);
 
     yield* attempt(() => connectPi(dataDir, plugins)).pipe(
       Effect.catch((cause) => Effect.sync(() => reportError("plugin_pi_host_failed", cause))),
     );
 
-    const piExtensions = new PiExtensions({
+    const piExtensions: PiExtensions = new PiExtensions({
       dataDirectory: dataDir,
       database: store,
       plugins,
@@ -371,6 +380,8 @@ export const serve = (
         commitMessages.close();
         pullRequestTexts.close();
         cookAssistant.close();
+
+        pluginFolders.close();
 
         return Promise.all([draftJobs, daemonParts.close()]);
       }).pipe(

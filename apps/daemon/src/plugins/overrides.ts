@@ -1,6 +1,7 @@
 import type { PluginDaemonPart } from "@chef/domain";
 import type { ChefDaemon } from "@chef/plugin-sdk/daemon";
 import { seam } from "@chef/plugin-sdk/seams";
+import { splitTarget, targetStatus } from "@chef/plugin-sdk/targets";
 import { log } from "evlog";
 
 import { addresses } from "./addresses";
@@ -182,15 +183,7 @@ let overridden: ReadonlyArray<string> = [];
 function stateOf(target: string): OverrideState {
   if (isOperation(target)) return { address: target, status: "on" };
 
-  const [address = target, fingerprint] = target.split("@");
-  const current = Object.hasOwn(addresses, address) ? addresses[address] : undefined;
-
-  if (current === undefined) return { address, status: "missing" };
-
-  return {
-    address,
-    status: fingerprint === undefined || fingerprint === current ? "on" : "changed",
-  };
+  return { address: splitTarget(target).address, status: targetStatus(target, addresses) };
 }
 
 export function applyDaemonOverrides(

@@ -46,6 +46,7 @@ const timeouts: Partial<Record<Command["type"], number>> = {
   "set-plugin-enabled": 30_000,
   "set-plugin-order": 30_000,
   "set-plugin-safe-mode": 30_000,
+  "plugin-updates": 180_000,
   "call-plugin": 300_000,
   "update-pi-packages": 180_000,
   "check-pi-package-updates": 60_000,

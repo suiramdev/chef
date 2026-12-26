@@ -24,6 +24,8 @@ export function daemonPartProblem(
 
   if (allOff) return "Plug-ins are off.";
 
+  if (plugin.newParts?.includes("daemon")) return "Its local service part is new, and still off.";
+
   if (plugin.daemon?.running) return versionProblem(plugin.version, version);
 
   return (

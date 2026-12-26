@@ -1,22 +1,13 @@
-import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { rewrite } from "./analyze.mjs";
-import { addresses, analyzeFile, repository } from "./sources.mjs";
+import { addresses, analyzeFile, repository, uiModules } from "./sources.mjs";
 
 const runtime = path.join(import.meta.dirname, "../src/seams.ts");
 
 const catalog = "virtual:chef-seams";
 
 const shared = "virtual:chef-shared-modules";
-
-async function sharedModules() {
-  const manifest = await readFile(path.join(repository, "packages/ui/package.json"), "utf8");
-
-  return Object.keys(JSON.parse(manifest).exports)
-    .filter((entry) => !entry.endsWith(".css"))
-    .map((entry) => `@chef/ui${entry.slice(1)}`);
-}
 
 export function overridable() {
   return {
@@ -29,8 +20,8 @@ export function overridable() {
 
     async load(id) {
       if (id === `\0${shared}`)
-        return `export const run=(url)=>import(/* @vite-ignore */url);export default {${(await sharedModules())
-          .map((name) => `${JSON.stringify(name)}:()=>import(${JSON.stringify(name)})`)
+        return `export const run=(url)=>import(/* @vite-ignore */url);export default {${(await uiModules())
+          .map(({ name }) => `${JSON.stringify(name)}:()=>import(${JSON.stringify(name)})`)
           .join(",")}}`;
 
       if (id !== `\0${catalog}`) return undefined;

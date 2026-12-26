@@ -27,6 +27,7 @@ import {
   type MarketplaceCatalog,
   type DaemonSafeMode,
   type InstalledPlugin,
+  type PluginUpdate,
   type PiExtensionCatalog,
   type PullRequest,
   type Skill,
@@ -196,6 +197,7 @@ declare global {
       onPluginEvent(
         listener: (event: { plugin: string; event: string; data: string }) => void,
       ): () => void;
+      onPluginsChanged(listener: () => void): () => void;
       setSafeMode(on: boolean): void;
       onInspect(listener: () => void): () => void;
       chooseDirectory(): Promise<string | null>;
@@ -865,6 +867,15 @@ export const desktop = {
   pluginsReady: () => window.chef.pluginsReady(),
   setSafeMode: (on: boolean) => window.chef.setSafeMode(on),
   onInspect: (listener: () => void) => window.chef.onInspect(listener),
+  onPluginsChanged: (listener: () => void) => window.chef.onPluginsChanged(listener),
+  pluginUpdates: async (sources: ReadonlyArray<string>): Promise<ReadonlyArray<PluginUpdate>> => {
+    const response = await send({ type: "plugin-updates", sources });
+
+    if (response.type !== "plugin-updates")
+      throw new Error("The local service returned an unexpected response");
+
+    return response.updates;
+  },
   onPluginEvent: (listener: (event: PluginEvent) => void): (() => void) => {
     const local = window.chef.onPluginEvent((event) =>
       listener({ ...event, serverId: localServerId }),

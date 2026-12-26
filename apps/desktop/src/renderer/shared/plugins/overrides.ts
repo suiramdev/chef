@@ -1,5 +1,6 @@
 import type { ChefApp } from "@chef/plugin-sdk/app";
 import { seam, type SeamFunction } from "@chef/plugin-sdk/seams";
+import { splitTarget, targetStatus, type TargetStatus } from "@chef/plugin-sdk/targets";
 import { cloneElement, createElement, type ReactElement, type ReactNode } from "react";
 
 import { OriginalBoundary, OverrideBoundary } from "./OverrideBoundary";
@@ -12,7 +13,7 @@ type Layer = (next: Next, address: string) => Next;
 
 type ElementChange = (element: ReactElement<object>) => ReactElement<object>;
 
-export type OverrideStatus = "on" | "missing" | "changed";
+export type OverrideStatus = TargetStatus;
 
 export type Override = {
   readonly address: string;
@@ -159,17 +160,10 @@ export function applyOverrides(
   const results = plugins.map((plugin) =>
     plugin.all.map((registered): Override => {
       const { target, kind } = registered;
-      const [address = target, fingerprint] = target.split("@");
-      const current = Object.hasOwn(catalog, address) ? catalog[address] : undefined;
-      const isElement = address.includes("/", address.indexOf("#"));
+      const { address } = splitTarget(target);
+      const status = targetStatus(target, catalog, kind);
 
-      if (current === undefined || isElement !== (kind === "element"))
-        return { address, status: "missing" };
-
-      const ambiguous = /~\d+$/.test(address) || Object.hasOwn(catalog, `${address}~2`);
-
-      if (fingerprint === undefined ? ambiguous : fingerprint !== current)
-        return { address, status: "changed" };
+      if (status !== "on") return { address, status };
 
       if (registered.kind === "function")
         functions.set(address, [...(functions.get(address) ?? []), registered.layer]);

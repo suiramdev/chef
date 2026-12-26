@@ -53,6 +53,7 @@ import {
   type AgentMessageStop,
   agentMessageLimits,
   MissionWorkspace,
+  PluginPart,
 } from "@chef/domain";
 import { Cause, Effect, Exit, ManagedRuntime, Option, Schema, Struct } from "effect";
 import { SqlClient, SqlError, type Statement } from "effect/sql";
@@ -402,6 +403,7 @@ export type StoredPlugin = {
   readonly source: string;
   readonly root: string;
   readonly enabled: boolean;
+  readonly parts: ReadonlyArray<PluginPart> | null;
 };
 
 export type StoredPiExtension = {
@@ -818,6 +820,8 @@ const StoredBot = Schema.Struct({
 const decodeMarketplaceInstall = Schema.decodeUnknownSync(
   Schema.fromJsonString(StoredMarketplaceInstall),
 );
+
+const decodePluginParts = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Array(PluginPart)));
 
 const decodeStoredBot = Schema.decodeUnknownSync(StoredBot);
 const isAgentAvatarId = Schema.is(AgentAvatarId);
@@ -1719,6 +1723,11 @@ export async function openDatabase(filename: string): Promise<Database> {
           enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
           position INTEGER NOT NULL
         )`;
+
+              const pluginColumns = yield* sql<{ name: string }>`PRAGMA table_info(plugins)`;
+
+              if (!pluginColumns.some((column) => column.name === "parts_json"))
+                yield* sql`ALTER TABLE plugins ADD COLUMN parts_json TEXT`;
 
               yield* sql`CREATE TABLE IF NOT EXISTS plugin_data (
           plugin_id TEXT NOT NULL,
@@ -3875,10 +3884,19 @@ export async function openDatabase(filename: string): Promise<Database> {
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const rows = yield* sql<{ id: string; source: string; root: string; enabled: number }>`
-            SELECT id, source, root, enabled FROM plugins ORDER BY position, id`;
+          const rows = yield* sql<{
+            id: string;
+            source: string;
+            root: string;
+            enabled: number;
+            parts_json: string | null;
+          }>`SELECT id, source, root, enabled, parts_json FROM plugins ORDER BY position, id`;
 
-          return rows.map((row) => ({ ...row, enabled: row.enabled !== 0 }));
+          return rows.map(({ parts_json: parts, ...row }) => ({
+            ...row,
+            enabled: row.enabled !== 0,
+            parts: parts === null ? null : decodePluginParts(parts),
+          }));
         }),
       ),
     savePlugins: (plugins) =>
@@ -3889,9 +3907,10 @@ export async function openDatabase(filename: string): Promise<Database> {
             Effect.gen(function* () {
               yield* sql`DELETE FROM plugins`;
 
-              for (const [position, { id, source, root, enabled }] of plugins.entries())
-                yield* sql`INSERT INTO plugins (id, source, root, enabled, position)
-                  VALUES (${id}, ${source}, ${root}, ${enabled ? 1 : 0}, ${position})`;
+              for (const [position, { id, source, root, enabled, parts }] of plugins.entries())
+                yield* sql`INSERT INTO plugins (id, source, root, enabled, parts_json, position)
+                  VALUES (${id}, ${source}, ${root}, ${enabled ? 1 : 0},
+                    ${parts === null ? null : JSON.stringify(parts)}, ${position})`;
             }),
           );
         }),

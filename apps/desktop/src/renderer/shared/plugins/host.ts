@@ -179,7 +179,13 @@ async function load(plugins: ReadonlyArray<InstalledPlugin>, safeMode: SafeMode 
           : `It didn’t start. ${errorMessage(cause)}`,
       );
 
-      if (current) next.push(current);
+      if (current) {
+        next.push(current);
+        toast.error(`${plugin.name} didn’t reload`, {
+          id: `plugin:${plugin.id}`,
+          description: `The previous version keeps running. ${errorMessage(cause)}`,
+        });
+      }
     }
   }
 
@@ -240,9 +246,15 @@ async function load(plugins: ReadonlyArray<InstalledPlugin>, safeMode: SafeMode 
   }));
 }
 
-export function syncPlugins(): Promise<void> {
-  queue = queue
-    .then(() => desktop.interfacePlugins())
+function confirmUnchanged(before: PluginHostState): void {
+  if (before.ready && before.drawing === usePluginHost.getState().drawing) desktop.pluginsReady();
+}
+
+async function sync(): Promise<void> {
+  const before = usePluginHost.getState();
+
+  await desktop
+    .interfacePlugins()
     .then(({ plugins, safeMode, daemonSafeMode }) => {
       usePluginHost.setState({ daemonSafeMode });
 
@@ -252,6 +264,12 @@ export function syncPlugins(): Promise<void> {
       console.error("Couldn’t load the plug-ins:", cause);
       usePluginHost.setState({ ready: true });
     });
+
+  confirmUnchanged(before);
+}
+
+export function syncPlugins(): Promise<void> {
+  queue = queue.then(sync);
 
   return queue;
 }
@@ -265,7 +283,11 @@ export function startPlugins(): () => void {
 
   void syncPlugins().finally(() => clearTimeout(late));
 
-  return desktop.onPluginEvent(receive);
+  const stop = [desktop.onPluginEvent(receive), desktop.onPluginsChanged(() => void syncPlugins())];
+
+  return () => {
+    for (const unsubscribe of stop) unsubscribe();
+  };
 }
 
 const canRedraw = (): boolean =>
