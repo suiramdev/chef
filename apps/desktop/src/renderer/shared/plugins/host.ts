@@ -1,5 +1,5 @@
 import type { DaemonSafeMode, InstalledPlugin } from "@chef/domain";
-import type { ChefDestination, Json } from "@chef/plugin-sdk/app";
+import type { ChefDestination } from "@chef/plugin-sdk/app";
 import { toast } from "sonner";
 import { create } from "zustand";
 
