@@ -72,7 +72,23 @@ test("the packed SDK creates, types, builds and checks a plug-in outside this re
       ({ stdout }) => String(stdout),
     );
 
+  await writeFile(
+    path.join(folder, "src", "pi.ts"),
+    `import { connectToChef } from "@chef/plugin-sdk/pi";
+
+export const stir = (): Promise<number> =>
+  connectToChef<{ methods: { stir(by: number): number }; events: {} }>("soup").call("stir", 1);
+`,
+  );
+
   expect(await typecheck()).toBe("");
+
+  const outsideChef = `import { connectToChef } from "@chef/plugin-sdk/pi";
+console.log(connectToChef("soup").inChef);`;
+
+  expect(
+    (await run("node", ["--input-type=module", "--eval", outsideChef], { cwd: folder })).stdout,
+  ).toBe("false\n");
 
   await writeFile(
     path.join(folder, "src", "wrong.tsx"),

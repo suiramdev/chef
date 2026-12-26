@@ -49,7 +49,11 @@ export const updateEntry = (
       report(`Couldn’t update ${name}`),
     );
 
-export const installPlugin = ({ slug, source, name = slug }: MarketplacePlugin) =>
+export const installPlugin = ({
+  slug,
+  source,
+  name = slug,
+}: Pick<MarketplacePlugin, "slug" | "source" | "name">) =>
   useMarketplaceStore
     .getState()
     .track(entryKey("plugin", slug), () =>

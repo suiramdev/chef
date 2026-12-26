@@ -35,7 +35,7 @@ Say in one sentence what will change and where. Ask only when two readings would
 2. \`chef.press\` or \`chef.element\` for one button, link or field.
 3. \`chef.component\` or \`chef.function\` for the rest.
 
-An agent's tools and prompts belong in a Pi extension, not here.
+An agent's tools and prompts belong in a Pi extension. The same package can hold one: read "Add a tool for agents" in the guide.
 
 ## 2. Create the folder
 

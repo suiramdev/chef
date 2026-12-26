@@ -807,6 +807,7 @@ export const PluginCommand = Schema.Union([
     id: PluginId,
     method: Schema.NonEmptyString.check(Schema.isMaxLength(256)),
     input: Schema.String,
+    version: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
   }),
   Schema.Struct({ type: Schema.Literal("set-plugin-safe-mode"), on: Schema.Boolean }),
   Schema.Struct({
@@ -1073,6 +1074,7 @@ export const ErrorCode = Schema.Literals([
   "env-override",
   "invalid-url",
   "name-taken",
+  "plugin-unavailable",
 ]);
 
 export type ErrorCode = typeof ErrorCode.Type;

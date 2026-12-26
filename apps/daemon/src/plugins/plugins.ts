@@ -4,13 +4,16 @@ import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node
 
 import type { Database, StoredPlugin } from "@chef/database";
 import {
+  daemonPartProblem,
   type InstalledPlugin,
   type PackagePart,
   type PluginDaemonPart,
   PluginManifest,
   type PluginPart,
   type PluginUpdate,
+  versionProblem,
 } from "@chef/domain";
+import type { PluginAccess } from "@chef/plugin-sdk/daemon";
 import { scanCode } from "@chef/plugin-sdk/scan";
 import { splitTarget } from "@chef/plugin-sdk/targets";
 import { Option, Result, Schema } from "effect";
@@ -21,6 +24,13 @@ import type { DaemonParts } from "./daemon-parts";
 import { errorMessage, PluginError } from "./errors";
 import type { FolderWatch } from "./folder-watch";
 import { sdkProblem } from "./sdk-version";
+
+export interface PluginCall {
+  readonly id: string;
+  readonly method: string;
+  readonly input: string;
+  readonly version?: string | undefined;
+}
 
 export interface PluginPackage {
   readonly source: string;
@@ -198,6 +208,31 @@ export class Plugins {
     const wanted = await Promise.all(plugins.map((plugin) => this.daemonPart(plugin)));
 
     await this.daemonParts.sync(wanted.filter((part) => part !== undefined));
+  }
+
+  async call(
+    { id, method, input, version }: PluginCall,
+    allowed: (access: PluginAccess) => boolean,
+  ): Promise<string | undefined> {
+    if (!allowed("read")) return undefined;
+
+    const running = this.daemonParts?.running(id);
+    const mismatch = running && versionProblem(running.version, version ?? null);
+
+    if (this.daemonParts && running && !mismatch)
+      return this.daemonParts.call(id, method, input, allowed);
+
+    const plugin = (await this.list()).find((item) => item.id === id);
+    const problem =
+      mismatch ||
+      daemonPartProblem(plugin, { allOff: this.daemonParts?.safeMode != null, version }) ||
+      "It isn’t running.";
+
+    throw new PluginError(
+      `${plugin?.name ?? id} isn’t available. ${problem}`,
+      undefined,
+      "plugin-unavailable",
+    );
   }
 
   async deleteData(source: string): Promise<void> {
@@ -450,7 +485,13 @@ export class Plugins {
       return undefined;
 
     return entryOf(root, daemon, "daemon").then(
-      ({ file, content }) => ({ id, name, file, digest: digestOf(content) }),
+      async ({ file, content }) => ({
+        id,
+        name,
+        version: (await readPackage(root))?.version ?? null,
+        file,
+        digest: digestOf(content),
+      }),
       () => undefined,
     );
   }

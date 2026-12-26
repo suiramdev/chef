@@ -53,6 +53,11 @@ export function serverOf(id: string): string {
   return qualifiedId.exec(id)?.[1] ?? localServerId;
 }
 
+export const idThere = (id: string): string => qualifiedId.exec(id)?.[2] ?? id;
+
+export const idHere = (serverId: string, id: string): string =>
+  serverId !== localServerId && bareId.test(id) ? `${serverId}~${id}` : id;
+
 type Json =
   | string
   | number
@@ -71,7 +76,7 @@ function qualifies(key: string): boolean {
 function qualifyId(serverId: string, item: Json): Json {
   if (Array.isArray(item)) return item.map((entry: Json) => qualifyId(serverId, entry));
 
-  return isBareId(item) ? `${serverId}~${item}` : item;
+  return isBareId(item) ? idHere(serverId, item) : item;
 }
 
 export function qualify<Value>(serverId: string, value: Value): Value {

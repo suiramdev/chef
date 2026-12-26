@@ -7,7 +7,7 @@ import { parseArgs, promisify } from "node:util";
 import { build } from "esbuild";
 
 import { overridePoints } from "./override-points.mjs";
-import { importedName, ownModules } from "./modules.mjs";
+import { importedName, packagedModules } from "./modules.mjs";
 import { repository } from "./sources.mjs";
 
 const sdk = path.join(import.meta.dirname, "..");
@@ -24,7 +24,7 @@ const bundleTypes = (directory) =>
 const bundleCode = (directory) =>
   Promise.all([
     build({
-      entryPoints: ownModules.map(({ file }) => file),
+      entryPoints: packagedModules.map(({ file }) => file),
       outdir: path.join(directory, "dist"),
       format: "esm",
       target: "es2022",
@@ -64,6 +64,7 @@ async function manifest(name) {
     exports: {
       "./app": { types: "./dist/app.d.ts", default: "./dist/app.js" },
       "./daemon": { types: "./dist/daemon.d.ts", default: "./dist/daemon.js" },
+      "./pi": { types: "./dist/pi.d.ts", default: "./dist/pi.js" },
       "./ui/*": { types: "./dist/ui/*.d.ts" },
       "./package.json": "./package.json",
     },

@@ -10,7 +10,7 @@ import { expect } from "@playwright/test";
 import { Schema } from "effect";
 import WebSocket from "ws";
 
-import { writeFixtureModels } from "./pi-fixture";
+import { piFixtureModelId, writeFixtureModels } from "./pi-fixture";
 import type { PiModelServer } from "./pi-model-server";
 
 const daemonEntry = path.resolve(process.cwd(), "../daemon/dist/index.js");
@@ -66,11 +66,15 @@ function serverEnvironment(directory: string, socket: string): Record<string, st
   };
 }
 
-export async function standaloneServer(directory: string, pi: PiModelServer): Promise<Server> {
+export async function standaloneServer(
+  directory: string,
+  pi: PiModelServer,
+  environment: Record<string, string> = {},
+): Promise<Server> {
   const dataDirectory = path.join(directory, "data");
   const socket = path.join("/tmp", `chef-e2e-${randomBytes(6).toString("hex")}.sock`);
   const port = await freePort();
-  const env = serverEnvironment(directory, socket);
+  const env = { ...serverEnvironment(directory, socket), ...environment };
   let child: ChildProcess | undefined;
 
   await mkdir(dataDirectory, { recursive: true });
@@ -214,4 +218,63 @@ export async function remoteProject(
     throw new Error(`Expected a project: ${JSON.stringify(created)}`);
 
   return created.projectId;
+}
+
+export async function startRemoteMission(
+  server: Server,
+  name: string,
+  prompt: string,
+  projectId: string | null = null,
+) {
+  const snapshot = await server.request({ type: "snapshot" });
+
+  if (snapshot.type !== "snapshot") throw new Error(`Expected a snapshot: ${snapshot.type}`);
+  const account = snapshot.snapshot.agentAccounts.find((item) => item.harnessId === "pi");
+
+  if (!account) throw new Error("Expected the server's Pi account");
+
+  const started = await server.request({
+    type: "start-mission",
+    projectId,
+    agentAccountId: account.id,
+    mode: "worktree",
+    prompt,
+    context: { mentions: [], attachmentIds: [] },
+    model: piFixtureModelId,
+    effort: null,
+    approvalMode: "auto",
+  });
+
+  if (started.type !== "mission-started")
+    throw new Error(`Expected a mission: ${JSON.stringify(started)}`);
+
+  await expect
+    .poll(async () => {
+      const reply = await server.request({ type: "snapshot" });
+
+      return reply.type === "snapshot"
+        ? reply.snapshot.activity.some((entry) => entry.missionId === started.missionId)
+        : true;
+    })
+    .toBe(false);
+
+  await expect
+    .poll(async () => {
+      const reply = await server.request({ type: "snapshot" });
+
+      return reply.type === "snapshot"
+        ? reply.snapshot.missions.find((mission) => mission.id === started.missionId)?.name
+        : undefined;
+    })
+    .toBe("Fixture conversation");
+
+  const renamed = await server.request({
+    type: "rename-mission",
+    missionId: started.missionId,
+    name,
+  });
+
+  expect(renamed.type).toBe("snapshot");
+
+  return started.missionId;
 }

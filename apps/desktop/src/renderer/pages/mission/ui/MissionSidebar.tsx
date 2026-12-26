@@ -32,7 +32,12 @@ import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 
 import { missionStatus, MissionStatusIcon } from "../../../entities/mission";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { usePullRequestStore, workspacesKey } from "../../../shared/model";
-import { type AddedMissionTab, PluginPart, usePluginHost } from "../../../shared/plugins";
+import {
+  type AddedMissionTab,
+  PluginPart,
+  PluginServerNotice,
+  usePluginHost,
+} from "../../../shared/plugins";
 import { AgentAvatar, botAvatarById } from "../../../shared/ui/agent-avatar";
 import { DelegatedRunSteps, WorkStatus } from "../../../widgets/chat-transcript";
 import type { FileExplorer } from "../model/file-explorer";
@@ -201,24 +206,27 @@ function PluginMissionTab({ tab, mission }: { tab: AddedMissionTab; mission: Mis
   const Content = tab.component;
 
   return (
-    <PluginPart
-      onFailure={tab.onFailure}
-      fallback={
-        <Empty>
-          <EmptyHeader>
-            <EmptyTitle>{tab.title} stopped working</EmptyTitle>
-            <EmptyDescription>
-              The rest of the mission still works. The error is on {tab.pluginName}’s row in
-              Marketplace › Plug-ins.
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      }
-    >
-      <ScrollArea className="min-h-0 flex-1">
-        <Content mission={mission} />
-      </ScrollArea>
-    </PluginPart>
+    <>
+      <PluginServerNotice plugin={tab.plugin} />
+      <PluginPart
+        onFailure={tab.onFailure}
+        fallback={
+          <Empty>
+            <EmptyHeader>
+              <EmptyTitle>{tab.title} stopped working</EmptyTitle>
+              <EmptyDescription>
+                The rest of the mission still works. The error is on {tab.pluginName}’s row in
+                Marketplace › Plug-ins.
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        }
+      >
+        <ScrollArea className="min-h-0 flex-1">
+          <Content mission={mission} />
+        </ScrollArea>
+      </PluginPart>
+    </>
   );
 }
 

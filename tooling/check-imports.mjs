@@ -54,6 +54,7 @@ const allowed = {
     "@chef/database",
     "@chef/plugin-sdk/bun",
     "@chef/plugin-sdk/daemon",
+    "@chef/plugin-sdk/pi",
     "@chef/plugin-sdk/scan",
     "@chef/plugin-sdk/seams",
     "@chef/plugin-sdk/targets",

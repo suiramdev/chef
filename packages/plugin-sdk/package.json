@@ -1,6 +1,6 @@
 {
   "name": "@chef/plugin-sdk",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -12,6 +12,7 @@
     },
     "./daemon": "./src/daemon.ts",
     "./package": "./build/package.mjs",
+    "./pi": "./src/pi.ts",
     "./scan": "./src/scan.ts",
     "./seams": "./src/seams.ts",
     "./targets": "./src/targets.ts",

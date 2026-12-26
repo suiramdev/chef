@@ -4,7 +4,7 @@ import path from "node:path";
 import { rollup } from "rollup";
 import { dts } from "rollup-plugin-dts";
 
-import { importedName, ownModules } from "./modules.mjs";
+import { importedName, packagedModules } from "./modules.mjs";
 import { repository, uiModules } from "./sources.mjs";
 
 const ui = path.join(repository, "packages/ui");
@@ -17,7 +17,7 @@ async function bundleTypes(directory) {
 
   const bundle = await rollup({
     input: Object.fromEntries(
-      [...ownModules, ...uiEntries].map(({ entry, file }) => [entry, file]),
+      [...packagedModules, ...uiEntries].map(({ entry, file }) => [entry, file]),
     ),
     external: [/^react(?:$|\/)/, /^react-dom(?:$|\/)/, "csstype"],
     plugins: [
