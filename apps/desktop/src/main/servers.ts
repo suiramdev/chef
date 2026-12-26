@@ -297,6 +297,17 @@ export class Servers {
     if (!connection || entry.state !== "connected")
       throw new ServerRequestFailed(`${entry.stored.name} is offline.`);
 
+    if (command.type === "plugin-file")
+      throw new ServerRequestFailed("Chef never loads a plug-in's code from a server.");
+
+    if (
+      (command.type === "plugins" || command.type === "call-plugin") &&
+      connection.hello?.capabilities["plugin-calls"] !== true
+    )
+      throw new ServerRequestFailed(
+        `${entry.stored.name} runs a version of Chef without plug-ins. Update it.`,
+      );
+
     const reply = await connection
       .request(command, requestTimeout(command))
       .catch((cause: Error) => {
@@ -362,6 +373,7 @@ export class Servers {
     const connection = new EnvironmentConnection({
       route: { url: entry.stored.url, token: opened.success },
       client: { kind: "desktop", version: this.options.appVersion },
+      accepts: ["plugin-event"],
       maxBackoffMs: 30_000,
       onState: (state, detail) => {
         if (entry.connection !== connection) return;

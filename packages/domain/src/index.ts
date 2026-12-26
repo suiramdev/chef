@@ -1676,6 +1676,8 @@ export const InstalledPlugin = Schema.Struct({
 
 export type InstalledPlugin = typeof InstalledPlugin.Type;
 
+export { daemonPartProblem, versionProblem } from "./plugin-parts";
+
 export const PiExtensionCatalog = Schema.Struct({
   directory: Schema.String,
   agentDirectory: Schema.String,

@@ -17,7 +17,11 @@ type Failure = { readonly digest: string; readonly message: string };
 const closeLimit = 5_000;
 
 const samePart = (a: DaemonPartFile, b: DaemonPartFile) =>
-  a.id === b.id && a.file === b.file && a.digest === b.digest && a.name === b.name;
+  a.id === b.id &&
+  a.file === b.file &&
+  a.digest === b.digest &&
+  a.name === b.name &&
+  a.version === b.version;
 
 export class DaemonParts {
   private readonly guard: StartGuard;
@@ -57,6 +61,10 @@ export class DaemonParts {
     };
   }
 
+  running(id: string): DaemonPartFile | undefined {
+    return this.parts.find((item) => item.part.id === id)?.part;
+  }
+
   sync(wanted: ReadonlyArray<DaemonPartFile>): Promise<void> {
     return this.serial(() => {
       this.wanted = wanted;
@@ -82,7 +90,7 @@ export class DaemonParts {
   ): Promise<string | undefined> {
     const part = this.parts.find((item) => item.part.id === id);
 
-    if (!part) throw new PluginError(`${id} isn't running in the daemon.`);
+    if (!part) throw new PluginError(`${id} isn't running.`, undefined, "plugin-unavailable");
 
     return part.call(method, input, allowed);
   }

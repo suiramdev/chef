@@ -32,6 +32,7 @@ import { PullRequestWatcher } from "../missions/pull-request-watcher";
 import { missionRefresher } from "../missions/refresh";
 import { checkCommand } from "../plugins/check-command";
 import { DaemonParts } from "../plugins/daemon-parts";
+import { connectPi } from "../plugins/pi-host";
 import { Plugins } from "../plugins/plugins";
 import { refreshRepositoryRemotes } from "../projects/refresh-remotes";
 import { RepositoryError } from "../projects/repositories";
@@ -124,6 +125,11 @@ export const serve = (
     });
 
     const plugins = new Plugins(store, daemonParts);
+
+    yield* attempt(() => connectPi(dataDir, plugins)).pipe(
+      Effect.catch((cause) => Effect.sync(() => reportError("plugin_pi_host_failed", cause))),
+    );
+
     const piExtensions = new PiExtensions({
       dataDirectory: dataDir,
       database: store,

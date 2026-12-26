@@ -96,6 +96,7 @@ import { ResponseMarkdown } from "../../../shared/ui/markdown";
 import { useRevealedText } from "../model/use-revealed-text";
 import { AgentLearnedRow } from "./AgentLearnedRow";
 import { AgentLink, AgentMessageRow } from "./AgentMessageRow";
+import { ToolCards } from "./ToolCards";
 import { textInsets, type TranscriptIndent } from "./TranscriptRow";
 
 type Bots = ReadonlyArray<Pick<Bot, "id" | "avatar">>;
@@ -601,11 +602,13 @@ function LiveStatus({ view, agent }: { view: AgentTraceView; agent: AgentIdentit
 
 export const PrimaryRunTrace = memo(function PrimaryRunTrace({
   activity,
+  missionId,
   agentLabel,
   bots,
   indent,
 }: {
   activity: PrimaryActivity;
+  missionId: string | null;
   agentLabel: string;
   bots: Bots;
   indent: TranscriptIndent;
@@ -656,6 +659,7 @@ export const PrimaryRunTrace = memo(function PrimaryRunTrace({
             </AgentTraceLive>
           )}
         </AgentTrace>
+        <ToolCards steps={view.steps} missionId={missionId} />
       </div>
     </section>
   );

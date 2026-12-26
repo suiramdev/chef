@@ -1,3 +1,4 @@
+import type { InstalledPlugin } from "@chef/domain";
 import type {
   ButtonPlace,
   ButtonPlaces,
@@ -5,6 +6,7 @@ import type {
   PluginButton,
   PluginMissionTab,
   PluginPage,
+  PluginToolCard,
 } from "@chef/plugin-sdk/app";
 
 type Owned<Part> = Part & {
@@ -16,7 +18,12 @@ type Owned<Part> = Part & {
 
 export type AddedPage = Owned<PluginPage>;
 
-export type AddedMissionTab = Owned<PluginMissionTab>;
+export type AddedMissionTab = Owned<PluginMissionTab> & { readonly plugin: InstalledPlugin };
+
+export type AddedToolCard = PluginToolCard & {
+  readonly pluginName: string;
+  onFailure(cause: unknown): void;
+};
 
 export type AddedButton<Place extends ButtonPlace> = Owned<PluginButton<ButtonPlaces[Place]>>;
 
@@ -25,12 +32,14 @@ type AddedButtons = { readonly [Place in ButtonPlace]: ReadonlyArray<AddedButton
 export type Additions = {
   readonly pages: ReadonlyArray<AddedPage>;
   readonly missionTabs: ReadonlyArray<AddedMissionTab>;
+  readonly toolCards: ReadonlyArray<AddedToolCard>;
   readonly buttons: AddedButtons;
 };
 
 export const noAdditions: Additions = {
   pages: [],
   missionTabs: [],
+  toolCards: [],
   buttons: { composer: [], "mission-header": [] },
 };
 
@@ -44,6 +53,7 @@ const partId = /^[a-z0-9][a-z0-9-]*$/;
 export class Contributions {
   private readonly pages: AddedPage[] = [];
   private readonly missionTabs: AddedMissionTab[] = [];
+  private readonly toolCards: AddedToolCard[] = [];
   private readonly buttons: { [Place in ButtonPlace]: AddedButton<Place>[] } = {
     composer: [],
     "mission-header": [],
@@ -52,12 +62,17 @@ export class Contributions {
   private readonly taken = new Map<string, string>();
 
   constructor(
-    private readonly plugin: { readonly id: string; readonly name: string },
+    private readonly plugin: InstalledPlugin,
     private readonly onFailure: (part: string, cause: unknown) => void,
   ) {}
 
   get additions(): Additions {
-    return { pages: this.pages, missionTabs: this.missionTabs, buttons: this.buttons };
+    return {
+      pages: this.pages,
+      missionTabs: this.missionTabs,
+      toolCards: this.toolCards,
+      buttons: this.buttons,
+    };
   }
 
   get summaries(): ReadonlyArray<string> {
@@ -74,8 +89,7 @@ export class Contributions {
     if (!partId.test(part.id))
       throw new Error(`${name} needs an id made of lowercase letters, digits and "-".`);
 
-    if (this.taken.has(name)) throw new Error(`${name} is added twice.`);
-    this.taken.set(name, summary);
+    this.take(name, summary);
 
     return {
       ...part,
@@ -86,11 +100,30 @@ export class Contributions {
     };
   }
 
-  readonly api: Pick<ChefApp, "page" | "missionTab" | "button"> = {
+  private take(name: string, summary: string): void {
+    if (this.taken.has(name)) throw new Error(`${name} is added twice.`);
+    this.taken.set(name, summary);
+  }
+
+  readonly api: Pick<ChefApp, "page" | "missionTab" | "toolCard" | "button"> = {
     page: (page) => void this.pages.push(this.own("page", page, `Adds the page “${page.title}”`)),
 
     missionTab: (tab) =>
-      void this.missionTabs.push(this.own("tab", tab, `Adds the mission tab “${tab.title}”`)),
+      void this.missionTabs.push({
+        ...this.own("tab", tab, `Adds the mission tab “${tab.title}”`),
+        plugin: this.plugin,
+      }),
+
+    toolCard: (card) => {
+      const name = `tool card "${card.tool}"`;
+
+      this.take(name, `Draws a card for the tool “${card.tool}” in conversations`);
+      this.toolCards.push({
+        ...card,
+        pluginName: this.plugin.name,
+        onFailure: (cause) => this.onFailure(name, cause),
+      });
+    },
 
     button: (place, button) => {
       if (!Object.hasOwn(placeNames, place))
@@ -114,6 +147,7 @@ export class Contributions {
 export const mergeAdditions = (all: ReadonlyArray<Additions>): Additions => ({
   pages: all.flatMap(({ pages }) => pages),
   missionTabs: all.flatMap(({ missionTabs }) => missionTabs),
+  toolCards: all.flatMap(({ toolCards }) => toolCards),
   buttons: {
     composer: all.flatMap(({ buttons }) => buttons.composer),
     "mission-header": all.flatMap(({ buttons }) => buttons["mission-header"]),

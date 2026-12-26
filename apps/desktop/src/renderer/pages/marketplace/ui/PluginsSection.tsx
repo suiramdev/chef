@@ -50,6 +50,7 @@ import {
 import { PluginEntry } from "./PluginEntry";
 import { PluginOrderDialog } from "./PluginOrderDialog";
 import { RemovePluginDialog } from "./RemovePluginDialog";
+import { ServerPlugins } from "./ServerPlugins";
 
 type Row = {
   readonly key: string;
@@ -267,6 +268,7 @@ function InstalledList({ catalog, query }: { catalog: PiExtensionCatalog; query:
           ))}
         </EntrySection>
       ))}
+      {!query && <ServerPlugins catalog={catalog} />}
     </>
   );
 }

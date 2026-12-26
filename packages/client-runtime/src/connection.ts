@@ -27,6 +27,7 @@ export type HelloReply = Extract<Reply, { type: "hello" }>;
 
 export type ConnectionOptions = {
   readonly route: EnvironmentRoute;
+  readonly accepts?: ReadonlyArray<Push["type"]>;
   readonly client: { readonly kind: ClientKind; readonly version: string };
   readonly onState?: (state: TransportState, detail: string | null) => void;
   readonly onPush?: (push: Push) => void;
@@ -202,7 +203,12 @@ export class EnvironmentConnection {
 
   private async handshake(socket: WebSocket): Promise<void> {
     const reply = await this.send(
-      { type: "hello", protocolVersion, client: this.options.client },
+      {
+        type: "hello",
+        protocolVersion,
+        client: this.options.client,
+        accepts: this.options.accepts,
+      },
       10_000,
     ).catch((cause: Error) => cause);
 

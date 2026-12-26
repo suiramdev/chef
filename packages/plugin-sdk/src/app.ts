@@ -5,6 +5,7 @@ import type { ComponentType, MouseEvent } from "react";
 import type {
   AnyPluginApi,
   EventName,
+  Json,
   MethodInput,
   MethodName,
   MethodOutput,
@@ -32,6 +33,22 @@ export interface PluginMissionTab {
   readonly id: string;
   readonly title: string;
   readonly component: ComponentType<{ readonly mission: Mission }>;
+}
+
+export interface ToolCall {
+  readonly id: string;
+  readonly tool: string;
+  readonly status: "running" | "waiting" | "completed" | "failed" | "stopped";
+  readonly input: Json;
+  readonly output: string | null;
+}
+
+export interface PluginToolCard {
+  readonly tool: string;
+  readonly component: ComponentType<{
+    readonly call: ToolCall;
+    readonly missionId: string | null;
+  }>;
 }
 
 export interface ComposerDraft {
@@ -63,6 +80,19 @@ export type ChefDestination =
   | { readonly type: "new-mission" }
   | { readonly type: "page"; readonly id: string; readonly path?: string };
 
+export interface PluginServer<Api extends PluginApi = AnyPluginApi> {
+  call<Name extends MethodName<Api>>(
+    name: Name,
+    ...input: MethodInput<Api, Name>
+  ): Promise<MethodOutput<Api, Name>>;
+  on<Name extends EventName<Api>>(
+    name: Name,
+    listener: (data: Api["events"][Name]) => void,
+  ): () => void;
+  idThere(id: string): string;
+  idHere(id: string): string;
+}
+
 export interface ChefApp<Api extends PluginApi = AnyPluginApi> {
   readonly pluginId: string;
   readonly signal: AbortSignal;
@@ -81,6 +111,7 @@ export interface ChefApp<Api extends PluginApi = AnyPluginApi> {
   ): void;
   page(page: PluginPage): void;
   missionTab(tab: PluginMissionTab): void;
+  toolCard(card: PluginToolCard): void;
   button<Place extends ButtonPlace>(place: Place, button: PluginButton<ButtonPlaces[Place]>): void;
   styles(css: string): void;
   globalStyles(css: string): void;
@@ -89,11 +120,9 @@ export interface ChefApp<Api extends PluginApi = AnyPluginApi> {
   request(command: Command): Promise<Exclude<Reply, { type: "error" }>>;
   open(destination: ChefDestination): void;
   readonly AgentAvatar: ComponentType<{ readonly agentId: string | null; className?: string }>;
-  call<Name extends MethodName<Api>>(
-    name: Name,
-    ...input: MethodInput<Api, Name>
-  ): Promise<MethodOutput<Api, Name>>;
-  on<Name extends EventName<Api>>(name: Name, listener: (data: Api["events"][Name]) => void): void;
+  server(id: string): PluginServer<Api>;
+  readonly call: PluginServer<Api>["call"];
+  readonly on: PluginServer<Api>["on"];
   onDispose(dispose: () => void): void;
 }
 
