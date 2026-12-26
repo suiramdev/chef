@@ -3,7 +3,11 @@ import {
   type HelloReply,
   type TransportState,
 } from "@chef/client-runtime/connection";
-import { parseOverlayDomains, routeSendsTokenInClear } from "@chef/client-runtime/links";
+import {
+  parseOverlayDomains,
+  routeSendsTokenInClear,
+  trustedOverlays,
+} from "@chef/client-runtime/links";
 import type { DevicePlatform } from "@chef/protocol";
 import { Platform } from "react-native";
 
@@ -145,13 +149,19 @@ async function openTokenSession(target: PairingTarget, token: string): Promise<P
 
 export const pairingApi: PairingApi = {
   open: async (target) => {
-    if (routeSendsTokenInClear(target, overlayDomains))
+    const trusted = trustedOverlays(target, overlayDomains);
+
+    if (routeSendsTokenInClear(target, trusted))
       throw new PairingError({ kind: "unsafe-address", target });
 
     const { credential } = target;
     const secret = oneTimeSecret(credential);
 
-    if (secret !== null) return openCodeSession(target, secret, codeSessionOptions);
+    if (secret !== null)
+      return openCodeSession(target, secret, {
+        ...codeSessionOptions,
+        pairing: { ...codeSessionOptions.pairing, overlayDomains: trusted },
+      });
 
     return openTokenSession(target, credential.kind === "token" ? credential.token : "");
   },

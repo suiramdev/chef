@@ -64,3 +64,8 @@ test("routes are named after the network they use", () => {
   expect(displayAddress("http://100.92.41.17:8787")).toBe("100.92.41.17:8787");
   expect(displayAddress("https://chef.example.org")).toBe("https://chef.example.org");
 });
+
+test("a confirmed private address is named NetBird", () => {
+  expect(networkOf("http://10.99.1.20:8787", [])).toBe("overlay-netbird");
+  expect(networkOf("https://10.99.1.20", [])).toBe("other");
+});

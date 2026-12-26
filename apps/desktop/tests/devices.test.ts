@@ -199,6 +199,28 @@ describe("network options", () => {
     expect(lan).toMatchObject({ host: null, badge: "Not offered", selectable: false });
   });
 
+  test("NetBird on a custom range is selectable and says the phone asks to confirm it", () => {
+    const listener: RemoteListener = {
+      ...off,
+      candidates: [
+        {
+          host: "10.99.1.20",
+          kind: "overlay",
+          network: "netbird",
+          interfaceName: "utun100",
+          label: "utun100 (10.99.1.20, NetBird)",
+        },
+      ],
+    };
+
+    const [netbird, tailscale] = networkOptions(listener);
+
+    expect(netbird).toMatchObject({ host: "10.99.1.20", badge: "Detected", selectable: true });
+    expect(netbird?.description).toContain("The phone asks you to confirm");
+    expect(tailscale?.badge).toBe("Not running");
+    expect(initialChoice(listener).option).toBe("netbird");
+  });
+
   test("the saved choice wins over detection when listening is off", () => {
     expect(
       initialChoice({

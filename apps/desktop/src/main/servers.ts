@@ -8,7 +8,11 @@ import {
   RequestFailed,
   type TransportState,
 } from "@chef/client-runtime/connection";
-import { normalizeEnvironmentUrl, parsePairLink } from "@chef/client-runtime/links";
+import {
+  normalizeEnvironmentUrl,
+  parsePairLink,
+  trustedOverlays,
+} from "@chef/client-runtime/links";
 import { openPairing, PairingFailed, pairingTarget } from "@chef/client-runtime/pairing";
 import {
   protocolVersion,
@@ -48,6 +52,7 @@ export type AddServerInput = {
   readonly address: string;
   readonly code: string;
   readonly name: string;
+  readonly netbirdHost?: string;
 };
 
 export type TokenVault = {
@@ -79,6 +84,7 @@ export const AddServerRequest = Schema.Struct({
   address: Schema.String,
   code: Schema.String,
   name: Schema.String,
+  netbirdHost: Schema.optional(Schema.String),
 });
 
 export const decodeAddServer = Schema.decodeUnknownSync(AddServerRequest);
@@ -208,6 +214,7 @@ export class Servers {
 
     const session = await openPairing(target, {
       client: { kind: "desktop", version: this.options.appVersion },
+      overlayDomains: trustedOverlays({ url: target.url, netbirdHost: input.netbirdHost }, []),
     }).catch((cause: Error) => {
       throw new ServerRequestFailed(pairingMessage(cause));
     });

@@ -57,8 +57,12 @@ contextBridge.exposeInMainWorld("chef", {
   requestServer: (serverId: string, command: Command): Promise<Reply> =>
     ipcRenderer.invoke("chef:server-command", serverId, command),
   servers: (): Promise<ReadonlyArray<ServerInfo>> => ipcRenderer.invoke("chef:servers"),
-  addServer: (input: { address: string; code: string; name: string }): Promise<ServerInfo> =>
-    ipcRenderer.invoke("chef:add-server", input),
+  addServer: (input: {
+    address: string;
+    code: string;
+    name: string;
+    netbirdHost?: string;
+  }): Promise<ServerInfo> => ipcRenderer.invoke("chef:add-server", input),
   renameServer: (id: string, name: string): Promise<void> =>
     ipcRenderer.invoke("chef:rename-server", id, name),
   removeServer: (id: string): Promise<void> => ipcRenderer.invoke("chef:remove-server", id),

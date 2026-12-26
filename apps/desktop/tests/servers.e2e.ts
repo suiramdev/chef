@@ -175,8 +175,31 @@ test("the desktop app uses a second server over TCP next to This computer: add, 
       await window.getByRole("button", { name: "Add server", exact: true }).click();
       const dialog = window.getByRole("dialog", { name: "Add server", exact: true });
 
+      const netbird = dialog.getByRole("checkbox", { name: /NetBird address/ });
+
       await dialog.getByLabel("Pairing code or link", { exact: true }).fill("ZZZZ-ZZZZ");
+      await dialog.getByLabel("Address", { exact: true }).fill("http://10.99.1.20:8787");
+
+      await expect(netbird).not.toBeChecked();
+
+      await dialog.getByRole("button", { name: "Add server", exact: true }).click();
+
+      await expect(dialog.getByRole("alert")).toContainText("Confirm that 10.99.1.20");
+
+      await netbird.click();
+
+      await expect(netbird).toBeChecked();
+      await expect(dialog.getByRole("alert")).toHaveCount(0);
+
+      await capture(desktop, "servers-netbird");
+      await dialog.getByLabel("Address", { exact: true }).fill("http://10.99.1.21:8787");
+
+      await expect(netbird).not.toBeChecked();
+
       await dialog.getByLabel("Address", { exact: true }).fill(pairing.url);
+
+      await expect(netbird).toHaveCount(0);
+
       await dialog.getByRole("button", { name: "Add server", exact: true }).click();
 
       await expect(dialog.getByRole("alert")).toContainText("doesn't know this code");

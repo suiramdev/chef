@@ -159,6 +159,7 @@ declare global {
         address: string;
         code: string;
         name: string;
+        netbirdHost?: string;
       }): Promise<typeof ServerInfo.Encoded>;
       renameServer(id: string, name: string): Promise<void>;
       removeServer(id: string): Promise<void>;
@@ -1081,8 +1082,12 @@ export const desktop = {
   servers: async (): Promise<ReadonlyArray<ServerInfo>> =>
     decodeServers(await window.chef.servers()),
   onServersChange,
-  addServer: async (input: { address: string; code: string; name: string }): Promise<ServerInfo> =>
-    decodeServer(await window.chef.addServer(input)),
+  addServer: async (input: {
+    address: string;
+    code: string;
+    name: string;
+    netbirdHost?: string;
+  }): Promise<ServerInfo> => decodeServer(await window.chef.addServer(input)),
   renameServer: (id: string, name: string): Promise<void> => window.chef.renameServer(id, name),
   removeServer: (id: string): Promise<void> => window.chef.removeServer(id),
   setServerEnabled: (id: string, enabled: boolean): Promise<void> =>

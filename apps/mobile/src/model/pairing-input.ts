@@ -1,4 +1,8 @@
-import { normalizeEnvironmentUrl, parsePairLink } from "@chef/client-runtime/links";
+import {
+  confirmableNetbirdHost,
+  normalizeEnvironmentUrl,
+  parsePairLink,
+} from "@chef/client-runtime/links";
 import {
   type CommandScope,
   isPrivateOverlayHost,
@@ -12,7 +16,11 @@ export type PairingCredential =
   | { readonly kind: "secret"; readonly secret: string }
   | { readonly kind: "code"; readonly code: string };
 
-export type PairingTarget = { readonly url: string; readonly credential: PairingCredential };
+export type PairingTarget = {
+  readonly url: string;
+  readonly credential: PairingCredential;
+  readonly netbirdHost?: string;
+};
 
 const minimumTokenLength = 32;
 
@@ -92,6 +100,7 @@ export function networkOf(url: string, overlayDomains: readonly string[]): Pairi
   if (matches(host, "netbird.cloud")) return "overlay-netbird";
   if (matches(host, "ts.net")) return "overlay-tailscale";
   if (isPrivateOverlayHost(host, overlayDomains)) return "overlay";
+  if (confirmableNetbirdHost(url) !== null) return "overlay-netbird";
 
   return "other";
 }

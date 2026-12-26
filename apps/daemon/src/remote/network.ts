@@ -1,6 +1,11 @@
 import { networkInterfaces, type NetworkInterfaceInfo } from "node:os";
 
-import { isPrivateOverlayHost, type ListenerCandidate, type PairingNetwork } from "@chef/protocol";
+import {
+  isPrivateIpv4,
+  isPrivateOverlayHost,
+  type ListenerCandidate,
+  type PairingNetwork,
+} from "@chef/protocol";
 
 import { RemoteAccessError } from "./devices";
 
@@ -25,8 +30,8 @@ const networkNames = { tailscale: "Tailscale", netbird: "NetBird" } as const;
 const overlayKinds = { tailscale: "overlay-tailscale", netbird: "overlay-netbird" } as const;
 
 function overlayNetwork(interfaceName: string): ListenerCandidate["network"] {
+  if (/netbird|^wt\d|^utun100$/i.test(interfaceName)) return "netbird";
   if (/tailscale|^utun/i.test(interfaceName)) return "tailscale";
-  if (/netbird|^wt\d/i.test(interfaceName)) return "netbird";
 
   return null;
 }
@@ -36,9 +41,12 @@ export function listenerCandidates(
 ): ReadonlyArray<ListenerCandidate> {
   const overlays = Object.entries(interfaces).flatMap(([name, addresses]) =>
     (addresses ?? []).flatMap((entry): ReadonlyArray<ListenerCandidate> => {
-      if (entry.family !== "IPv4" || !isOverlayAddress(entry.address)) return [];
-
       const network = overlayNetwork(name);
+      const reachable =
+        isOverlayAddress(entry.address) || (network === "netbird" && isPrivateIpv4(entry.address));
+
+      if (entry.family !== "IPv4" || !reachable) return [];
+
       const product = network ? networkNames[network] : "overlay";
 
       return [
@@ -65,6 +73,12 @@ export function listenerCandidates(
   ];
 }
 
+export function isOverlayCandidate(host: string, interfaces: InterfaceTable): boolean {
+  return listenerCandidates(interfaces).some(
+    (candidate) => candidate.kind === "overlay" && candidate.host === host,
+  );
+}
+
 export function hostPresent(host: string, interfaces: InterfaceTable): boolean {
   return (
     host === "localhost" ||
@@ -87,10 +101,18 @@ export function normalizeHttpUrl(value: string, protocols: ReadonlyArray<string>
   return `${url.protocol}//${url.host}`;
 }
 
-export function assertSafeAdvertisedUrl(url: string, overlayDomains: readonly string[]): void {
+export function assertSafeAdvertisedUrl(
+  url: string,
+  overlayDomains: readonly string[],
+  interfaces: InterfaceTable = networkInterfaces(),
+): void {
   const parsed = new URL(url);
 
-  if (parsed.protocol === "http:" && !isPrivateOverlayHost(parsed.hostname, overlayDomains))
+  if (
+    parsed.protocol === "http:" &&
+    !isPrivateOverlayHost(parsed.hostname, overlayDomains) &&
+    !isOverlayCandidate(parsed.hostname, interfaces)
+  )
     throw new RemoteAccessError(
       "A phone would send its token in clear to this address. Use https, loopback or an overlay address.",
       "unsafe-address",
@@ -107,11 +129,10 @@ export function pairingNetwork(
   if (host.endsWith(".ts.net")) return "overlay-tailscale";
   if (host.endsWith(".netbird.cloud")) return "overlay-netbird";
 
-  if (isOverlayAddress(host)) {
-    const network = listenerCandidates(interfaces).find((item) => item.host === host)?.network;
+  const network = listenerCandidates(interfaces).find((item) => item.host === host)?.network;
 
-    return network ? overlayKinds[network] : "overlay";
-  }
+  if (network) return overlayKinds[network];
+  if (isOverlayAddress(host)) return "overlay";
 
   if (isLoopbackHost(host)) return "localhost";
   if (protocol === "https:") return "loopback-proxy";

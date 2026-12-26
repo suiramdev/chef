@@ -213,3 +213,25 @@ test("a saved listener comes back at boot", async () => {
     url: "https://chef.tail1234.ts.net",
   });
 });
+
+test("a private address is only listened on while it belongs to NetBird", async () => {
+  const address = [{ address: "10.99.1.20", family: "IPv4" as const }];
+  const saved = { enabled: true, host: "10.99.1.20", port: 8787, publicUrl: null };
+  const wifi = listener(() => ({ en0: address }), saved).tcp;
+  const refusal = (tcp: TcpListener) =>
+    tcp.enable("10.99.1.20", 0, null).then(
+      () => null,
+      (cause: unknown) => (cause instanceof Error ? cause.message : String(cause)),
+    );
+
+  await wifi.boot(null);
+  await wifi.check();
+
+  expect(wifi.status().state).toBe("unreachable");
+  expect(await refusal(wifi)).toStartWith("Listen on 127.0.0.1");
+
+  const down = listener(() => loopback, saved).tcp;
+  await down.boot(null);
+
+  expect(await refusal(down)).toContain("isn't an address of this computer right now");
+});

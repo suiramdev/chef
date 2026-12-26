@@ -1,4 +1,5 @@
 import { Button } from "@chef/ui/components/button";
+import { Checkbox } from "@chef/ui/components/checkbox";
 import {
   Dialog,
   DialogClose,
@@ -16,6 +17,7 @@ import { useId, useState } from "react";
 
 import { desktop, type ServerInfo, userMessage } from "../../../shared/api";
 import { CommandError } from "../../../shared/ui/command-error";
+import { privateHttpHost } from "../model/server-address";
 import { Mono } from "./device-parts";
 
 const headerTile =
@@ -40,12 +42,16 @@ export function AddServerDialog({
   const [name, setName] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [netbirdHost, setNetbirdHost] = useState<string | null>(null);
   const linked = isLink(code);
+  const confirmable = privateHttpHost(linked ? code : address);
+  const confirmed = confirmable !== null && confirmable === netbirdHost;
 
   const reset = () => {
     setAddress("");
     setCode("");
     setName("");
+    setNetbirdHost(null);
     setError(null);
   };
 
@@ -62,6 +68,12 @@ export function AddServerDialog({
       return;
     }
 
+    if (confirmable && !confirmed) {
+      setError(`Confirm that ${confirmable} is the server's NetBird address, or use https.`);
+
+      return;
+    }
+
     setPending(true);
     setError(null);
 
@@ -70,6 +82,7 @@ export function AddServerDialog({
         address: linked ? "" : address,
         code,
         name,
+        netbirdHost: confirmed ? confirmable : undefined,
       });
 
       reset();
@@ -145,6 +158,31 @@ export function AddServerDialog({
                   : "Use https, or http on this computer or a private network like Tailscale."}
               </FieldDescription>
             </Field>
+            {confirmable && (
+              <label htmlFor={`${id}-netbird`} className="flex items-start gap-3">
+                <Checkbox
+                  id={`${id}-netbird`}
+                  className="mt-0.5"
+                  checked={confirmed}
+                  disabled={pending}
+                  aria-describedby={`${id}-netbird-help`}
+                  onCheckedChange={(checked) => {
+                    setNetbirdHost(checked ? confirmable : null);
+                    setError(null);
+                  }}
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="text-sm font-medium">This is the server's NetBird address</span>
+                  <span
+                    id={`${id}-netbird-help`}
+                    className="mt-0.5 block text-xs text-muted-foreground"
+                  >
+                    Chef will use http with {confirmable}. Keep NetBird on when you use this server:
+                    on another network, its token could be read.
+                  </span>
+                </span>
+              </label>
+            )}
             <Field>
               <FieldLabel htmlFor={`${id}-name`}>Name (optional)</FieldLabel>
               <Input

@@ -333,7 +333,7 @@ function overlayOption(
       host: null,
       selectable: false,
       badge: "Not running",
-      description: `Start ${name} on ${here} to listen on its 100.x address.`,
+      description: `Start ${name} on ${here} to listen on its ${network === "netbird" ? "address" : "100.x address"}.`,
       interfaceName: null,
     };
 
@@ -341,13 +341,17 @@ function overlayOption(
 
   const tunnel = network === "netbird" ? "the WireGuard tunnel" : "the tailnet";
 
+  const confirmation = isPrivateOverlayHost(candidate.host)
+    ? ""
+    : ` The phone asks you to confirm that this is your ${name} address.`;
+
   return {
     key: network,
     label: name,
     host: candidate.host,
     selectable: true,
     badge: "Detected",
-    description: `${where}Plain http is accepted here: traffic stays in ${tunnel}.`,
+    description: `${where}Plain http is accepted here: traffic stays in ${tunnel}.${confirmation}`,
     interfaceName: candidate.interfaceName,
   };
 }
