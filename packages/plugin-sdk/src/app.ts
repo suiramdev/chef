@@ -27,7 +27,8 @@ export interface PluginPage {
   readonly id: string;
   readonly title: string;
   readonly icon?: PluginIcon;
-  readonly sidebar?: boolean;
+  readonly address?: string;
+  readonly sidebar?: boolean | "more";
   readonly component: ComponentType<{ readonly path: string }>;
 }
 
@@ -121,6 +122,7 @@ export interface ChefApp<Api extends PluginApi = AnyPluginApi> {
   useSnapshots(): ReadonlyArray<Snapshot>;
   request(command: Command): Promise<Exclude<Reply, { type: "error" }>>;
   open(destination: ChefDestination): void;
+  href(destination: ChefDestination): string;
   readonly AgentAvatar: ComponentType<{ readonly agentId: string | null; className?: string }>;
   server(id: string): PluginServer<Api>;
   readonly call: PluginServer<Api>["call"];

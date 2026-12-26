@@ -1676,6 +1676,7 @@ export const InstalledPlugin = Schema.Struct({
   problem: Schema.NullOr(Schema.String),
   daemon: Schema.optional(PluginDaemonPart),
   hasData: Schema.optional(Schema.Boolean),
+  bundled: Schema.optional(Schema.Boolean),
   newParts: Schema.optional(Schema.Array(PluginPart)),
 });
 

@@ -133,7 +133,12 @@ export const serve = (
           .catch((cause: unknown) => reportError("plugin_reload_failed", cause)),
     );
 
-    const plugins = new Plugins(store, daemonParts, pluginFolders);
+    const plugins = new Plugins(
+      store,
+      daemonParts,
+      pluginFolders,
+      join(dirname(fileURLToPath(import.meta.url)), "plugins"),
+    );
 
     yield* attempt(() => connectPi(dataDir, plugins)).pipe(
       Effect.catch((cause) => Effect.sync(() => reportError("plugin_pi_host_failed", cause))),

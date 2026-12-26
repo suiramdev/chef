@@ -192,6 +192,43 @@ await runPromise(
             const removed = await extensions.remove(kitchen);
 
             assert.ok(removed.plugins?.every((item) => item.id !== "kitchen"));
+
+            const bundle = (version: string) =>
+              folder(path.join(version, "stats"), { chef: { ...chef, id: "stats" } });
+
+            const shipped = (version: string) =>
+              new Plugins(database, undefined, undefined, path.join(directory, version));
+
+            const stats = async (version: string) =>
+              (await shipped(version).list()).find(({ id }) => id === "stats");
+
+            const firstRoot = await bundle("chef-1");
+            const secondRoot = await bundle("chef-2");
+            const claimed = await folder("claimed", { chef: { ...chef, id: "stats" } });
+
+            assert.deepEqual(
+              [await stats("chef-1")].map((item) => [item?.enabled, item?.bundled, item?.root]),
+              [[true, true, firstRoot]],
+            );
+
+            const withBundled = new PiExtensions({
+              dataDirectory,
+              database,
+              plugins: shipped("chef-1"),
+            });
+
+            await assert.rejects(withBundled.install(claimed), /comes with Chef/);
+            await shipped("chef-1").setEnabled("stats", false);
+
+            const catalog = await withBundled.catalog();
+
+            assert.equal(catalog.plugins?.find(({ id }) => id === "stats")?.enabled, false);
+            assert.ok(catalog.packages.every(({ source }) => !source.includes("stats")));
+
+            const updated = await stats("chef-2");
+
+            assert.deepEqual([updated?.enabled, updated?.root], [false, secondRoot]);
+            assert.equal(await stats("chef-3"), undefined);
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
         );
       }),

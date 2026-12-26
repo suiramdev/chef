@@ -20,6 +20,7 @@ import { TabReorderStatus } from "../shared/ui/tab-reorder-status";
 import { TabStrip } from "../shared/ui/tab-strip";
 import { usePageTabsStore, type PageTab } from "./page-tabs";
 import { PageIcon, pageKey, pageTitle, renderPage } from "./pages";
+import { usePluginPages } from "./PluginPage";
 
 export function usePageTabsSync(view: DesktopView, servers: ReadonlyArray<ServerView>) {
   const router = useRouter();
@@ -111,7 +112,11 @@ export function PageTabBar({
     if (next) void router.navigate({ href: next.href });
   }
 
-  const titles = new Map(tabs.map((tab) => [tab.id, pageTitle(tab.match, view, servers)]));
+  const pluginPageAt = usePluginPages();
+  const titles = new Map(
+    tabs.map((tab) => [tab.id, pageTitle(tab.match, view, servers, pluginPageAt)]),
+  );
+
   const reorder = useTabReorder("application/x-chef-page-tab", (_, id, toIndex) =>
     usePageTabsStore.getState().move(id, toIndex),
   );

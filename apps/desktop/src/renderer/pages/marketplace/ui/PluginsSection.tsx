@@ -219,9 +219,15 @@ function InstalledList({ catalog, query }: { catalog: PiExtensionCatalog; query:
     },
     {
       title: "Added by you",
-      rows: rows.filter((row) => !row.entry),
+      rows: rows.filter((row) => !row.entry && !row.plugin?.bundled),
+    },
+    {
+      title: "Comes with Chef",
+      rows: rows.filter((row) => row.plugin?.bundled),
     },
   ].filter((group) => group.rows.length > 0);
+
+  const noneAdded = query === "" && rows.every((row) => row.plugin?.bundled);
 
   return (
     <>
@@ -252,7 +258,7 @@ function InstalledList({ catalog, query }: { catalog: PiExtensionCatalog; query:
         </UpdateNotice>
       )}
       {update.dialog}
-      {groups.length === 0 && (
+      {noneAdded && (
         <div>
           <div className="mb-2 flex justify-end gap-1">
             <ListActions catalog={catalog} />
@@ -267,7 +273,7 @@ function InstalledList({ catalog, query }: { catalog: PiExtensionCatalog; query:
           key={group.title}
           title={group.title}
           layout="list"
-          action={index === 0 && <ListActions catalog={catalog} />}
+          action={index === 0 && !noneAdded && <ListActions catalog={catalog} />}
         >
           {group.rows.map((row) => (
             <InstalledPlugin key={row.key} row={row} entry={row.entry} updating={updating} />
@@ -340,13 +346,13 @@ function InstalledPlugin({
         </>
       }
       description={
-        plugin && pkg ? (
+        plugin && (pkg || plugin.bundled) ? (
           <PluginStatus
             plugin={plugin}
             summary={[
               plugin.digest && "Interface",
               plugin.daemon && "Local service",
-              origin(pkg),
+              pkg && origin(pkg),
               plugin.version,
             ]
               .filter(Boolean)
@@ -373,7 +379,11 @@ function InstalledPlugin({
         name={name}
         pkg={pkg}
         plugin={plugin}
-        location={extension?.path ?? plugin?.root ?? (pkg?.local ? pkg.source : null)}
+        location={
+          extension?.path ??
+          (plugin?.bundled ? null : plugin?.root) ??
+          (pkg?.local ? pkg.source : null)
+        }
         busy={updating}
       />
       {plugin && <NewPartsButton plugin={plugin} />}

@@ -71,6 +71,10 @@ export default defineConfig({
       },
     },
     {
+      files: ["packages/plugin-analytics/**"],
+      rules: { "shadcn/no-restyle": "off", "shadcn/no-unknown-classes": "off" },
+    },
+    {
       files: ["apps/desktop/src/renderer/**/index.ts"],
       rules: { "oxslop/no-reexport-only-modules": "off" },
     },

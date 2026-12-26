@@ -13,20 +13,28 @@ import { usePageTab } from "../shared/model";
 import { type AddedPage, PluginPart, usePluginHost } from "../shared/plugins";
 import { usePageTabsStore } from "./page-tabs";
 
-export function pluginPage(pluginId: string, splat = ""): { page?: AddedPage; path: string } {
-  const [id = "", ...rest] = splat.split("/");
-  const page = usePluginHost
-    .getState()
-    .additions.pages.find((item) => item.pluginId === pluginId && item.id === id);
+type PluginPlace = { readonly pluginId?: string; readonly splat?: string };
 
-  return { page, path: rest.join("/") };
+export function usePluginPages() {
+  const { pages } = usePluginHost((state) => state.additions);
+
+  return ({ pluginId, splat = "" }: PluginPlace): { page?: AddedPage; path: string } => {
+    const [id = "", ...rest] = splat.split("/");
+    const page = pages.find((item) =>
+      pluginId === undefined
+        ? item.path === `/${id}`
+        : item.pluginId === pluginId && item.id === id,
+    );
+
+    return { page, path: rest.join("/") };
+  };
 }
 
-export function PluginPage({ pluginId, splat }: { pluginId: string; splat?: string }) {
+export function PluginPage({ pluginId, splat }: PluginPlace) {
   const [attempt, setAttempt] = useState(0);
-  const { page, path } = pluginPage(pluginId, splat);
+  const { page, path } = usePluginPages()({ pluginId, splat });
 
-  if (!page) return <MissingPluginPage pluginId={pluginId} />;
+  if (!page) return pluginId === undefined ? <NoPage /> : <MissingPluginPage pluginId={pluginId} />;
 
   const Page = page.component;
 
@@ -47,6 +55,21 @@ export function PluginPage({ pluginId, splat }: { pluginId: string; splat?: stri
     >
       <Page path={path} />
     </PluginPart>
+  );
+}
+
+function NoPage() {
+  const safeMode = usePluginHost((state) => state.safeMode);
+
+  return (
+    <Notice
+      title="Page not found"
+      description={
+        safeMode
+          ? "Chef is in safe mode, where pages from plug-ins are off. If this is one of them, leave safe mode to open it."
+          : "Nothing is at this address. If the page comes from a plug-in, turn the plug-in on to open it."
+      }
+    />
   );
 }
 

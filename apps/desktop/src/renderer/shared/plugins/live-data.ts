@@ -21,23 +21,8 @@ function useSnapshots() {
   );
 }
 
-export const liveData = (
-  pluginId: string,
-): Pick<ChefApp, "useSnapshot" | "useSnapshots" | "request" | "open"> => ({
+export const liveData = {
   useSnapshot,
   useSnapshots,
   request: (command) => desktop.command(command),
-  open: (destination) => {
-    window.location.hash =
-      destination.type === "mission"
-        ? `/missions/${encodeURIComponent(destination.missionId)}`
-        : destination.type === "page"
-          ? pluginPagePath(pluginId, destination.id, destination.path)
-          : "/";
-  },
-});
-
-const pluginPagePath = (pluginId: string, id: string, path = "") =>
-  [`/plugins/${pluginId}/${id}`, ...path.split("/").filter(Boolean).map(encodeURIComponent)].join(
-    "/",
-  );
+} satisfies Pick<ChefApp, "useSnapshot" | "useSnapshots" | "request">;

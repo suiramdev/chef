@@ -79,7 +79,7 @@ const snapshotOf = (client: DaemonClient) =>
 const catalogOf = (response: Response): ReadonlyArray<InstalledPlugin> => {
   assert.ok(response.type === "pi-extension-catalog", JSON.stringify(response));
 
-  return response.catalog.plugins ?? [];
+  return (response.catalog.plugins ?? []).filter(({ bundled }) => !bundled);
 };
 
 const call = (client: DaemonClient, method: string, input: Json = null) =>
@@ -450,7 +450,7 @@ await Effect.runPromise(
             const on = yield* owner.request({ type: "set-plugin-safe-mode", on: false });
 
             assert.ok(on.type === "plugins" && on.daemonSafeMode === null);
-            assert.equal(on.plugins[0]?.daemon?.running, true);
+            assert.equal(on.plugins.find(({ id }) => id === "pot")?.daemon?.running, true);
           }),
         );
       }),

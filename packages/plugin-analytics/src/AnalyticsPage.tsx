@@ -1,5 +1,4 @@
-import { coffeeComparison, facts } from "@chef/client-runtime/spending-facts";
-import type { GenerationKind, Spending } from "@chef/domain";
+import type { ChefApp } from "@chef/plugin-sdk/app";
 import { Button } from "@chef/ui/components/button";
 import { Card, CardContent, CardDescription, CardHeader } from "@chef/ui/components/card";
 import {
@@ -27,12 +26,9 @@ import { IconGitCommit } from "@pixilui/icons/react/git-commit";
 import { IconImprove } from "@pixilui/icons/react/improve";
 import { IconNote } from "@pixilui/icons/react/note";
 import { IconPieChart } from "@pixilui/icons/react/pie-chart";
-import { Link } from "@tanstack/react-router";
 import { useEffect, useState, type ComponentType, type CSSProperties, type ReactNode } from "react";
 
-import { desktop, useDesktopState } from "../../../shared/api";
-
-import "./analytics.css";
+import { coffeeComparison, facts, type GenerationKind, type Spending } from "./spending";
 
 const locale = "en-US";
 
@@ -58,49 +54,49 @@ const kinds: Record<
   reply: {
     label: "Mission replies",
     icon: IconChat,
-    swatch: "bg-chart-3",
+    swatch: "var(--chart-3)",
     describe: (count) => `${plural(count, "reply", "replies")} doing the real work`,
   },
   title: {
     label: "Titles and branch names",
     icon: IconImprove,
-    swatch: "bg-chart-1",
+    swatch: "var(--chart-1)",
     describe: (count) => `${plural(count, "mission")} named for you`,
   },
   delegation: {
     label: "Sub-agents",
     icon: IconAgentTeam,
-    swatch: "bg-chart-5",
+    swatch: "var(--chart-5)",
     describe: (count) => `${plural(count, "sub-agent")} started`,
   },
   rephrase: {
     label: "Rephrasing",
     icon: IconEnhance,
-    swatch: "bg-chart-2",
+    swatch: "var(--chart-2)",
     describe: (count) => `${plural(count, "prompt")} polished`,
   },
   draft: {
     label: "Draft assistant",
     icon: IconNote,
-    swatch: "bg-chart-4",
+    swatch: "var(--chart-4)",
     describe: (count) => `${plural(count, "draft")} improved`,
   },
   "commit-message": {
     label: "Commit messages",
     icon: IconGitCommit,
-    swatch: "bg-chart-1",
+    swatch: "var(--chart-1)",
     describe: (count) => `${plural(count, "message")} written`,
   },
   "cook-assistant": {
     label: "Cook assistant",
     icon: IconAgentTeam,
-    swatch: "bg-chart-5",
+    swatch: "var(--chart-5)",
     describe: (count) => `${plural(count, "answer")} toward a new cook`,
   },
   "prompt-suggestion": {
     label: "Prompt suggestions",
     icon: IconEnhance,
-    swatch: "bg-chart-2",
+    swatch: "var(--chart-2)",
     describe: (count) => `${plural(count, "next prompt")} suggested`,
   },
 };
@@ -128,11 +124,10 @@ type Load =
   | { status: "ready"; spending: Spending }
   | { status: "error"; spending?: Spending };
 
-function useSpending() {
-  const { view } = useDesktopState();
+function useSpending(chef: ChefApp) {
   const [load, setLoad] = useState<Load>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
-  const missions = view.status === "ready" ? view.snapshot.missions : [];
+  const missions = chef.useSnapshot()?.missions ?? [];
   const revision = `${missions.length}:${missions.reduce(
     (latest, mission) => (mission.lastActivityAt > latest ? mission.lastActivityAt : latest),
     "",
@@ -141,15 +136,18 @@ function useSpending() {
   useEffect(() => {
     let current = true;
     setLoad((previous) => ({ status: "loading", spending: previous.spending }));
-    desktop.spending().then(
-      (spending) => current && setLoad({ status: "ready", spending }),
+    chef.request({ type: "spending" }).then(
+      (reply) =>
+        current &&
+        reply.type === "spending" &&
+        setLoad({ status: "ready", spending: reply.spending }),
       () => current && setLoad((previous) => ({ status: "error", spending: previous.spending })),
     );
 
     return () => {
       current = false;
     };
-  }, [revision, attempt]);
+  }, [chef, revision, attempt]);
 
   return { load, retry: () => setAttempt((value) => value + 1) };
 }
@@ -171,14 +169,14 @@ function Total({ spending }: { spending: Spending }) {
   const tiny = spending.costUsd > 0 && spending.costUsd < 0.01;
 
   return (
-    <div data-rise="0" className="flex flex-col gap-2">
-      <p className="text-sm text-muted-foreground">Spent so far</p>
-      <p className="text-5xl/none font-semibold tracking-tight tabular-nums">
+    <div className="total rise">
+      <p>Spent so far</p>
+      <p className="amount">
         {tiny ? (
           "<$0.01"
         ) : (
           <>
-            <span className="sr-only">{dollars.format(spending.costUsd)}</span>
+            <span className="unseen">{dollars.format(spending.costUsd)}</span>
             <NumberFlow
               aria-hidden="true"
               value={shown}
@@ -188,12 +186,12 @@ function Total({ spending }: { spending: Spending }) {
           </>
         )}
       </p>
-      <p className="text-sm text-pretty text-muted-foreground">
+      <p className="pretty">
         Across {plural(spending.missions.count, "mission")}
         {spending.since ? ` since ${sinceDay.format(new Date(spending.since))}` : ""}.
       </p>
-      <p className="mt-1 flex items-center gap-1.5 text-sm">
-        <IconCoffee aria-hidden="true" className="size-4 text-muted-foreground" />
+      <p className="coffee">
+        <IconCoffee aria-hidden="true" />
         {coffeeComparison(spending.costUsd)}
       </p>
     </div>
@@ -204,22 +202,24 @@ function Breakdown({ spending }: { spending: Spending }) {
   const priced = spending.generations.filter((generation) => generation.costUsd > 0);
 
   return (
-    <section data-rise="1" aria-labelledby="analytics-breakdown" className="flex flex-col gap-4">
-      <h2 id="analytics-breakdown" className="text-sm font-medium">
-        Where it went
-      </h2>
+    <section aria-labelledby="analytics-breakdown" className="part rise second">
+      <h2 id="analytics-breakdown">Where it went</h2>
       {priced.length > 0 && (
-        <div aria-hidden="true" data-reveal className="flex h-2 gap-0.5">
+        <div aria-hidden="true" className="shares reveal">
           {priced.map((generation) => (
             <span
               key={generation.kind}
-              className={`min-w-1.5 grow-(--share) rounded-full ${kinds[generation.kind].swatch}`}
-              style={{ "--share": generation.costUsd / spending.costUsd } as CSSProperties} // SAFETY: CSSProperties omits custom properties.
+              style={
+                {
+                  "--share": generation.costUsd / spending.costUsd,
+                  "--swatch": kinds[generation.kind].swatch,
+                } as CSSProperties // SAFETY: CSSProperties omits custom properties.
+              }
             />
           ))}
         </div>
       )}
-      <ul className="flex flex-col">
+      <ul className="kinds">
         {spending.generations.map((generation) => {
           const kind = kinds[generation.kind];
           const Icon = kind.icon;
@@ -229,32 +229,26 @@ function Breakdown({ spending }: { spending: Spending }) {
               : "";
 
           return (
-            <li
-              key={generation.kind}
-              className="flex items-center gap-3 border-b border-border/60 py-3 last:border-b-0"
-            >
+            <li key={generation.kind}>
               <span
                 aria-hidden="true"
-                className="relative grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground"
+                className="kind"
+                style={{ "--swatch": kind.swatch } as CSSProperties} // SAFETY: CSSProperties omits custom properties.
               >
-                <Icon className="size-4" />
-                <span
-                  className={`absolute -end-0.5 -bottom-0.5 size-2.5 rounded-full ring-2 ring-background ${kind.swatch}`}
-                />
+                <Icon />
+                <span />
               </span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{kind.label}</p>
-                <p className="truncate text-xs text-muted-foreground">
+              <div className="about">
+                <p className="name one-line">{kind.label}</p>
+                <p className="note one-line">
                   {generation.count === 0
                     ? "None yet"
                     : `${kind.describe(generation.count)}${each}`}
                 </p>
               </div>
-              <div className="shrink-0 text-end tabular-nums">
-                <p className="text-sm font-medium">{money(generation.costUsd)}</p>
-                <p className="text-xs text-muted-foreground">
-                  {share(generation.costUsd, spending.costUsd)}
-                </p>
+              <div className="spent">
+                <p className="cost">{money(generation.costUsd)}</p>
+                <p className="note">{share(generation.costUsd, spending.costUsd)}</p>
               </div>
             </li>
           );
@@ -271,23 +265,21 @@ function Fact({ label, value, note }: { label: string; value: ReactNode; note: R
         <CardDescription>{label}</CardDescription>
       </CardHeader>
       <CardContent>
-        <p className="truncate text-lg/tight font-semibold tracking-tight tabular-nums">{value}</p>
-        <p className="mt-1 truncate text-xs text-muted-foreground">{note}</p>
+        <p className="value one-line">{value}</p>
+        <p className="note one-line">{note}</p>
       </CardContent>
     </Card>
   );
 }
 
-function NiceToKnow({ spending }: { spending: Spending }) {
+function NiceToKnow({ chef, spending }: { chef: ChefApp; spending: Spending }) {
   const known = facts(spending);
   const priciest = spending.missions.priciest;
 
   return (
-    <section data-rise="2" aria-labelledby="analytics-facts" className="flex flex-col gap-4">
-      <h2 id="analytics-facts" className="text-sm font-medium">
-        Nice to know
-      </h2>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+    <section aria-labelledby="analytics-facts" className="part rise third">
+      <h2 id="analytics-facts">Nice to know</h2>
+      <div className="facts">
         <Fact
           label="A typical mission"
           value={known.averageMissionUsd === null ? "—" : money(known.averageMissionUsd)}
@@ -316,14 +308,14 @@ function NiceToKnow({ spending }: { spending: Spending }) {
       {priciest && (
         <Item
           variant="outline"
-          render={<Link to="/missions/$missionId" params={{ missionId: priciest.missionId }} />}
+          render={<a href={chef.href({ type: "mission", missionId: priciest.missionId })} />}
         >
-          <ItemContent className="min-w-0">
+          <ItemContent className="about">
             <ItemDescription>Priciest mission</ItemDescription>
             <ItemTitle>{priciest.name}</ItemTitle>
           </ItemContent>
           <ItemActions>
-            <span className="tabular-nums">{money(priciest.costUsd)}</span>
+            <span className="figure">{money(priciest.costUsd)}</span>
           </ItemActions>
         </Item>
       )}
@@ -333,77 +325,82 @@ function NiceToKnow({ spending }: { spending: Spending }) {
 
 function Loading() {
   return (
-    <div className="flex flex-col gap-10">
-      <div className="flex flex-col gap-3">
-        <Skeleton className="h-4 w-24" />
-        <Skeleton className="h-12 w-40" />
-        <Skeleton className="h-4 w-56" />
+    <div className="loading">
+      <div>
+        <Skeleton className="bar short" />
+        <Skeleton className="bar big" />
+        <Skeleton className="bar long" />
       </div>
-      <div className="flex flex-col gap-3">
-        <Skeleton className="h-2 w-full" />
+      <div>
+        <Skeleton className="bar thin" />
         {[0, 1, 2, 3].map((row) => (
-          <Skeleton key={row} className="h-10 w-full" />
+          <Skeleton key={row} className="bar row" />
         ))}
       </div>
     </div>
   );
 }
 
-export function AnalyticsPage() {
-  const { load, retry } = useSpending();
-  const spending = load.spending;
+export const analyticsPage = (chef: ChefApp) =>
+  function AnalyticsPage() {
+    const { load, retry } = useSpending(chef);
+    const spending = load.spending;
 
-  return (
-    <section
-      aria-labelledby="analytics-title"
-      aria-busy={load.status === "loading"}
-      className="mx-auto flex w-full max-w-xl flex-col gap-10 px-6 pt-12 pb-16"
-    >
-      <h1 id="analytics-title" className="sr-only">
-        Analytics
-      </h1>
-      {load.status === "error" && (
-        <div role="alert" className="flex items-center justify-between gap-3 text-sm">
-          <p className="text-muted-foreground">
-            {spending
-              ? "Couldn’t refresh your analytics. Showing the last numbers."
-              : "Couldn’t load your analytics."}
-          </p>
-          <Button type="button" variant="outline" size="sm" onClick={retry}>
-            Retry
-          </Button>
-        </div>
-      )}
-      {!spending ? (
-        load.status === "loading" && <Loading />
-      ) : spending.costUsd === 0 && spending.missions.count === 0 ? (
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <IconPieChart />
-            </EmptyMedia>
-            <EmptyTitle>Nothing spent yet</EmptyTitle>
-            <EmptyDescription>
-              Start a mission and its replies, titles and rephrases show up here.
-            </EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button variant="outline" size="sm" render={<Link to="/" />}>
-              New mission
+    return (
+      <section
+        aria-labelledby="analytics-title"
+        aria-busy={load.status === "loading"}
+        className="page"
+      >
+        <h1 id="analytics-title" className="unseen">
+          Analytics
+        </h1>
+        {load.status === "error" && (
+          <div role="alert" className="failure">
+            <p>
+              {spending
+                ? "Couldn’t refresh your analytics. Showing the last numbers."
+                : "Couldn’t load your analytics."}
+            </p>
+            <Button type="button" variant="outline" size="sm" onClick={retry}>
+              Retry
             </Button>
-          </EmptyContent>
-        </Empty>
-      ) : (
-        <>
-          <Total spending={spending} />
-          <Breakdown spending={spending} />
-          <NiceToKnow spending={spending} />
-          <p className="text-xs text-pretty text-muted-foreground">
-            Estimates reported by Pi at API prices, not your provider bill. Rephrases made before
-            this page existed aren’t included.
-          </p>
-        </>
-      )}
-    </section>
-  );
-}
+          </div>
+        )}
+        {!spending ? (
+          load.status === "loading" && <Loading />
+        ) : spending.costUsd === 0 && spending.missions.count === 0 ? (
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <IconPieChart />
+              </EmptyMedia>
+              <EmptyTitle>Nothing spent yet</EmptyTitle>
+              <EmptyDescription>
+                Start a mission and its replies, titles and rephrases show up here.
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button
+                variant="outline"
+                size="sm"
+                render={<a href={chef.href({ type: "new-mission" })} />}
+              >
+                New mission
+              </Button>
+            </EmptyContent>
+          </Empty>
+        ) : (
+          <>
+            <Total spending={spending} />
+            <Breakdown spending={spending} />
+            <NiceToKnow chef={chef} spending={spending} />
+            <p className="note pretty">
+              Estimates reported by Pi at API prices, not your provider bill. Rephrases made before
+              this page existed aren’t included.
+            </p>
+          </>
+        )}
+      </section>
+    );
+  };

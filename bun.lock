@@ -45,6 +45,7 @@
       "devDependencies": {
         "@agentclientprotocol/sdk": "2.16.0",
         "@anthropic-ai/claude-agent-sdk": "0.3.321",
+        "@chef/plugin-analytics": "workspace:*",
         "@openuidev/react-ui": "0.18.9",
         "@types/node": "^22.15.0",
         "@types/semver": "^7.8.0",
@@ -243,6 +244,22 @@
         "effect": "4.0.5",
       },
       "devDependencies": {
+        "typescript": "^5.9.0",
+      },
+    },
+    "packages/plugin-analytics": {
+      "name": "@chef/plugin-analytics",
+      "version": "0.0.0",
+      "dependencies": {
+        "@chef/plugin-sdk": "workspace:*",
+        "@chef/ui": "workspace:*",
+        "@number-flow/react": "^0.6.2",
+        "@pixilui/icons": "^1.0.0",
+        "react": "^19.1.1",
+      },
+      "devDependencies": {
+        "@types/react": "^19.1.10",
+        "@types/react-dom": "^19.1.7",
         "typescript": "^5.9.0",
       },
     },
@@ -587,6 +604,8 @@
     "@chef/e2e": ["@chef/e2e@workspace:apps/e2e"],
 
     "@chef/mobile": ["@chef/mobile@workspace:apps/mobile"],
+
+    "@chef/plugin-analytics": ["@chef/plugin-analytics@workspace:packages/plugin-analytics"],
 
     "@chef/plugin-sdk": ["@chef/plugin-sdk@workspace:packages/plugin-sdk"],
 

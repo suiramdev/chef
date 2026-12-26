@@ -16,7 +16,7 @@ type Owned<Part> = Part & {
   onFailure(cause: unknown): void;
 };
 
-export type AddedPage = Owned<PluginPage>;
+export type AddedPage = Owned<PluginPage> & { readonly path: string };
 
 export type AddedMissionTab = Owned<PluginMissionTab> & { readonly plugin: InstalledPlugin };
 
@@ -49,6 +49,9 @@ const placeNames: Record<ButtonPlace, string> = {
 };
 
 const partId = /^[a-z0-9][a-z0-9-]*$/;
+
+const ownPath = (page: { readonly pluginId: string; readonly id: string }) =>
+  `/plugins/${page.pluginId}/${page.id}`;
 
 export class Contributions {
   private readonly pages: AddedPage[] = [];
@@ -106,7 +109,16 @@ export class Contributions {
   }
 
   readonly api: Pick<ChefApp, "page" | "missionTab" | "toolCard" | "button"> = {
-    page: (page) => void this.pages.push(this.own("page", page, `Adds the page “${page.title}”`)),
+    page: (page) => {
+      if (page.address !== undefined && !partId.test(page.address))
+        throw new Error(
+          `The address of page "${page.id}" can only have lowercase letters, digits and "-".`,
+        );
+
+      const added = this.own("page", page, `Adds the page “${page.title}”`);
+
+      this.pages.push({ ...added, path: ownPath(added) });
+    },
 
     missionTab: (tab) =>
       void this.missionTabs.push({
@@ -144,8 +156,30 @@ export class Contributions {
   };
 }
 
-export const mergeAdditions = (all: ReadonlyArray<Additions>): Additions => ({
-  pages: all.flatMap(({ pages }) => pages),
+function withAddresses(
+  pages: ReadonlyArray<AddedPage>,
+  chefPaths: ReadonlySet<string>,
+): ReadonlyArray<AddedPage> {
+  const taken = new Set(chefPaths);
+
+  return pages.map((page) => {
+    const path = `/${page.address}`;
+
+    if (page.address === undefined || taken.has(path)) return page;
+    taken.add(path);
+
+    return { ...page, path };
+  });
+}
+
+export const mergeAdditions = (
+  all: ReadonlyArray<Additions>,
+  chefPaths: ReadonlySet<string>,
+): Additions => ({
+  pages: withAddresses(
+    all.flatMap(({ pages }) => pages),
+    chefPaths,
+  ),
   missionTabs: all.flatMap(({ missionTabs }) => missionTabs),
   toolCards: all.flatMap(({ toolCards }) => toolCards),
   buttons: {

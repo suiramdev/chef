@@ -65,7 +65,6 @@ import { IconFolderAdd } from "@pixilui/icons/react/folder-add";
 import { IconForward } from "@pixilui/icons/react/forward";
 import { IconMore } from "@pixilui/icons/react/more";
 import { IconNote } from "@pixilui/icons/react/note";
-import { IconPieChart } from "@pixilui/icons/react/pie-chart";
 import { IconProgress } from "@pixilui/icons/react/progress";
 import { IconPullRequest } from "@pixilui/icons/react/pull-request";
 import { IconSettings } from "@pixilui/icons/react/settings";
@@ -1048,11 +1047,14 @@ function ChefHeader() {
   );
 }
 
+const atPage = ({ path }: AddedPage, pathname: string) =>
+  pathname === path || pathname.startsWith(`${path}/`);
+
 // SAFETY: the pages used less often sit under More, which expands in place in the sidebar rather than in a popover.
-function MoreNavigation() {
+function MoreNavigation({ pages }: { pages: ReadonlyArray<AddedPage> }) {
   const { state, isMobile, setOpen: setSidebarOpen, setOpenMobile } = useSidebar();
   const pathname = useLocation({ select: (location) => location.pathname });
-  const [open, setOpen] = useState(pathname === "/analytics");
+  const [open, setOpen] = useState(() => pages.some((page) => atPage(page, pathname)));
 
   return (
     <Collapsible
@@ -1075,16 +1077,18 @@ function MoreNavigation() {
       </SidebarMenuButton>
       <CollapsibleContent className="group-data-[collapsible=icon]:hidden">
         <SidebarMenuSub>
-          <SidebarMenuSubItem>
-            <SidebarMenuSubButton
-              size="sm"
-              isActive={pathname === "/analytics"}
-              render={<Link to="/analytics" onClick={() => setOpenMobile(false)} />}
-            >
-              <IconPieChart aria-hidden="true" />
-              <span>Analytics</span>
-            </SidebarMenuSubButton>
-          </SidebarMenuSubItem>
+          {pages.map((page) => (
+            <SidebarMenuSubItem key={page.key}>
+              <SidebarMenuSubButton
+                size="sm"
+                isActive={atPage(page, pathname)}
+                render={<Link to={page.path} onClick={() => setOpenMobile(false)} />}
+              >
+                <PluginPartIcon part={page} />
+                <span>{page.title}</span>
+              </SidebarMenuSubButton>
+            </SidebarMenuSubItem>
+          ))}
           <SidebarMenuSubItem>
             <SidebarMenuSubButton
               size="sm"
@@ -1102,21 +1106,14 @@ function MoreNavigation() {
 
 function PluginPageLink({ page, pathname }: { page: AddedPage; pathname: string }) {
   const { setOpenMobile } = useSidebar();
-  const path = `/plugins/${page.pluginId}/${page.id}`;
 
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
         size="sm"
         tooltip={page.title}
-        isActive={pathname === path || pathname.startsWith(`${path}/`)}
-        render={
-          <Link
-            to="/plugins/$pluginId/$"
-            params={{ pluginId: page.pluginId, _splat: page.id }}
-            onClick={() => setOpenMobile(false)}
-          />
-        }
+        isActive={atPage(page, pathname)}
+        render={<Link to={page.path} onClick={() => setOpenMobile(false)} />}
       >
         <PluginPartIcon part={page} />
         <span>{page.title}</span>
@@ -1191,11 +1188,11 @@ function MainNavigation({
               )}
             </SidebarMenuItem>
             {pages
-              .filter((page) => page.sidebar)
+              .filter((page) => page.sidebar && page.sidebar !== "more")
               .map((page) => (
                 <PluginPageLink key={page.key} page={page} pathname={pathname} />
               ))}
-            <MoreNavigation />
+            <MoreNavigation pages={pages.filter((page) => page.sidebar === "more")} />
           </SidebarMenu>
         </SidebarGroup>
         <AgentsGroup view={view} />

@@ -102,6 +102,8 @@ npx esbuild src/app.tsx --bundle --format=esm --jsx=automatic --outfile=dist/app
 
 Chef provides `react`, `react-dom`, `react/jsx-runtime`, `@chef/plugin-sdk/app` and every module of `@chef/ui`. Bundle anything else. The SDK has types for all of them: `import type { Mission, Snapshot } from "@chef/plugin-sdk/app"` gives Chef's own.
 
+Analytics is a plug-in too, and uses nothing this page doesn't describe: see `packages/plugin-analytics`.
+
 ## Add pages, tabs and buttons
 
 These calls stay the same within a major version of the SDK. Make them while the plug-in starts. Each `id` is lowercase letters, digits and `-`.
@@ -116,6 +118,8 @@ These calls stay the same within a major version of the SDK. Make them while the
 
 - A tool card shows under the agent's work in the conversation. See [Add a tool for agents](#add-a-tool-for-agents).
 - `icon` is a component that gets a `className`. Put it on your `<svg>`, and draw with `currentColor`.
+- `sidebar: "more"` puts the link under **More** instead, for a page people open less often.
+- `address: "menu"` gives a page the short address `/menu`. If Chef or a plug-in higher in the order already has it, the page keeps its usual address, so read it from `chef.href` instead of writing it yourself.
 - A page's component gets `path`: what follows its address. `chef.open({ type: "page", id: "hello", path: "today" })` shows it with `path` set to `today`, in the same tab.
 - `draft.text` is the message being written, and `draft.setText(text)` changes it. Mentions in the text you keep stay.
 - `chef.AgentAvatar` draws an agent, from its `agentId`. `null` is Pi.
@@ -128,6 +132,9 @@ These calls stay the same within a major version of the SDK. Make them while the
 | `chef.useSnapshots()`   | A hook: the same for this computer and every connected server, as a list                                                                                    |
 | `chef.request(command)` | Sends a command to the daemon and resolves with its reply. It rejects when the daemon refuses                                                               |
 | `chef.open(place)`      | Opens `{ type: "mission", missionId }`, `{ type: "new-mission" }`, or `{ type: "page", id, path }`                                                          |
+| `chef.href(place)`      | The address of the same places, for a real link: `<a href={chef.href({ type: "new-mission" })}>`                                                            |
+
+`chef.href`, and a page's `address` and `sidebar: "more"`, need version 0.1.2 of the SDK.
 
 The snapshot and the commands are Chef's own protocol, in `packages/protocol`. They can change in any release.
 
@@ -136,7 +143,7 @@ The snapshot and the commands are Chef's own protocol, in `packages/protocol`. T
 - `chef.styles(css)` applies only to the elements your plug-in creates, and to Chef's components it gives a `className`. A rule for `button` leaves Chef's buttons alone.
 - `chef.globalStyles(css)` applies to all of Chef, for a theme. **Show what it changes** tells the user about it.
 - Use Chef's theme variables, such as `var(--foreground)`, `var(--muted-foreground)` and `var(--border)`. They follow the light and dark themes, and `.dark` is on the page's root in the dark one.
-- Chef's own class names, such as `ring` or `hidden`, also work on your elements. Don't reuse one for something else, or both apply.
+- Chef's own class names, such as `ring` or `hidden`, also work on your elements. Don't reuse one for something else, or both apply. Only the ones Chef uses itself have styles, and that changes between releases, so write the styles you depend on.
 - `chef.styles` renames your `@keyframes`, so use `animation` without `var()` in it. It refuses `@font-face`, `@property` and `@scope`, which can't be kept to one plug-in: put those in `chef.globalStyles`.
 - To write the CSS in its own file, bundle it as text: `--loader:.css=text`.
 
@@ -341,6 +348,12 @@ They apply in order, the first one outermost. If that one doesn't render `Origin
 
 The Installed tab says which plug-ins change the same part. To choose which goes first, open **⋯ › Change order…**. Pages, tabs and buttons follow the same order.
 
+## Plug-ins that come with Chef
+
+Analytics ships inside Chef, so it needs no install and no network, and it updates with Chef. The user can turn it off in Marketplace › Plug-ins › Installed, but can't remove it, and another plug-in can't take its `id`. Everything else on this page applies to it as well.
+
+To add one, put it in `packages`, give it a `chef` section, and list it in `apps/daemon/tooling/build.mjs`, which builds it into the daemon. `tooling/check-imports.mjs` keeps it to what Chef gives every plug-in. Chef assumes these plug-ins start: they alone don't lead to safe mode.
+
 ## When something fails
 
 - **A component that throws** is replaced by Chef's own. A page or tab that throws says so, and the rest of Chef keeps working.
@@ -351,9 +364,9 @@ The Installed tab says which plug-ins change the same part. To choose which goes
 
 Safe mode is also in **Help › Restart in Safe Mode**, and starting Chef with `--safe-mode` turns it on. It turns daemon parts off too. For a daemon without the desktop app, start it with `CHEF_SAFE_MODE=1`.
 
-When a plug-in is off, its open pages say so and can be closed, and a mission that showed its tab goes back to Activity.
+When a plug-in is off, its open pages say that they are gone and can be closed, and a mission that showed its tab goes back to Activity.
 
-Turning a plug-in on or off redraws the interface. Open tabs and unsent messages stay. Chef asks you to save open files first.
+Turning on or off a plug-in that changes existing parts redraws the interface. Open tabs and unsent messages stay. Chef asks you to save open files first. A plug-in that only adds pages, tabs, buttons or styles comes and goes without a redraw.
 
 ### What Chef can't contain
 

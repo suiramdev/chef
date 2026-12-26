@@ -52,7 +52,10 @@ test("Marketplace > Plug-ins lists and toggles Pi extensions, and a conversation
     const installed = window.getByRole("tabpanel", { name: "Marketplace" });
     const quiet = installed.getByRole("switch", { name: "Enable quiet", exact: true });
 
-    await expect(installed.getByRole("listitem")).toHaveCount(2);
+    await expect(
+      installed.getByRole("list", { name: "Added by you", exact: true }).getByRole("listitem"),
+    ).toHaveCount(2);
+
     await expect(
       installed.getByRole("switch", { name: "Enable kitchen", exact: true }),
     ).toBeChecked();
