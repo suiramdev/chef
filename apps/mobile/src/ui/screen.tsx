@@ -9,6 +9,12 @@ import { AboveKeyboard } from "./above-keyboard";
 import { IconButton } from "./controls";
 import { Txt } from "./text";
 
+export function useTabBarInset(): number {
+  const { bottom } = useSafeAreaInsets();
+
+  return Platform.OS === "ios" ? bottom : 0;
+}
+
 export function goBack(fallback: Href = "/"): void {
   if (router.canGoBack()) router.back();
   else router.replace(fallback);
@@ -108,7 +114,8 @@ export function Screen({
   const styles = useStyles();
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const bottom = tabs || footer ? 24 : insets.bottom + 24;
+  const tabBar = useTabBarInset();
+  const bottom = tabs ? tabBar + 24 : footer ? 24 : insets.bottom + 24;
   const refresh = onRefresh ? (
     <RefreshControl
       refreshing={refreshing}
@@ -149,7 +156,7 @@ const useStyles = themed((colors) =>
     screen: { flex: 1, backgroundColor: colors.background },
     fill: { flex: 1 },
     nav: {
-      minHeight: 52,
+      minHeight: 48,
       paddingHorizontal: 8,
       flexDirection: "row",
       alignItems: "center",

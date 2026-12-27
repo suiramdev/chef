@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 
 import { type Colors, themed } from "../lib/theme";
 import type { MissionItem } from "../model/mission-list";
-import { Spinner } from "./controls";
+import { Speck } from "./controls";
 import { Icon } from "./icon";
 import { Txt } from "./text";
 
@@ -54,11 +54,7 @@ export const MissionRow = memo(function MissionRow({
         </View>
       )}
       <View style={styles.status}>
-        {status === "busy" ? (
-          <Spinner size={15} tone="foreground" />
-        ) : status === "idle" ? null : (
-          <View style={[styles.dot, status === "attention" ? styles.waiting : styles.unread]} />
-        )}
+        <Speck state={status} />
       </View>
       <View style={styles.text}>
         <View style={styles.line}>
@@ -116,9 +112,6 @@ const useStyles = themed((colors) =>
     },
     checked: { backgroundColor: colors.primary, borderColor: colors.primary },
     status: { width: 18, height: 22, alignItems: "center", justifyContent: "center" },
-    dot: { width: 9, height: 9, borderRadius: 5 },
-    waiting: { backgroundColor: colors.warning },
-    unread: { backgroundColor: colors.accent },
     text: { flex: 1, minWidth: 0, gap: 2 },
     line: { flexDirection: "row", alignItems: "center", gap: 8 },
     name: { flex: 1, minWidth: 0 },

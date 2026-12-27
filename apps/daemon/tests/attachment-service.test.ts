@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import type { AttachmentOwner } from "@chef/database";
-import type { MessageAttachment } from "@chef/domain";
+import { attachmentByteLimit, type MessageAttachment } from "@chef/domain";
 
 import { AttachmentService, type AttachmentDatabase } from "../src/threads/attachment-service";
 import { ThreadError } from "../src/threads/errors";
@@ -129,7 +129,7 @@ test("embedded local images are stored for the Mission and readable as its conte
   await writeFile(source, png);
   await writeFile(hidden, png);
 
-  const images = await service.keepEmbeddedImages(
+  const images = await service.keepEmbeddedFiles(
     { kind: "mission", missionId: "mission-1" },
     `Here: ![diagram](${source}) and ![missing](/nowhere.png)\n\`\`\`\n![hidden](${hidden})\n\`\`\``,
   );
@@ -152,6 +152,38 @@ test("embedded local images are stored for the Mission and readable as its conte
   ).rejects.toThrow("This attachment doesn't belong to this Mission.");
 
   await expect(service.stagedAttachments([id])).rejects.toThrow(ThreadError);
+});
+
+test("embedded videos and other files keep their type, and a broken image or an oversized file is left out", async () => {
+  const { database } = fakeDatabase();
+  const service = new AttachmentService(database, directory);
+
+  const embed = async (name: string, content: Buffer) => {
+    const source = path.join(directory, name);
+
+    await writeFile(source, content);
+
+    return `![${name}](<${source}>)`;
+  };
+
+  const text = await Promise.all([
+    embed("demo.MP4", Buffer.from("video")),
+    embed("voice note.mp3", Buffer.from("audio")),
+    embed("report.pdf", Buffer.from("report")),
+    embed("broken.png", Buffer.from("not an image")),
+    embed("huge.mov", Buffer.alloc(attachmentByteLimit + 1)),
+  ]);
+
+  const files = await service.keepEmbeddedFiles(
+    { kind: "chat", threadId: "thread-1" },
+    text.join("\n"),
+  );
+
+  expect(files.map(({ attachment }) => [attachment.name, attachment.mediaType])).toEqual([
+    ["demo.MP4", "video/mp4"],
+    ["voice note.mp3", "audio/mpeg"],
+    ["report.pdf", "application/octet-stream"],
+  ]);
 });
 
 test("sweeping discards expired unsent attachments and orphaned directories", async () => {

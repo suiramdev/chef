@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { SnapshotAgentAccount } from "@chef/protocol";
@@ -1427,6 +1427,58 @@ test("a response shows the local screenshots it embeds, and keeps them once the 
       .toBe(64);
 
     await desktop.screenshot(test.info().outputPath("response-screenshot-after-restart.png"));
+  });
+});
+
+test("a response plays the local video it embeds and saves its other files", async () => {
+  test.setTimeout(120_000);
+  await withPiDesktop(async (desktop, pi) => {
+    const recording = path.join(desktop.directory, "checkout demo.webm");
+    const report = path.join(desktop.directory, "report.csv");
+
+    await copyFile(path.join(process.cwd(), "tests", "fixtures", "recording.webm"), recording);
+    await writeFile(report, "dish,price\nsoup,4\n");
+
+    pi.server.script("fixture:recording", () => ({
+      text: [
+        `![Checkout demo](<${recording}>)`,
+        `![Sales report](<${report}>)`,
+        "![Missing demo](/chef-fixture-missing/demo.mp4)",
+      ].join("\n\n"),
+    }));
+
+    const { window } = await openControlledThread(pi, "fixture:recording");
+
+    const reply = window
+      .getByRole("log", { name: "Messages", exact: true })
+      .getByRole("article", { name: "Pi message", exact: true });
+
+    const video = reply.getByLabel("Checkout demo", { exact: true });
+
+    await expect(video).toBeVisible();
+    await expect
+      .poll(() => video.evaluate((element: HTMLVideoElement) => element.videoWidth))
+      .toBe(320);
+
+    await video.evaluate((element: HTMLVideoElement) => element.play());
+
+    await expect
+      .poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime))
+      .toBeGreaterThan(0);
+
+    await expect(reply.getByText("[File: Missing demo]", { exact: true })).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("response-video.png"));
+
+    const saved = path.join(desktop.directory, "saved.csv");
+
+    await desktop.application().evaluate(({ session }, target) => {
+      session.defaultSession.once("will-download", (_event, item) => item.setSavePath(target));
+    }, saved);
+
+    await reply.getByRole("button", { name: "Save report.csv", exact: true }).click();
+
+    await expect.poll(() => readFile(saved, "utf8").catch(() => null)).toBe("dish,price\nsoup,4\n");
   });
 });
 

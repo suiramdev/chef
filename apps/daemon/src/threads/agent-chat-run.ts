@@ -33,6 +33,7 @@ import {
   messagingLine,
   participantOf,
 } from "./agent-service";
+import { embedGuidance } from "./attachment-service";
 import { makeEventProjector, type EventProjector } from "./event-projector";
 import { generativeUi } from "./generative-ui";
 import { type LiveRun, type RunHost, runFailure } from "./live-run";
@@ -232,7 +233,7 @@ export async function executeChatRun(
             .filter(Boolean)
             .join("\n\n"),
           interfaces: interfaces?.interfaces,
-          prompt: `${context}\nTo show the user a local image, such as a screenshot you captured, embed it in a message as Markdown with its absolute path; Chef displays it inline.${chatSection(chat, true)}${attached.section}\n\n${request.reports?.length ? "Mission reports from Chef, not from the user:" : heading}\n${prompt}`,
+          prompt: `${context}\n${embedGuidance}${chatSection(chat, true)}${attached.section}\n\n${request.reports?.length ? "Mission reports from Chef, not from the user:" : heading}\n${prompt}`,
           userPrompt: prompt,
           images: attached.images,
         },

@@ -1,3 +1,4 @@
+import { listedMissions } from "@chef/client-runtime/listed-missions";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
@@ -185,8 +186,7 @@ export function SuccessStep({
 }) {
   const environment = useEnvironment(paired.key);
   const { notifyApprovals } = usePreferences();
-  const missions =
-    environment?.snapshot?.missions.filter((mission) => mission.archivedAt === null).length ?? null;
+  const missions = environment?.snapshot ? listedMissions(environment.snapshot).length : null;
 
   return (
     <StepScreen

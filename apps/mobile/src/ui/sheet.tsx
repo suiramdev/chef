@@ -1,5 +1,20 @@
-import { type ReactNode, useEffect, useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import {
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import {
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated, {
   Easing,
@@ -13,6 +28,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { radius, themed } from "../lib/theme";
 import { AboveKeyboard } from "./above-keyboard";
 import { IconButton } from "./controls";
+import { holdTurn, takeTurn } from "./sheet-turns";
 import { Txt } from "./text";
 
 const opening = { duration: 260, easing: Easing.bezier(0.23, 1, 0.32, 1) };
@@ -22,34 +38,54 @@ export function Sheet({
   open,
   title,
   onClose,
+  onClosed,
   children,
   footer,
 }: {
   readonly open: boolean;
   readonly title?: string;
   readonly onClose: () => void;
+  readonly onClosed?: () => void;
   readonly children: ReactNode;
   readonly footer?: ReactNode;
 }) {
   const styles = useStyles();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
-  const [mounted, setMounted] = useState(open);
+  const [mounted, setMounted] = useState(false);
   const offset = useSharedValue(height);
 
+  useLayoutEffect(() => {
+    if (mounted && !open) return holdTurn();
+  }, [mounted, open]);
+
   useEffect(() => {
-    if (open) {
-      setMounted(true);
-      offset.set(withTiming(0, opening));
-    } else
-      offset.set(
-        withTiming(height, closing, (finished) => {
-          if (finished) runOnJS(setMounted)(false);
-        }),
-      );
+    if (open)
+      return takeTurn(() => {
+        setMounted(true);
+        offset.set(withTiming(0, opening));
+      });
+
+    offset.set(
+      withTiming(height, closing, (finished) => {
+        if (finished) runOnJS(setMounted)(false);
+      }),
+    );
   }, [height, offset, open]);
 
+  const closedOnAndroid = useEffectEvent(() => {
+    if (Platform.OS === "android") onClosed?.();
+  });
+
+  const wasMounted = useRef(mounted);
+
+  useEffect(() => {
+    if (wasMounted.current && !mounted) closedOnAndroid();
+    wasMounted.current = mounted;
+  }, [mounted]);
+
   const drag = Gesture.Pan()
+    .enabled(open)
     .activeOffsetY(8)
     .onUpdate((event) => {
       offset.set(event.translationY > 0 ? event.translationY : event.translationY / 6);
@@ -64,12 +100,11 @@ export function Sheet({
     opacity: Math.max(0, 1 - offset.get() / Math.max(1, height * 0.6)),
   }));
 
-  if (!mounted) return null;
-
   return (
     <Modal
       transparent
-      visible
+      visible={mounted}
+      onDismiss={onClosed}
       statusBarTranslucent
       navigationBarTranslucent
       onRequestClose={onClose}

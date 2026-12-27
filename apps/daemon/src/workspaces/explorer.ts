@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
 import { constants, type Dirent, type Stats } from "node:fs";
 import { open, readdir, realpath, stat, writeFile, type FileHandle } from "node:fs/promises";
-import { basename, dirname, extname, isAbsolute, join, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 
 import type { WorkspaceDirectoryEntry, WorkspaceFile, WorkspaceFileSave } from "@chef/domain";
 
 import { RepositoryError } from "../projects/repositories";
 import { hasErrorCode } from "../shared/errors";
+import { fileMedia } from "../shared/media-types";
 import { maxFileBytes } from "./git";
 import { textContent } from "./working-files";
 
@@ -15,29 +16,6 @@ const maxMediaBytes = 25 * 1024 * 1024;
 const hiddenNames = new Set([".git", ".DS_Store"]);
 
 const byName = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
-
-const mediaTypes: ReadonlyMap<string, { kind: "image" | "audio" | "video"; mediaType: string }> =
-  new Map([
-    [".png", { kind: "image", mediaType: "image/png" }],
-    [".apng", { kind: "image", mediaType: "image/apng" }],
-    [".jpg", { kind: "image", mediaType: "image/jpeg" }],
-    [".jpeg", { kind: "image", mediaType: "image/jpeg" }],
-    [".gif", { kind: "image", mediaType: "image/gif" }],
-    [".webp", { kind: "image", mediaType: "image/webp" }],
-    [".avif", { kind: "image", mediaType: "image/avif" }],
-    [".svg", { kind: "image", mediaType: "image/svg+xml" }],
-    [".ico", { kind: "image", mediaType: "image/x-icon" }],
-    [".bmp", { kind: "image", mediaType: "image/bmp" }],
-    [".mp3", { kind: "audio", mediaType: "audio/mpeg" }],
-    [".wav", { kind: "audio", mediaType: "audio/wav" }],
-    [".ogg", { kind: "audio", mediaType: "audio/ogg" }],
-    [".flac", { kind: "audio", mediaType: "audio/flac" }],
-    [".m4a", { kind: "audio", mediaType: "audio/mp4" }],
-    [".mp4", { kind: "video", mediaType: "video/mp4" }],
-    [".m4v", { kind: "video", mediaType: "video/mp4" }],
-    [".mov", { kind: "video", mediaType: "video/mp4" }],
-    [".webm", { kind: "video", mediaType: "video/webm" }],
-  ]);
 
 type Location = { filename: string; info: Stats };
 
@@ -154,7 +132,7 @@ export async function readWorkspaceFile(
 
   if (!info.isFile()) throw new RepositoryError("This path is not a file.");
 
-  const media = mediaTypes.get(extname(path).toLowerCase());
+  const media = fileMedia(path);
   const limit = media ? maxMediaBytes : maxFileBytes;
   const bytes =
     info.size > limit

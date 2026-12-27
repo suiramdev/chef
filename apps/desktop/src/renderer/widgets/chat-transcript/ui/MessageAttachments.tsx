@@ -211,7 +211,7 @@ function imagePath(source: string) {
   }
 }
 
-export function useResponseImages(
+export function useResponseEmbeds(
   missionId: string | null,
   threadId: string | undefined,
   images: ReadonlyArray<MessageImage>,
@@ -222,7 +222,7 @@ export function useResponseImages(
       const image = images.find((item) => item.source === path);
 
       return image ? (
-        <ResponseImage
+        <ResponseEmbed
           key={image.attachment.id}
           missionId={missionId}
           threadId={threadId}
@@ -235,6 +235,127 @@ export function useResponseImages(
   );
 
   return images.length > 0 ? render : undefined;
+}
+
+function ResponseEmbed({ alt, ...file }: ThumbnailProps & { alt: string }) {
+  const { mediaType } = file.attachment;
+
+  if (mediaType.startsWith("image/")) return <ResponseImage {...file} alt={alt} />;
+  if (mediaType.startsWith("video/")) return <ResponsePlayer {...file} alt={alt} kind="video" />;
+  if (mediaType.startsWith("audio/")) return <ResponsePlayer {...file} alt={alt} kind="audio" />;
+
+  return <ResponseFile {...file} />;
+}
+
+async function fileUrl({ missionId, threadId, attachment }: ThumbnailProps) {
+  const { data } = await desktop.attachmentContent(missionId, attachment.id, threadId);
+  const bytes = Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
+
+  return URL.createObjectURL(new Blob([bytes], { type: attachment.mediaType }));
+}
+
+function ResponsePlayer({
+  alt,
+  kind,
+  missionId,
+  threadId,
+  attachment,
+}: ThumbnailProps & { alt: string; kind: "video" | "audio" }) {
+  const [url, setUrl] = useState<string>();
+  const [failed, setFailed] = useState(false);
+  const label = alt || attachment.name;
+
+  useEffect(() => {
+    let current = true;
+    let created: string | undefined;
+
+    void fileUrl({ missionId, threadId, attachment }).then(
+      (loaded) => {
+        if (!current) return URL.revokeObjectURL(loaded);
+
+        created = loaded;
+        setUrl(loaded);
+      },
+      () => {
+        if (current) setFailed(true);
+      },
+    );
+
+    return () => {
+      current = false;
+
+      if (created !== undefined) URL.revokeObjectURL(created);
+    };
+  }, [missionId, threadId, attachment]);
+
+  if (failed)
+    return <ResponseFile missionId={missionId} threadId={threadId} attachment={attachment} />;
+
+  const className =
+    kind === "video"
+      ? "my-3 block aspect-video w-full max-w-lg"
+      : "my-3 block h-14 w-full max-w-md";
+
+  if (url === undefined)
+    return <Skeleton role="img" aria-label={`${label} (loading)`} className={className} />;
+
+  return kind === "video" ? (
+    <video
+      src={url}
+      controls
+      playsInline
+      aria-label={label}
+      onError={() => setFailed(true)}
+      className="my-3 block aspect-video w-full max-w-lg rounded-lg border border-border bg-muted object-contain"
+    />
+  ) : (
+    <audio
+      src={url}
+      controls
+      aria-label={label}
+      onError={() => setFailed(true)}
+      className={className}
+    />
+  );
+}
+
+function ResponseFile(file: ThumbnailProps) {
+  const { attachment } = file;
+  const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
+
+  const save = async () => {
+    setStatus("loading");
+
+    try {
+      const url = await fileUrl(file);
+      const link = document.createElement("a");
+
+      link.href = url;
+      link.download = attachment.name;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      setStatus("idle");
+    } catch {
+      setStatus("error");
+    }
+  };
+
+  return (
+    <MessageAttachmentChip
+      name={attachment.name}
+      meta={status === "error" ? "Couldn't load, try again" : formatByteSize(attachment.size)}
+      pending={status === "loading"}
+      media={<IconFile />}
+      render={
+        <button
+          type="button"
+          aria-label={`Save ${attachment.name}`}
+          disabled={status === "loading"}
+          onClick={() => void save()}
+        />
+      }
+    />
+  );
 }
 
 const fullImageClassName = "mx-auto max-h-160 max-w-full rounded-lg object-contain";

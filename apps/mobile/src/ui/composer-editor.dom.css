@@ -1,0 +1,12 @@
+@import "@chef/ui/styles.css";
+
+html,
+body,
+#root {
+  margin: 0;
+  background: transparent;
+}
+
+[data-slot="composer-editor"] > [data-slot="scroll-area"] {
+  max-height: 154px;
+}

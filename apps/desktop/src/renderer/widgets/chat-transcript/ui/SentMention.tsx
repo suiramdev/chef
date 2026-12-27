@@ -1,3 +1,4 @@
+import { withoutAtSign } from "@chef/client-runtime/mentions";
 import { defaultAgentName, type MentionTarget } from "@chef/domain";
 import type { ComposerMentionData } from "@chef/ui/components/composer";
 import { MessageMention } from "@chef/ui/components/message-mention";
@@ -17,7 +18,7 @@ import type { ReactNode } from "react";
 
 import { useDesktopState } from "../../../shared/api";
 import { AgentAvatar, botAvatarById } from "../../../shared/ui/agent-avatar";
-import { mentionIcon, withoutAtSign } from "../../../shared/ui/prompt-composer";
+import { mentionIcon } from "../../../shared/ui/prompt-composer";
 
 const kindIcons: Record<ComposerMentionData["kind"], ReactNode> = {
   project: <IconFolders />,

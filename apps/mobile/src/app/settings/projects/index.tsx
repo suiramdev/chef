@@ -7,6 +7,7 @@ import { ServerPageScreen } from "../../../settings/server-page";
 import { IconButton } from "../../../ui/controls";
 import { Empty } from "../../../ui/feedback";
 import { Group, Row, SectionHeader } from "../../../ui/list";
+import { ProjectIcon } from "../../../ui/project-icon";
 
 export default function ProjectsScreen() {
   return (
@@ -33,7 +34,7 @@ export default function ProjectsScreen() {
           return (
             <Row
               key={project.id}
-              icon="folder-open"
+              media={<ProjectIcon project={project} />}
               title={project.name}
               detail={[
                 project.repositories.map((repository) => repository.name).join(", ") ||

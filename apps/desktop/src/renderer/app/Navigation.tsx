@@ -1,3 +1,4 @@
+import { listedMissions } from "@chef/client-runtime/listed-missions";
 import {
   activityPeriod,
   activityPeriods,
@@ -785,13 +786,9 @@ function MissionsSection({
   const projects = [...localProjects, ...remoteProjects.map(({ project }) => project)];
   const projectNames = new Map(projects.map((project) => [project.id, project.name]));
   const missions = [
-    ...(view.status === "ready" ? view.snapshot.missions : []),
-    ...remote.flatMap((server) => server.snapshot?.missions ?? []),
-  ].filter(
-    (mission) =>
-      mission.archivedAt === null &&
-      (mission.projectId === null || projectNames.has(mission.projectId)),
-  );
+    ...(view.status === "ready" ? listedMissions(view.snapshot) : []),
+    ...remote.flatMap((server) => (server.snapshot ? listedMissions(server.snapshot) : [])),
+  ];
 
   const withoutProject = missions.filter((mission) => mission.projectId === null);
   const now = useMinuteClock();

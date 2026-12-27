@@ -79,10 +79,11 @@ type ComposerToastProps = {
   icon: React.ReactNode
   title: React.ReactNode
   action?: React.ReactNode
+  onDismiss?: () => void
   children?: React.ReactNode
 }
 
-function ComposerToast({ icon, title, action, children }: ComposerToastProps) {
+function ComposerToast({ icon, title, action, onDismiss, children }: ComposerToastProps) {
   const present = useIsPresent()
   const shape = useShape()
   const level = Math.min(Math.max(2, useSurface() + 1), 8)
@@ -116,7 +117,22 @@ function ComposerToast({ icon, title, action, children }: ComposerToastProps) {
               {icon}
             </span>
             <div className="min-w-0 flex-1">{title}</div>
-            {action ? <div className="flex shrink-0 items-center gap-1.5">{action}</div> : null}
+            {action || onDismiss ? (
+              <div className="flex shrink-0 items-center gap-1.5">
+                {action}
+                {onDismiss && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label="Close toast"
+                    onClick={onDismiss}
+                  >
+                    <IconClose aria-hidden="true" />
+                  </Button>
+                )}
+              </div>
+            ) : null}
           </div>
           {children}
         </SurfaceProvider>

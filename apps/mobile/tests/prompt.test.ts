@@ -1,36 +1,57 @@
 import { expect, test } from "bun:test";
 
-import { editPrompt, insertMention, mentionQuery, type Prompt, trimmed } from "../src/model/prompt";
+import { missionMention, skillMention } from "@chef/client-runtime/mentions";
 
-const pi = { type: "pi" } as const;
+import {
+  editorValue,
+  emptyPrompt,
+  fileMention,
+  type Prompt,
+  promptOf,
+  trimmed,
+  withFilesOnly,
+  withMention,
+  withoutMention,
+} from "../src/model/prompt";
 
-const withLead = (): Prompt =>
-  insertMention({ text: "Ask @le", mentions: [] }, { start: 4, end: 7 }, "@Lead", pi);
+const skill = skillMention({ name: "test", description: "Runs the tests" });
+const mission = missionMention({ id: "mission", name: "Bake" });
+const file = { localId: "file", name: "menu.png", mediaType: "image/png", size: 12 };
 
 const said = ({ text, mentions }: Prompt) =>
   mentions.map(({ start, end }) => text.slice(start, end));
 
-test("a mention keeps pointing at its words while the prompt around it changes", () => {
-  const before = editPrompt(withLead(), "Please ask @Lead ");
+test("the editor's badges come back as the prompt they were made from", () => {
+  const prompt = withMention(
+    withMention({ text: "Look at", mentions: [] }, fileMention(file)),
+    skill,
+  );
 
-  expect(said(before)).toEqual(["@Lead"]);
-  expect(said(editPrompt(before, "Please ask @Lead to plan it"))).toEqual(["@Lead"]);
+  const value = editorValue(prompt, [], [file]);
+
+  expect(prompt.text).toBe("Look at menu.png /test ");
+  expect(value.mentions.map(({ mention }) => mention.kind)).toEqual(["image", "skill"]);
+  expect(promptOf(value)).toEqual(prompt);
 });
 
-test("editing inside a mention turns it back into text", () => {
-  expect(editPrompt(withLead(), "Ask @Lad ").mentions).toEqual([]);
+test("removing a badge takes its words out and keeps the other mentions in place", () => {
+  const prompt = withMention(withMention(emptyPrompt, mission), skill);
+  const [first] = prompt.mentions;
+  const left = first ? withoutMention(prompt, first) : prompt;
+
+  expect(left.text).toBe("/test ");
+  expect(said(left)).toEqual(["/test"]);
 });
 
-test("only a marker that starts a word asks for a mention", () => {
-  const at = (text: string) => mentionQuery({ text, mentions: [] }, text.length);
+test("a file that is no longer attached leaves the text", () => {
+  const prompt = withMention(withMention(emptyPrompt, fileMention(file)), skill);
 
-  expect(at("Look at @the")).toMatchObject({ trigger: "@", query: "the", start: 8 });
-  expect(at("mail maya@the")).toBeNull();
-  expect(at("Fix !11")).toMatchObject({ trigger: "!", query: "11" });
+  expect(withFilesOnly(prompt, ["file"])).toBe(prompt);
+  expect(withFilesOnly(prompt, []).text).toBe("/test ");
 });
 
 test("trimming a prompt moves its mentions with it", () => {
-  const spaced = insertMention({ text: "  @l", mentions: [] }, { start: 2, end: 4 }, "@Lead", pi);
+  const spaced = withMention({ text: "  ", mentions: [] }, skill);
 
-  expect(said(trimmed(spaced))).toEqual(["@Lead"]);
+  expect(said(trimmed(spaced))).toEqual(["/test"]);
 });

@@ -1,3 +1,4 @@
+import { listedMissions } from "@chef/client-runtime/listed-missions";
 import { missionOwner } from "@chef/client-runtime/mission-owner";
 import { activityPeriod, activityPeriods } from "@chef/client-runtime/relative-time";
 import {
@@ -5,6 +6,7 @@ import {
   isMissionUnread,
   type Mission,
   missionActivityStatuses,
+  type Project,
   type PullRequest,
 } from "@chef/domain";
 
@@ -29,7 +31,7 @@ export type MissionSection = {
   readonly id: string;
   readonly title: string;
   readonly server: string | null;
-  readonly projectId: string | null;
+  readonly project: Project | null;
   readonly environment: EnvironmentView | null;
   readonly items: ReadonlyArray<MissionItem>;
 };
@@ -56,9 +58,8 @@ function itemsOf(environment: EnvironmentView): ReadonlyArray<MissionItem> {
   if (!snapshot) return [];
   const statuses = missionActivityStatuses(snapshot.activity);
   const projects = new Map(snapshot.projects.map((project) => [project.id, project.name]));
-  const live = snapshot.missions.filter((mission) => mission.archivedAt === null);
 
-  return live.map((mission) => {
+  return listedMissions(snapshot).map((mission) => {
     const owner = missionOwner(mission, snapshot.bots)?.name ?? defaultAgentName;
     const activity = statuses.get(mission.id);
     const unread = isMissionUnread(mission, snapshot.threads);
@@ -126,7 +127,7 @@ function plain(
       id: title,
       title,
       server: null,
-      projectId: null,
+      project: null,
       environment: null,
       items: items.filter((item) => titleOf(item) === title).toSorted(newestFirst),
     }))
@@ -157,7 +158,7 @@ export function missionSections(
             id: "needs-you",
             title: "Needs you",
             server: null,
-            projectId: null,
+            project: null,
             environment: null,
             items: attention,
           },
@@ -193,26 +194,18 @@ export function missionSections(
       (project) => project.archivedAt === null,
     );
 
-    return [
-      ...projects.map((project) => ({ id: project.id, name: project.name })),
-      { id: null, name: outside },
-    ].flatMap(({ id, name }) => {
-      const listed = own
-        .filter(({ mission }) =>
-          id === null
-            ? !projects.some((project) => project.id === mission.projectId)
-            : mission.projectId === id,
-        )
-        .toSorted(newestFirst);
+    return [null, ...projects].flatMap((project) => {
+      const id = project?.id ?? null;
+      const listed = own.filter(({ mission }) => mission.projectId === id).toSorted(newestFirst);
 
       return listed.length === 0 && id === null
         ? []
         : [
             {
               id: `${environment.key}:${id}`,
-              title: name,
+              title: project?.name ?? outside,
               server: several ? environment.label : null,
-              projectId: id,
+              project,
               environment,
               items: nest(listed),
             },
@@ -224,9 +217,12 @@ export function missionSections(
 }
 
 export const attentionCount = (all: ReadonlyArray<EnvironmentView>): number =>
-  all.reduce(
-    (count, { snapshot }) =>
-      count +
-      new Set((snapshot?.waitingApprovals ?? []).map((approval) => approval.missionId)).size,
-    0,
-  );
+  all.reduce((count, { snapshot }) => {
+    if (!snapshot) return count;
+    const listed = new Set(listedMissions(snapshot).map((mission) => mission.id));
+    const waiting = snapshot.waitingApprovals
+      .map((approval) => approval.missionId)
+      .filter((missionId) => missionId === null || listed.has(missionId));
+
+    return count + new Set(waiting).size;
+  }, 0);

@@ -29,14 +29,7 @@ export function tapFeedback(): void {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
 }
 
-export function Spinner({
-  size = 16,
-  tone = "mutedForeground",
-}: {
-  readonly size?: number;
-  readonly tone?: keyof Colors;
-}) {
-  const colors = useColors();
+function Spinning({ size, children }: { readonly size: number; readonly children: ReactNode }) {
   const turn = useSharedValue(0);
   const still = useReducedMotion();
 
@@ -49,13 +42,76 @@ export function Spinner({
 
   const spin = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.get()}deg` }] }));
 
+  return <Animated.View style={[{ width: size, height: size }, spin]}>{children}</Animated.View>;
+}
+
+export function Spinner({
+  size = 16,
+  tone = "mutedForeground",
+}: {
+  readonly size?: number;
+  readonly tone?: keyof Colors;
+}) {
+  const colors = useColors();
+
   return (
-    <Animated.View style={[{ width: size, height: size }, spin]}>
+    <Spinning size={size}>
       <Svg width={size} height={size} viewBox="0 0 16 16" fill="none">
         <Circle cx={8} cy={8} r={6} stroke={colors[tone]} strokeWidth={2} opacity={0.2} />
         <Path d="M8 2a6 6 0 0 1 6 6" stroke={colors[tone]} strokeWidth={2} strokeLinecap="round" />
       </Svg>
-    </Animated.View>
+    </Spinning>
+  );
+}
+
+export type SpeckState = "idle" | "busy" | "unread" | "attention";
+
+export function Speck({
+  state,
+  size = 14,
+}: {
+  readonly state: SpeckState;
+  readonly size?: number;
+}) {
+  const colors = useColors();
+
+  if (state === "busy")
+    return (
+      <Spinning size={size}>
+        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+          <Circle
+            cx={12}
+            cy={12}
+            r={9.25}
+            stroke={colors.foreground}
+            strokeWidth={3.8}
+            opacity={0.22}
+          />
+          <Path
+            d="M12 2.75A9.25 9.25 0 0 1 21.09 13.73"
+            stroke={colors.foreground}
+            strokeWidth={3.8}
+            strokeLinecap="round"
+          />
+        </Svg>
+      </Spinning>
+    );
+
+  const ink = state === "attention" ? colors.modified : colors.foreground;
+
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      {state === "attention" ? (
+        <Circle cx={12} cy={12} r={9.25} stroke={ink} strokeWidth={3.8} />
+      ) : null}
+      <Circle
+        cx={12}
+        cy={12}
+        r={state === "unread" ? 6.65 : 2.85}
+        fill={ink}
+        opacity={state === "idle" ? 0.55 : 1}
+      />
+    </Svg>
   );
 }
 
@@ -75,7 +131,7 @@ export function Button({
   readonly label: string;
   readonly onPress: () => void;
   readonly tone?: ButtonTone;
-  readonly size?: "md" | "sm";
+  readonly size?: "md" | "compact" | "sm";
   readonly icon?: IconName;
   readonly busy?: boolean;
   readonly disabled?: boolean;
@@ -97,6 +153,7 @@ export function Button({
       style={({ pressed }) => [
         styles.button,
         size === "sm" && styles.small,
+        size === "compact" && styles.compact,
         styles[tone],
         pressed && styles.pressed,
         disabled && styles.disabled,
@@ -104,11 +161,11 @@ export function Button({
       ]}
     >
       {busy ? (
-        <Spinner size={size === "sm" ? 14 : 18} tone={ink} />
+        <Spinner size={size === "md" ? 18 : 14} tone={ink} />
       ) : icon ? (
-        <Icon icon={icon} size={size === "sm" ? 17 : 20} tone={ink} />
+        <Icon icon={icon} size={size === "md" ? 20 : 17} tone={ink} />
       ) : null}
-      <Txt variant={size === "sm" ? "label" : "title"} tone={ink} numberOfLines={1}>
+      <Txt variant={size === "md" ? "title" : "label"} tone={ink} numberOfLines={1}>
         {label}
       </Txt>
     </Pressable>
@@ -342,6 +399,7 @@ const useStyles = themed((colors) =>
       gap: 8,
     },
     small: { height: 36, paddingHorizontal: 13, borderRadius: 11, gap: 6 },
+    compact: { height: 44, paddingHorizontal: 12, gap: 6 },
     primary: { backgroundColor: colors.primary },
     secondary: { backgroundColor: colors.active },
     outline: { borderWidth: 1, borderColor: colors.border },

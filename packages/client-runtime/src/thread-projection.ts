@@ -174,7 +174,11 @@ export type ThreadTasks = {
   tasks: ReadonlyArray<AgentTask>;
 };
 
-type Approval = Extract<ThreadEvent, { type: "approval-requested" }>;
+type ApprovalRequested = Extract<ThreadEvent, { type: "approval-requested" }>;
+
+type Asker = AgentReference | "pi" | "current-owner";
+
+type Approval = ApprovalRequested & { readonly asker: Asker };
 
 export type ThreadProjection = {
   entries: Array<
@@ -424,7 +428,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
   const segments = new Map<string, ThreadMessage[]>();
   const delegations = new Map<string, Delegation>();
   const delegatedCalls = new Set<string>();
-  const approvals = new Map<string, Approval>();
+  const approvals = new Map<string, ApprovalRequested>();
   const activities = new Map<string, PrimaryActivity[]>();
   const latest = new Map<string, ThreadMessage | PrimaryActivity>();
   const tools = new Map<string, PrimaryActivity["tools"][number]>();
@@ -434,7 +438,20 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
   const answerers = new Map<string, AgentReference>();
   // SAFETY: agents consulting each other privately (ask_agent) was removed; those runs in older threads stay hidden.
   const consults = new Set<string>();
+  const parents = new Map<string, string>();
+  const formerOwners = new Map<string, Asker>();
+  const seenRuns = new Set<string>();
   let agents = false;
+
+  const askerOf = (runId: string): Asker => {
+    const known = replies.get(runId)?.agent ?? answerers.get(runId);
+
+    if (known) return known;
+    const parent = parents.get(runId);
+
+    return parent === undefined ? (formerOwners.get(runId) ?? "current-owner") : askerOf(parent);
+  };
+
   const turnOf = (runId: string) => {
     const steered = steers.get(runId) ?? 0;
 
@@ -521,6 +538,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
   for (const event of withoutRewoundRuns(events)) {
     if (consults.has(event.runId)) continue;
     const delegation = delegations.get(event.runId);
+    seenRuns.add(event.runId);
 
     switch (event.type) {
       case "tool-activity": {
@@ -624,6 +642,8 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         break;
       }
       case "run-started": {
+        parents.set(event.runId, event.parentRunId);
+
         if (event.kind === "reply" && event.agent) {
           replies.set(event.runId, { agent: event.agent, parentRunId: event.parentRunId });
           agents = true;
@@ -866,6 +886,10 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         break;
       }
       case "owner-changed":
+        if (event.changedMissionId === event.missionId)
+          for (const runId of seenRuns)
+            if (!formerOwners.has(runId)) formerOwners.set(runId, event.from ?? "pi");
+
         entries.push({
           kind: "owner-changed",
           id: `${event.runId}:owner:${event.sequence}`,
@@ -968,7 +992,10 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         entry.steps.length > 0 ||
         (!entry.settled && !terminal(entry.status)),
     ),
-    approvals: [...approvals.values()],
+    approvals: [...approvals.values()].map((approval) => ({
+      ...approval,
+      asker: askerOf(approval.runId),
+    })),
     status,
     statusMessage,
     workDoneMessageId: status === "completed" ? workDoneMessageId : null,

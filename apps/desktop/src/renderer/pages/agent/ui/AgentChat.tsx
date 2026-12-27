@@ -1,3 +1,5 @@
+import { ellipsize } from "@chef/client-runtime/ellipsize";
+import { messageMention, sentValue } from "@chef/client-runtime/mentions";
 import { type ThreadMessage } from "@chef/client-runtime/thread-projection";
 import { type Bot, isThreadUnread, replyExcerptLimit } from "@chef/domain";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
@@ -12,15 +14,12 @@ import { toast } from "sonner";
 
 import { usePromptSuggestion } from "../../../features/suggest-prompt";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-import { ellipsize } from "../../../shared/lib/ellipsize";
 import type { AgentMood } from "../../../shared/ui/agent-avatar";
 import {
   emptyComposerValue,
-  messageMention,
   PromptComposer,
   promptContext,
   PromptSubmit,
-  sentValue,
   type ComposerAttachment,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
@@ -491,7 +490,9 @@ export function AgentChat({
             </Alert>
           )}
           <WaitingOnYou agent={agent} />
-          {threadId && !archived && <ConversationToasts threadId={threadId} />}
+          {threadId && !archived && (
+            <ConversationToasts threadId={threadId} onDismissed={() => input.current?.focus()} />
+          )}
           {threadId && (
             <HeldMessages threadId={threadId} messages={held} repositories={noRepositories} />
           )}

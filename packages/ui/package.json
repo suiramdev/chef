@@ -42,6 +42,7 @@
     "./components/dropdown-menu": "./src/components/ui/dropdown-menu.tsx",
     "./components/empty": "./src/components/ui/empty.tsx",
     "./components/field": "./src/components/ui/field.tsx",
+    "./components/forge-item-icon": "./src/components/ui/forge-item-icon.tsx",
     "./components/hover-card": "./src/components/ui/hover-card.tsx",
     "./components/icon-stack": "./src/components/ui/icon-stack.tsx",
     "./components/inline-select": "./src/components/ui/inline-select.tsx",

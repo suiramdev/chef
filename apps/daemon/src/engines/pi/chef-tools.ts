@@ -496,7 +496,7 @@ export const messageTool = (messenger: ChefMessenger): PiTool => ({
         minLength: 1,
         maxLength: sentMessageLimit,
         description:
-          "The message, in Markdown. To show a local image, such as a screenshot, embed it as Markdown with its absolute path.",
+          "The message, in Markdown. To show a local file, such as a screenshot, a video or a PDF, embed it as a Markdown image with its absolute path.",
       },
       final: {
         type: "boolean",

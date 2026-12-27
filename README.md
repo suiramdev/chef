@@ -5,7 +5,7 @@
 
 # Chef
 
-Chef is a desktop app for working with coding agents on your own projects. Describe what you want, let your agents work on it, then review the result without leaving the app.
+Chef is an open source agentic development environment. Describe what you want, let your coding agents work on it in your own projects, then review the result without leaving the desktop app.
 
 [Download Chef](https://github.com/suiramdev/chef/releases/latest) for macOS on Apple silicon, Windows or Linux · [Contribute](#contributing)
 

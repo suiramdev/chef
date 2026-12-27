@@ -1,7 +1,7 @@
 import type { ThreadProjection } from "@chef/client-runtime/thread-projection";
 import type { Command } from "@chef/protocol";
-import { Option, Schema } from "effect";
-import { type ReactNode, useState } from "react";
+import { Option as Maybe, Schema } from "effect";
+import { type ComponentRef, type ReactNode, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 
 import { themed } from "../lib/theme";
@@ -10,7 +10,6 @@ import { Button } from "./controls";
 import { Field } from "./field";
 import { Icon } from "./icon";
 import { Txt } from "./text";
-import { toastError } from "./toast";
 
 export type Approval = ThreadProjection["approvals"][number];
 
@@ -39,68 +38,121 @@ const titles: Readonly<Record<string, string>> = {
 
 type Answers = Readonly<Record<string, ReadonlyArray<string>>>;
 
+const isAnswered = (answers: ReadonlyArray<string> | undefined) =>
+  answers?.some((answer) => answer.trim()) ?? false;
+
+function Option({
+  label,
+  description,
+  chosen,
+  multiple,
+  onPress,
+}: {
+  readonly label: string;
+  readonly description?: string;
+  readonly chosen: boolean;
+  readonly multiple: boolean;
+  readonly onPress: () => void;
+}) {
+  const styles = useStyles();
+
+  return (
+    <Pressable
+      accessibilityRole={multiple ? "checkbox" : "radio"}
+      accessibilityState={{ checked: chosen }}
+      onPress={onPress}
+      style={({ pressed }) => [styles.option, (chosen || pressed) && styles.optionChosen]}
+    >
+      <View
+        style={[
+          styles.mark,
+          multiple && styles.markSquare,
+          chosen && (multiple ? styles.markOn : styles.markDot),
+        ]}
+      >
+        {chosen && multiple ? <Icon icon="check" size={13} tone="primaryForeground" /> : null}
+      </View>
+      <View style={styles.fill}>
+        <Txt variant="item">{label}</Txt>
+        {description ? (
+          <Txt variant="caption" tone="mutedForeground">
+            {description}
+          </Txt>
+        ) : null}
+      </View>
+    </Pressable>
+  );
+}
+
 function Question({
   question,
   answers,
   onAnswer,
+  onWriting,
 }: {
   readonly question: NonNullable<Approval["questions"]>[number];
   readonly answers: ReadonlyArray<string>;
   readonly onAnswer: (answers: ReadonlyArray<string>) => void;
+  readonly onWriting: () => void;
 }) {
   const styles = useStyles();
-  const labels = question.options.map((option) => option.label);
+  const { multiSelect: multiple, options } = question;
+  const labels = options.map((option) => option.label);
+  const picked = answers.filter((answer) => labels.includes(answer));
   const other = answers.filter((answer) => !labels.includes(answer)).join(", ");
+  const [writing, setWriting] = useState(other !== "" || options.length === 0);
+  const kept = multiple ? picked : [];
 
   return (
-    <View style={styles.question}>
-      <Txt variant="title">{question.question}</Txt>
-      {question.options.map((option) => {
-        const chosen = answers.includes(option.label);
+    <View>
+      <Txt variant="title" accessibilityRole="header" style={styles.words}>
+        {question.question}
+      </Txt>
+      {options.map(({ label, description }) => {
+        const chosen = answers.includes(label);
 
         return (
-          <Pressable
-            key={option.label}
-            accessibilityRole={question.multiSelect ? "checkbox" : "radio"}
-            accessibilityState={{ checked: chosen }}
-            onPress={() =>
+          <Option
+            key={label}
+            label={label}
+            description={description}
+            chosen={chosen}
+            multiple={multiple}
+            onPress={() => {
+              if (!multiple) setWriting(false);
               onAnswer(
-                question.multiSelect
+                multiple
                   ? chosen
-                    ? answers.filter((answer) => answer !== option.label)
-                    : [...answers, option.label]
-                  : [option.label],
-              )
-            }
-            style={[styles.option, chosen && styles.optionChosen]}
-          >
-            <View
-              style={[
-                styles.mark,
-                question.multiSelect && styles.markSquare,
-                chosen && (question.multiSelect ? styles.markOn : styles.markDot),
-              ]}
-            >
-              {chosen && question.multiSelect ? (
-                <Icon icon="check" size={14} tone="primaryForeground" />
-              ) : null}
-            </View>
-            <View style={styles.fill}>
-              <Txt variant="item">{option.label}</Txt>
-              {option.description ? (
-                <Txt variant="caption" tone="mutedForeground">
-                  {option.description}
-                </Txt>
-              ) : null}
-            </View>
-          </Pressable>
+                    ? answers.filter((answer) => answer !== label)
+                    : [...answers, label]
+                  : [label],
+              );
+            }}
+          />
         );
       })}
-      <Field
-        placeholder="Other answer"
-        value={other}
-        onChangeText={(text) => onAnswer(text ? [text] : [])}
-      />
+      {options.length > 0 ? (
+        <Option
+          label="Other"
+          chosen={writing}
+          multiple={multiple}
+          onPress={() => {
+            setWriting(!(multiple && writing));
+            onAnswer(kept);
+          }}
+        />
+      ) : null}
+      {writing ? (
+        <View style={styles.other} onLayout={onWriting}>
+          <Field
+            accessibilityLabel="Other answer"
+            placeholder="Your answer"
+            autoFocus={options.length > 0 && other === ""}
+            value={other}
+            onChangeText={(text) => onAnswer(text ? [...kept, text] : kept)}
+          />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -125,11 +177,16 @@ export function ApprovalPanel({
   const styles = useStyles();
   const { height } = useWindowDimensions();
   const { pending, busy, send } = useSend(environmentKey);
+  const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   const [answers, setAnswers] = useState<Answers>({});
+  const [step, setStep] = useState(0);
+  const [folded, setFolded] = useState(false);
   const [details, setDetails] = useState(false);
   const questions = approval.questions ?? [];
+  const question = questions[step];
   const asks = questions.length > 0;
-  const input = Option.getOrUndefined(Schema.decodeUnknownOption(ToolInput)(approval.input));
+  const last = step >= questions.length - 1;
+  const input = Maybe.getOrUndefined(Schema.decodeUnknownOption(ToolInput)(approval.input));
   const target =
     input?.command ??
     input?.file_path ??
@@ -140,18 +197,18 @@ export function ApprovalPanel({
     input?.task;
 
   const always = asks ? undefined : approval.alwaysAllow;
+  const title = asks
+    ? `${agent} has ${questions.length > 1 ? `${questions.length} questions` : "a question"}`
+    : (titles[approval.toolName] ?? `Use ${approval.toolName}`);
+
+  const progress = [
+    questions.length > 1 && !folded ? `${step + 1} of ${questions.length}` : null,
+    waiting > 1 ? `${waiting} waiting` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   const respond = async (decision: "allow" | "deny", scope: "once" | "always" = "once") => {
-    const missing = questions.some(
-      ({ question }) => !answers[question]?.some((answer) => answer.trim()),
-    );
-
-    if (decision === "allow" && missing) {
-      toastError("Answer each question before continuing, or deny this request.");
-
-      return;
-    }
-
     const command: Command = {
       type: "respond-approval",
       missionId,
@@ -161,7 +218,7 @@ export function ApprovalPanel({
       scope,
       answers: asks
         ? Object.fromEntries(
-            Object.entries(answers).map(([question, values]) => [question, values.join(", ")]),
+            Object.entries(answers).map(([asked, values]) => [asked, values.join(", ")]),
           )
         : undefined,
     };
@@ -171,109 +228,143 @@ export function ApprovalPanel({
 
   return (
     <View style={styles.panel}>
-      <ScrollView
-        style={{ maxHeight: height * 0.52 }}
-        contentContainerStyle={styles.content}
-        keyboardShouldPersistTaps="handled"
-        alwaysBounceVertical={false}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={[title, progress].filter(Boolean).join(", ")}
+        accessibilityHint={folded ? "Shows the request" : "Hides the request to read the chat"}
+        accessibilityState={{ expanded: !folded }}
+        onPress={() => setFolded((hidden) => !hidden)}
+        style={styles.head}
       >
-        <View style={styles.head}>
-          {avatar}
-          <View style={styles.fill}>
-            <Txt
-              variant={asks ? "caption" : "title"}
-              tone={asks ? "mutedForeground" : "foreground"}
-            >
-              {asks
-                ? `${agent} has a question`
-                : (titles[approval.toolName] ?? `Use ${approval.toolName}`)}
-            </Txt>
-            {asks ? null : (
-              <Txt variant="caption" tone="mutedForeground">
-                {input?.description ?? `${agent} is waiting for you`}
-              </Txt>
-            )}
-          </View>
-          {waiting > 1 ? (
-            <Txt variant="caption" tone="mutedForeground">
-              1 of {waiting}
-            </Txt>
-          ) : null}
-        </View>
-        {approval.reason && !asks ? (
-          <View style={styles.reason}>
-            <Icon icon="warning" size={16} tone="removed" />
-            <Txt variant="caption" tone="removed" style={styles.fill}>
-              {approval.reason}
-            </Txt>
-          </View>
-        ) : null}
-        {target && !asks ? (
-          <Txt variant="mono" selectable style={styles.target}>
-            {target}
-          </Txt>
-        ) : null}
-        {questions.map((question) => (
-          <Question
-            key={question.question}
-            question={question}
-            answers={answers[question.question] ?? []}
-            onAnswer={(next) =>
-              setAnswers((current) => ({ ...current, [question.question]: next }))
-            }
-          />
-        ))}
-        {asks ? null : (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ expanded: details }}
-            hitSlop={10}
-            onPress={() => setDetails((open) => !open)}
-            style={styles.toggle}
-          >
-            <Txt variant="label">Request details</Txt>
-            <Icon icon={details ? "disclosure" : "forward"} size={15} />
-          </Pressable>
-        )}
-        {details ? (
-          <Txt variant="mono" selectable style={styles.target}>
-            {approval.input}
-          </Txt>
-        ) : null}
-        {always ? (
+        {avatar}
+        <Txt
+          variant={asks && !folded ? "caption" : "label"}
+          tone={asks && !folded ? "mutedForeground" : "foreground"}
+          numberOfLines={1}
+          style={styles.fill}
+        >
+          {title}
+        </Txt>
+        {progress ? (
           <Txt variant="caption" tone="mutedForeground">
-            Always allow remembers {always.label.replaceAll("`", "")}.
+            {progress}
           </Txt>
         ) : null}
-      </ScrollView>
-      <View style={styles.actions}>
-        <Button
-          label={asks ? (questions.length > 1 ? "Send answers" : "Send answer") : "Allow once"}
-          busy={pending === "once"}
-          disabled={busy}
-          onPress={() => void respond("allow")}
-        />
-        <View style={styles.pair}>
-          <Button
-            label="Deny"
-            tone="secondary"
-            busy={pending === "deny"}
-            disabled={busy}
-            onPress={() => void respond("deny")}
-            style={styles.fill}
-          />
-          {always ? (
+        <Icon icon={folded ? "chevron-up" : "disclosure"} size={18} tone="mutedForeground" />
+      </Pressable>
+      {folded ? null : (
+        <>
+          <ScrollView
+            key={step}
+            ref={scroller}
+            style={{ maxHeight: height * 0.48 }}
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
+            alwaysBounceVertical={false}
+          >
+            {question ? (
+              <Question
+                question={question}
+                answers={answers[question.question] ?? []}
+                onWriting={() => scroller.current?.scrollToEnd({ animated: true })}
+                onAnswer={(next) =>
+                  setAnswers((current) => ({ ...current, [question.question]: next }))
+                }
+              />
+            ) : (
+              <View style={styles.request}>
+                <Txt variant="caption" tone="mutedForeground">
+                  {input?.description ?? `${agent} is waiting for you`}
+                </Txt>
+                {approval.reason ? (
+                  <View style={styles.reason}>
+                    <Icon icon="warning" size={16} tone="removed" />
+                    <Txt variant="caption" tone="removed" style={styles.fill}>
+                      {approval.reason}
+                    </Txt>
+                  </View>
+                ) : null}
+                {target ? (
+                  <Txt variant="mono" selectable style={styles.target}>
+                    {target}
+                  </Txt>
+                ) : null}
+                {always ? (
+                  <Txt variant="caption" tone="mutedForeground">
+                    Always allow remembers {always.label.replaceAll("`", "")}.
+                  </Txt>
+                ) : null}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: details }}
+                  hitSlop={{ top: 6, bottom: 8 }}
+                  onPress={() => setDetails((shown) => !shown)}
+                  style={styles.toggle}
+                >
+                  <Txt variant="label" tone="mutedForeground">
+                    Request details
+                  </Txt>
+                  <Icon
+                    icon={details ? "disclosure" : "forward"}
+                    size={15}
+                    tone="mutedForeground"
+                  />
+                </Pressable>
+                {details ? (
+                  <Txt variant="mono" selectable style={styles.target}>
+                    {approval.input}
+                  </Txt>
+                ) : null}
+              </View>
+            )}
+          </ScrollView>
+          <View style={styles.actions}>
             <Button
-              label="Always allow"
+              label="Deny"
+              size="compact"
               tone="secondary"
-              busy={pending === "always"}
+              busy={pending === "deny"}
               disabled={busy}
-              onPress={() => void respond("allow", "always")}
-              style={styles.fill}
+              onPress={() => void respond("deny")}
             />
-          ) : null}
-        </View>
-      </View>
+            {step > 0 ? (
+              <Button
+                label="Back"
+                size="compact"
+                tone="secondary"
+                disabled={busy}
+                onPress={() => setStep(step - 1)}
+              />
+            ) : null}
+            {always ? (
+              <Button
+                label="Always allow"
+                size="compact"
+                tone="secondary"
+                busy={pending === "always"}
+                disabled={busy}
+                onPress={() => void respond("allow", "always")}
+              />
+            ) : null}
+            <Button
+              label={
+                asks
+                  ? last
+                    ? questions.length > 1
+                      ? "Send answers"
+                      : "Send answer"
+                    : "Next"
+                  : "Allow once"
+              }
+              size="compact"
+              busy={pending === "once"}
+              disabled={busy || (question !== undefined && !isAnswered(answers[question.question]))}
+              onPress={() => (last ? void respond("allow") : setStep(step + 1))}
+              style={styles.main}
+            />
+          </View>
+        </>
+      )}
     </View>
   );
 }
@@ -282,27 +373,40 @@ const useStyles = themed((colors) =>
   StyleSheet.create({
     fill: { flex: 1, minWidth: 0 },
     panel: { borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.background },
-    content: { padding: 16, gap: 12 },
-    head: { flexDirection: "row", alignItems: "center", gap: 10 },
-    reason: { flexDirection: "row", gap: 7 },
-    target: { padding: 12, borderRadius: 12, overflow: "hidden", backgroundColor: colors.active },
-    toggle: { flexDirection: "row", alignItems: "center", gap: 4 },
-    question: { gap: 10 },
-    option: {
+    head: {
+      minHeight: 44,
+      paddingHorizontal: 16,
       flexDirection: "row",
-      gap: 12,
-      paddingVertical: 12,
-      paddingHorizontal: 14,
-      borderRadius: 14,
-      borderWidth: 1.5,
-      borderColor: colors.border,
-      backgroundColor: colors.card,
+      alignItems: "center",
+      gap: 8,
     },
-    optionChosen: { borderColor: colors.foreground },
+    content: { paddingBottom: 8 },
+    words: { paddingHorizontal: 16, paddingBottom: 6 },
+    request: { paddingHorizontal: 16, gap: 8 },
+    reason: { flexDirection: "row", gap: 7 },
+    target: {
+      paddingVertical: 8,
+      paddingHorizontal: 12,
+      borderRadius: 10,
+      overflow: "hidden",
+      backgroundColor: colors.active,
+    },
+    toggle: { minHeight: 30, flexDirection: "row", alignItems: "center", gap: 4 },
+    option: {
+      minHeight: 44,
+      marginHorizontal: 8,
+      paddingVertical: 7,
+      paddingHorizontal: 8,
+      borderRadius: 12,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+    },
+    optionChosen: { backgroundColor: colors.active },
+    other: { paddingHorizontal: 16, paddingTop: 4 },
     mark: {
       width: 20,
       height: 20,
-      marginTop: 1,
       borderRadius: 10,
       borderWidth: 1.5,
       borderColor: colors.mutedForeground,
@@ -312,7 +416,13 @@ const useStyles = themed((colors) =>
     markSquare: { borderRadius: 6 },
     markDot: { borderWidth: 6, borderColor: colors.foreground },
     markOn: { backgroundColor: colors.foreground, borderColor: colors.foreground },
-    actions: { paddingHorizontal: 16, gap: 10 },
-    pair: { flexDirection: "row", gap: 10 },
+    actions: {
+      paddingTop: 6,
+      paddingHorizontal: 16,
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 8,
+    },
+    main: { flexGrow: 1 },
   }),
 );

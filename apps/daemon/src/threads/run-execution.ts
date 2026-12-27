@@ -38,6 +38,7 @@ import {
   piReference,
 } from "./agent-service";
 import type { ApprovalScope } from "./approvals/rules";
+import { embedGuidance } from "./attachment-service";
 import { autoEffortTurn, classifierUsage, watchTurn } from "./auto-effort-monitor";
 import { autoEffortBand, resolveAutoEffort } from "./effort-resolver";
 import { ThreadError } from "./errors";
@@ -335,7 +336,7 @@ export async function executeRun(
           instructions: instructions || undefined,
           interfaces: interfaces?.interfaces,
           effortControl: autoTurn?.control,
-          prompt: `${context}\nTo show the user a local image, such as a screenshot you captured, embed it in a message as Markdown with its absolute path, for example ![Settings page](/tmp/settings.png); Chef displays it inline.${chatSection(chat, !session)}${collaborators.length ? `\n\nThe user mentioned ${nameList(collaborators.map((bot) => bot.name))}, who ${collaborators.length === 1 ? "reads" : "read"} this conversation and answer as collaborators: Chef posts their answers here, and they reach you as messages.` : ""}${attached.section}\n\n${heading}\n${prompt}`,
+          prompt: `${context}\n${embedGuidance}${chatSection(chat, !session)}${collaborators.length ? `\n\nThe user mentioned ${nameList(collaborators.map((bot) => bot.name))}, who ${collaborators.length === 1 ? "reads" : "read"} this conversation and answer as collaborators: Chef posts their answers here, and they reach you as messages.` : ""}${attached.section}\n\n${heading}\n${prompt}`,
           userPrompt: prompt,
           images: attached.images,
         },

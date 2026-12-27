@@ -1017,6 +1017,46 @@ describe("owner changes", () => {
   const lead = { botId: "lead", name: "Lead" };
   const dev = { botId: "dev", name: "Dev" };
 
+  test("a question names the agent asking it: a mentioned agent, Pi while its turn outlives a hand-off, or else the owner", () => {
+    const { events, append } = history();
+    const ask = (runId: string) =>
+      append(runId, {
+        type: "approval-requested",
+        approvalId: runId,
+        toolName: "ask_user_question",
+        input: "{}",
+      });
+
+    append("pi-turn", { type: "run-status", status: "running", message: null });
+    append("reply", {
+      type: "run-started",
+      parentRunId: "pi-turn",
+      mission: "@Lead check it",
+      tools: [],
+      kind: "reply",
+      agent: lead,
+    });
+
+    ask("reply");
+
+    append("hand-off", {
+      type: "owner-changed",
+      author: { type: "person", name: null },
+      changedMissionId: "mission",
+      from: null,
+      to: dev,
+    });
+
+    ask("pi-turn");
+    ask("dev-turn");
+
+    expect(projectThread(events).approvals.map(({ runId, asker }) => [runId, asker])).toEqual([
+      ["reply", lead],
+      ["pi-turn", "pi"],
+      ["dev-turn", "current-owner"],
+    ]);
+  });
+
   test("a hand-off is a row in the conversation, each turn's activity names the agent who answered it, and the new owner's turn opens without a message of its own", () => {
     const { events, append } = history();
 

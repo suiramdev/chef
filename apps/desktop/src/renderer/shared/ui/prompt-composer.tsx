@@ -1,25 +1,31 @@
+import { ellipsize } from "@chef/client-runtime/ellipsize";
 import { forgeCopy, forgeKindOf } from "@chef/client-runtime/forge-copy";
-import { forgeItemReference, forgeItemTarget } from "@chef/client-runtime/forge-item-id";
 import { formatByteSize } from "@chef/client-runtime/format-bytes";
+import {
+  projectMention,
+  repositoryMention,
+  fileMention,
+  folderMention,
+  missionMention,
+  skillMention,
+  connectorMention,
+  agentMention,
+  attachmentMention,
+  payloadOf,
+  foundForgeItem,
+} from "@chef/client-runtime/mentions";
 import {
   attachmentByteLimit,
   attachmentCountLimit,
   botAvailableIn,
-  defaultAgentName,
   type Bot,
   type ContextUsage,
-  type FileReference,
-  type ForgeItem,
   type ForgeItemKind,
   type ForgeItems,
-  type MentionTarget,
   type MessageAttachment,
   type Project,
   type Repository,
-  type McpServer,
   type Skill,
-  type Mission,
-  type PromptMention,
   type WorkspaceEntry,
   botAvatar,
   piAvatar,
@@ -50,6 +56,7 @@ import {
   type ComposerEditorValue,
   type ComposerTrigger,
 } from "@chef/ui/components/composer-editor";
+import { ForgeItemIcon } from "@chef/ui/components/forge-item-icon";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { IconAi } from "@pixilui/icons/react/ai";
 import { IconAttach } from "@pixilui/icons/react/attach";
@@ -59,11 +66,7 @@ import { IconEnhance } from "@pixilui/icons/react/enhance";
 import { IconFile } from "@pixilui/icons/react/file";
 import { IconFolderOpen } from "@pixilui/icons/react/folder-open";
 import { IconFolders } from "@pixilui/icons/react/folders";
-import { IconGitMerge } from "@pixilui/icons/react/git-merge";
-import { IconIssue } from "@pixilui/icons/react/issue";
 import { IconKnowledge } from "@pixilui/icons/react/knowledge";
-import { IconPullRequest } from "@pixilui/icons/react/pull-request";
-import { IconPullRequestClosed } from "@pixilui/icons/react/pull-request-closed";
 import { IconStop } from "@pixilui/icons/react/stop";
 import {
   useCallback,
@@ -80,7 +83,6 @@ import {
 } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../api";
-import { ellipsize } from "../lib/ellipsize";
 import { playSound } from "../lib/sound";
 import { AgentAvatar, AgentAvatarBadge, botAvatarById } from "./agent-avatar";
 import { FindBar, isFindShortcut } from "./find";
@@ -96,36 +98,10 @@ export type ComposerAttachment = {
 
 export type PromptComposerHandle = { focus(): void; focusEnd(): void };
 
-type MentionPayload = { target: MentionTarget; projectScoped: boolean; attachmentKey?: string };
-
 export const emptyComposerValue: ComposerEditorValue = { text: "", mentions: [] };
 
 const noBots: ReadonlyArray<Bot> = [];
 const noProjects: ReadonlyArray<Project> = [];
-
-function payloadOf(mention: ComposerMentionData) {
-  // SAFETY: every mention in the editor is built by the mention constructors below.
-  return mention.payload as MentionPayload;
-}
-
-function basename(path: string) {
-  return path.slice(path.lastIndexOf("/") + 1);
-}
-
-export function projectMention(project: Pick<Project, "id" | "name">): ComposerMentionData {
-  return {
-    key: `project:${project.id}`,
-    kind: "project",
-    text: `@${project.name}`,
-    label: project.name,
-    title: project.name,
-    description: "Project",
-    payload: {
-      target: { type: "project", projectId: project.id },
-      projectScoped: false,
-    } satisfies MentionPayload,
-  };
-}
 
 function ProjectMentionIcon({ project }: { project: Pick<Project, "image"> | undefined }) {
   return project?.image ? (
@@ -135,224 +111,10 @@ function ProjectMentionIcon({ project }: { project: Pick<Project, "image"> | und
   );
 }
 
-export function repositoryMention(repository: Repository): ComposerMentionData {
-  return {
-    key: `repository:${repository.id}`,
-    kind: "repository",
-    text: `@${repository.name}`,
-    label: repository.name,
-    title: repository.name,
-    description: repository.repositoryPath,
-    payload: {
-      target: { type: "repository", repositoryId: repository.id },
-      projectScoped: true,
-    } satisfies MentionPayload,
-  };
-}
-
-export function fileMention(file: FileReference, repository: Repository): ComposerMentionData {
-  return {
-    key: `file:${file.repositoryId}:${file.path}`,
-    kind: "file",
-    text: `@${basename(file.path)}`,
-    label: basename(file.path),
-    title: repository.name,
-    description: file.path,
-    payload: {
-      target: { type: "file", repositoryId: file.repositoryId, path: file.path },
-      projectScoped: true,
-    } satisfies MentionPayload,
-  };
-}
-
-export function folderMention(folder: FileReference, repository: Repository): ComposerMentionData {
-  return {
-    key: `folder:${folder.repositoryId}:${folder.path}`,
-    kind: "folder",
-    text: `@${basename(folder.path)}`,
-    label: basename(folder.path),
-    title: repository.name,
-    description: folder.path,
-    payload: {
-      target: { type: "folder", repositoryId: folder.repositoryId, path: folder.path },
-      projectScoped: true,
-    } satisfies MentionPayload,
-  };
-}
-
-export function missionMention(mission: Pick<Mission, "id" | "name">): ComposerMentionData {
-  return {
-    key: `mission:${mission.id}`,
-    kind: "mission",
-    text: `#${mission.name}`,
-    label: mission.name,
-    title: mission.name,
-    description: "Mission",
-    payload: {
-      target: { type: "mission", missionId: mission.id },
-      projectScoped: true,
-    } satisfies MentionPayload,
-  };
-}
-
-export function skillMention(skill: Skill): ComposerMentionData {
-  return {
-    key: `skill:${skill.name}`,
-    kind: "skill",
-    text: `/${skill.name}`,
-    label: skill.name,
-    title: skill.name,
-    description: skill.description || undefined,
-    payload: {
-      target: { type: "skill", name: skill.name },
-      projectScoped: false,
-    } satisfies MentionPayload,
-  };
-}
-
-export function connectorMention(
-  connector: Pick<McpServer, "name" | "description">,
-): ComposerMentionData {
-  return {
-    key: `connector:${connector.name}`,
-    kind: "connector",
-    text: `@${connector.name}`,
-    label: connector.name,
-    title: connector.name,
-    description: connector.description || "Connector",
-    payload: {
-      target: { type: "connector", name: connector.name },
-      projectScoped: false,
-    } satisfies MentionPayload,
-  };
-}
-
-export function agentMention(
-  agent: Pick<Bot, "id" | "name" | "title"> | null,
-): ComposerMentionData {
-  const name = agent?.name ?? defaultAgentName;
-
-  return {
-    key: `agent:${agent?.id ?? "pi"}`,
-    kind: "agent",
-    text: `@${name}`,
-    label: name,
-    title: name,
-    description: agent?.title,
-    payload: {
-      target: agent ? { type: "bot", botId: agent.id } : { type: "pi" },
-      projectScoped: false,
-    } satisfies MentionPayload,
-  };
-}
-
-type ForgeItemMentionTarget = Extract<MentionTarget, { type: "forge-item" }>;
-
-const forgeStateLabels: Record<ForgeItemMentionTarget["state"], string> = {
-  open: "Open",
-  merged: "Merged",
-  closed: "Closed",
-};
-
-export function forgeItemMention(target: ForgeItemMentionTarget): ComposerMentionData {
-  const { kind, provider, hostname, repository, title, state, draft } = target;
-  const reference = forgeItemReference(target);
-  const text = `${reference} ${title}`;
-  const noun = kind === "issue" ? "issue" : forgeCopy(provider).request;
-
-  return {
-    key: `forge-item:${kind}:${hostname}/${repository}#${target.number}`,
-    kind,
-    text,
-    label: text,
-    title: `${repository}${reference}`,
-    description: `${draft && state === "open" ? "Draft" : forgeStateLabels[state]} ${noun}`,
-    payload: { target, projectScoped: true } satisfies MentionPayload,
-  };
-}
-
-export function ForgeItemIcon({
-  item: { kind, state, draft },
-}: {
-  item: Pick<ForgeItemMentionTarget, "kind" | "state" | "draft">;
-}) {
-  if (kind === "issue")
-    return (
-      <IconIssue
-        aria-hidden="true"
-        className={state === "open" ? "text-diff-added-foreground" : "text-muted-foreground"}
-      />
-    );
-
-  if (state === "merged") return <IconGitMerge aria-hidden="true" className="text-chart-2" />;
-
-  if (state === "closed")
-    return <IconPullRequestClosed aria-hidden="true" className="text-destructive" />;
-
-  return (
-    <IconPullRequest
-      aria-hidden="true"
-      className={draft ? "text-muted-foreground" : "text-diff-added-foreground"}
-    />
-  );
-}
-
 export function mentionIcon(mention: ComposerMentionData): ReactNode | undefined {
   const { target } = payloadOf(mention);
 
   return target.type === "forge-item" ? <ForgeItemIcon item={target} /> : undefined;
-}
-
-const forgeTitleLimit = 1024;
-
-function foundForgeItem(item: ForgeItem): ComposerMentionData {
-  return forgeItemMention({
-    type: "forge-item",
-    ...forgeItemTarget(item),
-    title: item.title.slice(0, forgeTitleLimit),
-    state: item.state,
-    draft: item.draft,
-  });
-}
-
-const messageLabelLimit = 32;
-
-export function messageMention(
-  target: Extract<MentionTarget, { type: "message" }>,
-  author: string,
-): ComposerMentionData {
-  const label = ellipsize(target.excerpt.replace(/\s+/g, " ").trim(), messageLabelLimit);
-
-  return {
-    key: `message:${target.messageId}`,
-    kind: "message",
-    text: `↩ ${label}`,
-    label,
-    title: `Reply to ${author}`,
-    description: target.excerpt,
-    payload: { target, projectScoped: true } satisfies MentionPayload,
-  };
-}
-
-export function attachmentMention(
-  entry: Pick<ComposerAttachment, "key" | "name" | "mediaType" | "size">,
-  attachmentId = "",
-): ComposerMentionData {
-  return {
-    key: `attachment:${entry.key}`,
-    kind: entry.mediaType.startsWith("image/") ? "image" : "file",
-    text: entry.name,
-    label: entry.name,
-    title: entry.name,
-    description: attachmentId
-      ? formatByteSize(entry.size)
-      : `Attaching · ${formatByteSize(entry.size)}`,
-    payload: {
-      target: { type: "attachment", attachmentId },
-      projectScoped: true,
-      attachmentKey: entry.key,
-    } satisfies MentionPayload,
-  };
 }
 
 function withMention(value: ComposerEditorValue, mention: ComposerMentionData) {
@@ -383,99 +145,6 @@ export function withoutMention(value: ComposerEditorValue, key: string): Compose
               : item,
           ],
     ),
-  };
-}
-
-export const withoutAtSign = (text: string) => text.replace(/^@/, "");
-
-export function sentMention(
-  target: MentionTarget,
-  text: string,
-  repositories: ReadonlyArray<Repository>,
-): ComposerMentionData {
-  if (target.type === "attachment")
-    return attachmentMention(
-      { key: target.attachmentId, name: text, mediaType: "application/octet-stream", size: 0 },
-      target.attachmentId,
-    );
-
-  if (target.type === "skill")
-    return {
-      key: `skill:${target.name}`,
-      kind: "skill",
-      text,
-      label: target.name,
-      payload: { target, projectScoped: false } satisfies MentionPayload,
-    };
-
-  if (target.type === "connector") return connectorMention({ name: target.name, description: "" });
-
-  if (target.type === "mission")
-    return missionMention({ id: target.missionId, name: text.replace(/^#/, "") || "Mission" });
-
-  if (target.type === "project")
-    return projectMention({ id: target.projectId, name: withoutAtSign(text) || "Project" });
-
-  if (target.type === "forge-item") {
-    const mention = forgeItemMention(target);
-
-    return text ? { ...mention, text, label: text } : mention;
-  }
-
-  if (target.type === "message")
-    return messageMention(target, target.role === "user" ? "you" : "the agent");
-
-  if (target.type === "pi") return agentMention(null);
-
-  if (target.type === "bot")
-    return {
-      ...agentMention({
-        id: target.botId,
-        name: withoutAtSign(text) || "Agent",
-        title: "Agent",
-      }),
-      description: undefined,
-    };
-
-  const repository = repositories.find((item) => item.id === target.repositoryId);
-
-  if (target.type === "repository")
-    return repository
-      ? repositoryMention(repository)
-      : {
-          key: `repository:${target.repositoryId}`,
-          kind: "repository",
-          text,
-          label: withoutAtSign(text),
-          description: "No longer in this project",
-          payload: { target, projectScoped: true } satisfies MentionPayload,
-        };
-
-  return repository
-    ? (target.type === "folder" ? folderMention : fileMention)(target, repository)
-    : {
-        key: `${target.type}:${target.repositoryId}:${target.path}`,
-        kind: target.type,
-        text,
-        label: basename(target.path),
-        title: target.path,
-        description: "No longer in this project",
-        payload: { target, projectScoped: true } satisfies MentionPayload,
-      };
-}
-
-export function sentValue(
-  text: string,
-  mentions: ReadonlyArray<PromptMention>,
-  repositories: ReadonlyArray<Repository>,
-): ComposerEditorValue {
-  return {
-    text,
-    mentions: mentions.map(({ start, end, target }) => ({
-      start,
-      end,
-      mention: sentMention(target, text.slice(start, end), repositories),
-    })),
   };
 }
 

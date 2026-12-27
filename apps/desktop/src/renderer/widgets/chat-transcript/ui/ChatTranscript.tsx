@@ -54,7 +54,7 @@ import {
 import { ApprovalRequest } from "./ApprovalRequest";
 import { GenerativeUiBlock } from "./GenerativeUiBlock";
 import { MessageActions } from "./MessageActions";
-import { MessageAttachments, useResponseImages } from "./MessageAttachments";
+import { MessageAttachments, useResponseEmbeds } from "./MessageAttachments";
 import { OwnerChangeRow } from "./OwnerChangeRow";
 import { PullRequestWakeUpRow } from "./PullRequestWakeUpRow";
 import { TaskList } from "./TaskList";
@@ -84,7 +84,7 @@ function AssistantMarkdown({
   text: string;
   streaming: boolean;
 }) {
-  const renderImage = useResponseImages(missionId, threadId, images);
+  const renderImage = useResponseEmbeds(missionId, threadId, images);
 
   return <ResponseMarkdown text={text} streaming={streaming} renderImage={renderImage} />;
 }

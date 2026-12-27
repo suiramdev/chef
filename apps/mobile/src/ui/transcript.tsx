@@ -6,6 +6,7 @@ import {
   transcriptBlocks,
   type TranscriptBlock,
 } from "@chef/client-runtime/agent-exchange";
+import { unmentionedAttachments } from "@chef/client-runtime/mentions";
 import { formatFullDate } from "@chef/client-runtime/relative-time";
 import type {
   AgentLearned,
@@ -31,15 +32,16 @@ import { openBrowserAsync } from "expo-web-browser";
 import { memo, type ReactNode, type Ref, useMemo, useState } from "react";
 import { FlatList, Pressable, StyleSheet, View } from "react-native";
 
-import { fonts, themed } from "../lib/theme";
+import { fonts, radius, themed } from "../lib/theme";
 import type { ThreadState } from "../model/use-thread";
-import { AttachmentChips, ResponseImages } from "./attachments";
+import { AttachmentChips, ResponseEmbeds, SentAttachment } from "./attachments";
 import { AvatarImage } from "./avatar";
 import { Button, Spinner } from "./controls";
 import { Banner, Loading } from "./feedback";
 import { GenerativeUi } from "./generative-ui";
 import { Icon, type IconName } from "./icon";
 import { Markdown } from "./markdown";
+import { MentionedText } from "./mentioned-text";
 import { Txt } from "./text";
 import { WorkTrace } from "./trace";
 
@@ -60,7 +62,6 @@ export type TranscriptProps = {
   readonly thread: ThreadState;
   readonly owner: AgentReference | null;
   readonly active: boolean;
-  readonly bubbles?: boolean;
   readonly highlight?: string | null;
   readonly start?: ReactNode;
   readonly empty?: ReactNode;
@@ -417,20 +418,35 @@ const Message = memo(function Message({
   readonly live: boolean;
 } & Pick<
   TranscriptProps,
-  "environmentKey" | "missionId" | "threadId" | "snapshot" | "bubbles" | "onHold" | "highlight"
+  "environmentKey" | "missionId" | "threadId" | "snapshot" | "onHold" | "highlight"
 >) {
   const styles = useStyles();
-  const { environmentKey, missionId, threadId, snapshot, bubbles = false, onHold } = props;
+  const { environmentKey, missionId, threadId, snapshot, onHold } = props;
   const mine = message.role === "user" && message.author.type === "person";
   const person = mine && message.author.type === "person" ? message.author.name : null;
   const attachments = message.context?.attachments ?? [];
+  const apart = message.context ? unmentionedAttachments(message.context) : [];
   const found =
     props.highlight &&
     message.text.toLowerCase().includes(props.highlight.toLowerCase()) &&
     styles.found;
 
   const body = mine ? (
-    <Txt>{message.text}</Txt>
+    <MentionedText
+      text={message.text}
+      mentions={message.context?.mentions ?? []}
+      attachments={attachments}
+      snapshot={snapshot}
+      renderAttachment={(attachment) => (
+        <SentAttachment
+          inline
+          attachment={attachment}
+          environmentKey={environmentKey}
+          missionId={missionId}
+          threadId={threadId}
+        />
+      )}
+    />
   ) : message.text ? (
     <Markdown text={message.text} />
   ) : (
@@ -461,24 +477,21 @@ const Message = memo(function Message({
           <Txt variant="label">{message.author.name}</Txt>
         </View>
       ) : null}
-      {attachments.length > 0 ? (
+      {apart.length > 0 ? (
         <AttachmentChips
           environmentKey={environmentKey}
           missionId={missionId}
           threadId={threadId}
-          attachments={attachments}
+          attachments={apart}
         />
       ) : null}
       <View
-        style={[
-          mine ? styles.bubble : bubbles ? styles.agentBubble : undefined,
-          found || undefined,
-        ]}
+        style={[styles.bubble, mine ? styles.myBubble : styles.agentBubble, found || undefined]}
       >
         {body}
       </View>
       {message.images.length > 0 ? (
-        <ResponseImages
+        <ResponseEmbeds
           environmentKey={environmentKey}
           missionId={missionId}
           threadId={threadId}
@@ -516,7 +529,6 @@ function EntryView({ entry, props }: { readonly entry: Entry; readonly props: Tr
           missionId={props.missionId}
           threadId={props.threadId}
           snapshot={snapshot}
-          bubbles={props.bubbles}
           highlight={props.highlight}
           onHold={props.onHold}
         />
@@ -678,24 +690,16 @@ const useStyles = themed((colors) =>
     block: { paddingHorizontal: 16, paddingVertical: 7 },
     trailing: { paddingHorizontal: 16, gap: 10 },
     mine: { alignItems: "flex-end", gap: 6 },
-    bubble: {
-      maxWidth: "86%",
-      paddingVertical: 10,
-      paddingHorizontal: 15,
-      borderRadius: 20,
-      backgroundColor: colors.active,
-    },
+    bubble: { paddingVertical: 9, paddingHorizontal: 14, borderRadius: radius.card },
+    myBubble: { maxWidth: "92%", backgroundColor: colors.active },
     agentBubble: {
       alignSelf: "flex-start",
-      maxWidth: "92%",
-      paddingVertical: 11,
-      paddingHorizontal: 15,
-      borderRadius: 20,
+      maxWidth: "100%",
       borderWidth: 1,
       borderColor: colors.border,
       backgroundColor: colors.card,
     },
-    found: { backgroundColor: `${colors.warning}40`, borderRadius: 12 },
+    found: { backgroundColor: `${colors.warning}40` },
     author: { flexDirection: "row", alignItems: "center", gap: 7, paddingBottom: 6 },
     steered: { paddingRight: 6 },
     marker: { minHeight: 30, flexDirection: "row", alignItems: "center", gap: 9 },

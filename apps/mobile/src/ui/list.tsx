@@ -130,8 +130,10 @@ export function SectionHeader({
   title,
   count,
   action,
+  media,
 }: {
   readonly title: string;
+  readonly media?: ReactNode;
   readonly count?: number;
   readonly action?: ReactNode;
 }) {
@@ -139,6 +141,7 @@ export function SectionHeader({
 
   return (
     <View style={styles.section}>
+      {media}
       <Txt variant="label" accessibilityRole="header" numberOfLines={1} style={styles.shrink}>
         {title}
       </Txt>

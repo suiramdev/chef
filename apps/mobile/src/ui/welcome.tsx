@@ -6,11 +6,13 @@ import { themed } from "../lib/theme";
 import { AvatarImage } from "./avatar";
 import { Button } from "./controls";
 import { Icon } from "./icon";
+import { useTabBarInset } from "./screen";
 import { Txt } from "./text";
 
 export function Welcome() {
   const styles = useStyles();
   const insets = useSafeAreaInsets();
+  const tabBar = useTabBarInset();
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
@@ -31,7 +33,7 @@ export function Welcome() {
           </Txt>
         </View>
       </View>
-      <View style={styles.actions}>
+      <View style={[styles.actions, { paddingBottom: 16 + tabBar }]}>
         <Button label="Scan QR code" icon="qr-code" onPress={() => router.push("/pair")} />
         <Button
           label="Enter address"

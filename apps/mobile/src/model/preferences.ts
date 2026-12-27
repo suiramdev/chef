@@ -17,6 +17,7 @@ const Preferences = Schema.Struct({
   destination: Schema.NullOr(
     Schema.Struct({ server: Schema.String, project: Schema.NullOr(Schema.String) }),
   ),
+  dismissedWorkDone: Schema.optional(Schema.Array(Schema.String)),
 });
 
 export type Preferences = typeof Preferences.Type;

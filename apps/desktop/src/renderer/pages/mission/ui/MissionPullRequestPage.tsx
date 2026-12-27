@@ -1,4 +1,5 @@
 import { changeRequestReference, forgeCopy, type ForgeCopy } from "@chef/client-runtime/forge-copy";
+import { creatableBranches, isOpen } from "@chef/client-runtime/work-done";
 import type { Project, PullRequest, Repository, Mission, WorkspacePullRequest } from "@chef/domain";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Badge } from "@chef/ui/components/badge";
@@ -29,9 +30,7 @@ import { EditPullRequestDialog, MergePullRequest } from "./pull-request-actions"
 import {
   ChecksList,
   ChecksSummary,
-  creatableBranches,
   CreatePullRequest,
-  isOpen,
   PullRequestStateIcon,
   stateLabels,
   useConflictFix,
@@ -53,7 +52,7 @@ function MergeStatus({
   prompt: MissionPrompt | undefined;
   onPromptSent(): void;
 }) {
-  const fix = useConflictFix(pullRequest, repository, prompt, onPromptSent);
+  const fix = useConflictFix(pullRequest, repository, prompt, { onSent: onPromptSent });
   const base = pullRequest.baseBranch;
   const { TheName } = forgeCopy(provider);
 

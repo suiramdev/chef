@@ -1,15 +1,18 @@
 import { formatByteSize } from "@chef/client-runtime/format-bytes";
 import type { MessageAttachment, MessageImage } from "@chef/domain";
 import { Image } from "expo-image";
-import { useState } from "react";
+import { useVideoPlayer, VideoView } from "expo-video";
+import { type ReactNode, useState } from "react";
 import { Modal, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { themed } from "../lib/theme";
-import { useRemote } from "../model/remote";
+import { playableUri } from "../model/playable";
+import { messageOf, useRemote } from "../model/remote";
 import { IconButton, Spinner } from "./controls";
 import { Icon } from "./icon";
 import { Txt } from "./text";
+import { toastError } from "./toast";
 
 type Where = {
   readonly environmentKey: string;
@@ -51,13 +54,7 @@ export function ImageViewer({
   );
 }
 
-function Picture({
-  attachment,
-  large = false,
-  ...where
-}: Where & { readonly attachment: MessageAttachment; readonly large?: boolean }) {
-  const styles = useStyles();
-  const [open, setOpen] = useState(false);
+function useAttachmentImage(attachment: MessageAttachment, where: Where) {
   const content = useRemote(
     where.environmentKey,
     {
@@ -70,7 +67,16 @@ function Picture({
     { timeoutMs: 60_000 },
   );
 
-  const uri = content.value ? `data:${attachment.mediaType};base64,${content.value.data}` : null;
+  return {
+    uri: content.value ? `data:${attachment.mediaType};base64,${content.value.data}` : null,
+    failed: content.error !== null,
+  };
+}
+
+function Picture({ attachment, ...where }: Where & { readonly attachment: MessageAttachment }) {
+  const styles = useStyles();
+  const [open, setOpen] = useState(false);
+  const { uri, failed } = useAttachmentImage(attachment, where);
 
   return (
     <>
@@ -79,11 +85,11 @@ function Picture({
         accessibilityLabel={`Open ${attachment.name}`}
         disabled={!uri}
         onPress={() => setOpen(true)}
-        style={large ? styles.picture : styles.thumb}
+        style={styles.picture}
       >
         {uri ? (
-          <Image source={{ uri }} style={styles.fill} contentFit={large ? "contain" : "cover"} />
-        ) : content.error ? (
+          <Image source={{ uri }} style={styles.fill} contentFit="contain" />
+        ) : failed ? (
           <Icon icon="missing-source" tone="mutedForeground" />
         ) : (
           <Spinner />
@@ -91,6 +97,164 @@ function Picture({
       </Pressable>
       <ImageViewer uri={open ? uri : null} title={attachment.name} onClose={() => setOpen(false)} />
     </>
+  );
+}
+
+function Chip({
+  name,
+  meta,
+  media,
+  action,
+  busy = false,
+  onPress,
+}: {
+  readonly name: string;
+  readonly meta?: string;
+  readonly media: ReactNode;
+  readonly action?: "Open image" | "Play";
+  readonly busy?: boolean;
+  readonly onPress?: () => void;
+}) {
+  const styles = useStyles();
+
+  return (
+    <Pressable
+      accessibilityRole={action === "Play" ? "button" : onPress ? "imagebutton" : "text"}
+      accessibilityLabel={onPress && action ? `${action} ${name}` : name}
+      accessibilityState={{ busy }}
+      disabled={!onPress || busy}
+      hitSlop={10}
+      onPress={onPress}
+      style={styles.chip}
+    >
+      <View style={styles.media}>{media}</View>
+      <Txt numberOfLines={1} style={styles.shrink}>
+        {name}
+      </Txt>
+      {meta ? (
+        <Txt variant="caption" tone="mutedForeground">
+          {meta}
+        </Txt>
+      ) : null}
+    </Pressable>
+  );
+}
+
+function ImageChip({
+  attachment,
+  meta,
+  ...where
+}: Where & { readonly attachment: MessageAttachment; readonly meta?: string }) {
+  const styles = useStyles();
+  const [open, setOpen] = useState(false);
+  const { uri, failed } = useAttachmentImage(attachment, where);
+
+  return (
+    <>
+      <Chip
+        name={attachment.name}
+        meta={meta}
+        media={
+          uri ? (
+            <Image source={{ uri }} style={styles.thumb} contentFit="cover" />
+          ) : failed ? (
+            <Icon icon="add-image" size={14} tone="mutedForeground" />
+          ) : (
+            <Spinner size={12} />
+          )
+        }
+        action="Open image"
+        onPress={uri ? () => setOpen(true) : undefined}
+      />
+      <ImageViewer uri={open ? uri : null} title={attachment.name} onClose={() => setOpen(false)} />
+    </>
+  );
+}
+
+export function SentAttachment({
+  attachment,
+  inline = false,
+  ...where
+}: Where & { readonly attachment: MessageAttachment; readonly inline?: boolean }) {
+  const meta = inline ? undefined : formatByteSize(attachment.size);
+
+  return attachment.mediaType.startsWith("image/") ? (
+    <ImageChip attachment={attachment} meta={meta} {...where} />
+  ) : (
+    <Chip
+      name={attachment.name}
+      meta={meta}
+      media={<Icon icon="file" size={14} tone="mutedForeground" />}
+    />
+  );
+}
+
+function Player({ uri, title }: { readonly uri: string; readonly title: string }) {
+  const styles = useStyles();
+  const player = useVideoPlayer(uri, (created) => created.play());
+
+  return (
+    <VideoView
+      player={player}
+      style={styles.player}
+      contentFit="contain"
+      nativeControls
+      accessibilityLabel={title}
+    />
+  );
+}
+
+function Recording({ attachment, ...where }: Where & { readonly attachment: MessageAttachment }) {
+  const styles = useStyles();
+  const [uri, setUri] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  if (uri) return <Player uri={uri} title={attachment.name} />;
+
+  const open = async () => {
+    setLoading(true);
+
+    try {
+      setUri(await playableUri(where.environmentKey, where.missionId, where.threadId, attachment));
+    } catch (cause) {
+      toastError(messageOf(cause));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <View style={styles.file}>
+      <Chip
+        name={attachment.name}
+        meta={formatByteSize(attachment.size)}
+        media={
+          loading ? <Spinner size={12} /> : <Icon icon="play" size={14} tone="mutedForeground" />
+        }
+        action="Play"
+        busy={loading}
+        onPress={() => void open()}
+      />
+    </View>
+  );
+}
+
+function ResponseEmbed({
+  attachment,
+  ...where
+}: Where & { readonly attachment: MessageAttachment }) {
+  const styles = useStyles();
+
+  if (attachment.mediaType.startsWith("image/"))
+    return <Picture attachment={attachment} {...where} />;
+
+  if (/^(?:video|audio)\//.test(attachment.mediaType))
+    return <Recording attachment={attachment} {...where} />;
+
+  return (
+    <View style={styles.file}>
+      <SentAttachment attachment={attachment} {...where} />
+    </View>
   );
 }
 
@@ -102,28 +266,14 @@ export function AttachmentChips({
 
   return (
     <View style={styles.chips}>
-      {attachments.map((attachment) =>
-        attachment.mediaType.startsWith("image/") ? (
-          <Picture key={attachment.id} attachment={attachment} {...where} />
-        ) : (
-          <View key={attachment.id} style={styles.chip}>
-            <Icon icon="file" size={18} tone="mutedForeground" />
-            <View style={styles.shrink}>
-              <Txt variant="caption" numberOfLines={1}>
-                {attachment.name}
-              </Txt>
-              <Txt variant="caption" tone="mutedForeground">
-                {formatByteSize(attachment.size)}
-              </Txt>
-            </View>
-          </View>
-        ),
-      )}
+      {attachments.map((attachment) => (
+        <SentAttachment key={attachment.id} attachment={attachment} {...where} />
+      ))}
     </View>
   );
 }
 
-export function ResponseImages({
+export function ResponseEmbeds({
   images,
   ...where
 }: Where & { readonly images: ReadonlyArray<MessageImage> }) {
@@ -132,7 +282,7 @@ export function ResponseImages({
   return (
     <View style={styles.images}>
       {images.map(({ attachment }) => (
-        <Picture key={attachment.id} attachment={attachment} large {...where} />
+        <ResponseEmbed key={attachment.id} attachment={attachment} {...where} />
       ))}
     </View>
   );
@@ -142,34 +292,43 @@ const useStyles = themed((colors) =>
   StyleSheet.create({
     fill: { flex: 1 },
     shrink: { flexShrink: 1 },
-    chips: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 },
+    chips: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 6 },
     chip: {
-      maxWidth: 220,
-      paddingVertical: 8,
-      paddingHorizontal: 12,
-      borderRadius: 14,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 9,
+      maxWidth: 250,
+      minHeight: 24,
+      paddingLeft: 2,
+      paddingRight: 8,
+      borderRadius: 6,
       borderWidth: 1,
       borderColor: colors.border,
-      backgroundColor: colors.card,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      backgroundColor: colors.background,
     },
-    thumb: {
-      width: 84,
-      height: 84,
-      borderRadius: 14,
+    media: {
+      width: 20,
+      height: 20,
+      borderRadius: 4,
       overflow: "hidden",
+      alignItems: "center",
       justifyContent: "center",
-      alignItems: "stretch",
       backgroundColor: colors.active,
     },
+    thumb: { width: 20, height: 20 },
     picture: {
       height: 220,
       borderRadius: 16,
       overflow: "hidden",
       justifyContent: "center",
       alignItems: "stretch",
+      backgroundColor: colors.active,
+    },
+    file: { flexDirection: "row" },
+    player: {
+      aspectRatio: 16 / 9,
+      borderRadius: 16,
+      overflow: "hidden",
       backgroundColor: colors.active,
     },
     images: { gap: 8, paddingTop: 8 },

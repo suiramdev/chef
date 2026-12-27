@@ -11,7 +11,7 @@ import type { EnvironmentView } from "../model/environments";
 import { modelLabel, traitsText, useModels } from "../model/models";
 import { type MissionSeed, takeSeed } from "../model/new-mission";
 import { setPreferences, usePreferences } from "../model/preferences";
-import { emptyPrompt, trimmed } from "../model/prompt";
+import { attachedId, emptyPrompt, trimmed, withFilesOnly } from "../model/prompt";
 import { useRemote, useSend } from "../model/remote";
 import {
   allows,
@@ -27,6 +27,7 @@ import { Icon } from "../ui/icon";
 import { Group, Row, SectionHeader } from "../ui/list";
 import { ModelSheet } from "../ui/model-sheet";
 import { type PickOption, PickSheet } from "../ui/pick-sheet";
+import { ProjectIcon } from "../ui/project-icon";
 import { goBack, NavBar, Screen } from "../ui/screen";
 import { Sheet } from "../ui/sheet";
 import { Txt } from "../ui/text";
@@ -221,7 +222,7 @@ export default function NewMissionScreen() {
           : "auto",
         mode: mode === "checkout" ? "checkout" : "worktree",
         prompt: text,
-        context: { mentions, attachmentIds: attachments.ids },
+        context: attachments.contextOf(mentions),
         draftId: seed?.draftId && seed.projectId === project?.id ? seed.draftId : undefined,
         baseBranches: mode === "worktree" ? chosen(bases) : [],
         existingBranches: mode === "branch" ? chosen(branches) : [],
@@ -249,7 +250,7 @@ export default function NewMissionScreen() {
     setBases({});
     setBranches({});
     attachments.clear();
-    setPrompt((current) => ({ text: current.text, mentions: [] }));
+    setPrompt((current) => ({ text: withFilesOnly(current, []).text, mentions: [] }));
   };
 
   const serverOptions: ReadonlyArray<PickOption<string>> = all.map((entry) => ({
@@ -292,7 +293,7 @@ export default function NewMissionScreen() {
         attachments={attachments}
         tall
         autoFocus={!seed}
-        placeholder="What would you like to work on? @ for agents and files, # for issues, / for skills"
+        placeholder="What would you like to work on?"
         model={[modelLabel(catalog, model), traitsText(traits)].filter(Boolean).join(" · ")}
         onModel={() => setSheet("model")}
         sending={busy}
@@ -312,7 +313,7 @@ export default function NewMissionScreen() {
           />
         ) : null}
         <Row
-          icon="folder-open"
+          media={<ProjectIcon project={project} />}
           title="Project"
           value={project?.name ?? "No project"}
           trail="choose"
@@ -359,18 +360,27 @@ export default function NewMissionScreen() {
         title="Project"
         search="Search projects"
         options={[
-          { value: null, label: "No project", detail: "Without any repository" },
+          {
+            value: null,
+            label: "No project",
+            detail: "Without any repository",
+            media: <ProjectIcon project={null} />,
+          },
           ...projects.map((entry) => ({
             value: entry.id,
             label: entry.name,
             detail: entry.repositories.map((repository) => repository.name).join(", "),
+            media: <ProjectIcon project={entry} />,
           })),
         ]}
         value={project?.id ?? null}
         onClose={() => setSheet(null)}
         onPick={(id) => {
           setChosenProject(id);
-          setPrompt((current) => ({ text: current.text, mentions: [] }));
+          setPrompt((current) => ({
+            text: current.text,
+            mentions: current.mentions.filter(({ target }) => attachedId(target) !== undefined),
+          }));
         }}
       />
       <Sheet open={sheet === "workspace"} title="Workspace" onClose={() => setSheet(null)}>

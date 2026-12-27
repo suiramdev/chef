@@ -1167,6 +1167,18 @@ export const InlineMarkdown: Story = {
   },
 };
 
+export const EnterWithoutSubmit: Story = {
+  render: () => <ComposerEditor aria-label="Prompt" />,
+  play: async ({ canvas, userEvent }) => {
+    const prompt = canvas.getByLabelText("Prompt");
+
+    await userEvent.click(prompt);
+    await userEvent.keyboard("First{Enter}Second");
+    await waitFor(() => expect(prompt.querySelectorAll("br")).toHaveLength(1));
+    await expect(prompt).toHaveTextContent("FirstSecond");
+  },
+};
+
 export const InlineMarkdownSend: Story = {
   render: () => <InlineComposerDemo autoFocus />,
   play: async ({ canvas }) => {
@@ -1414,9 +1426,10 @@ function ToastsDemo() {
             key="notice"
             icon={<IconChat />}
             title="Two things to know"
+            onDismiss={() => setNotice(false)}
             action={
-              <Button type="button" size="sm" variant="outline" onClick={() => setNotice(false)}>
-                Got it
+              <Button type="button" size="sm" variant="outline">
+                Learn more
               </Button>
             }
           >
@@ -1453,7 +1466,7 @@ export const Toasts: Story = {
     await userEvent.click(work);
     await waitFor(() => expect(canvas.getByText("Working on it…")).toBeVisible());
 
-    await userEvent.click(canvas.getByRole("button", { name: "Got it" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Close toast" }));
     await waitFor(() => expect(canvas.queryByText("Two things to know")).toBeNull());
     await expect(canvas.getByText("Working on it…")).toBeVisible();
 

@@ -1,5 +1,8 @@
+import { ellipsize } from "@chef/client-runtime/ellipsize";
+import { messageMention } from "@chef/client-runtime/mentions";
 import type { ThreadMessage } from "@chef/client-runtime/thread-projection";
 import { botAvatar, missionActivityStatuses, replyExcerptLimit } from "@chef/domain";
+import type { PromptContext } from "@chef/protocol";
 import * as Clipboard from "expo-clipboard";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
@@ -11,7 +14,7 @@ import { useAttachments } from "../../../../../model/attachments";
 import { environments } from "../../../../../model/environments";
 import { effortText, modelLabel, useModels } from "../../../../../model/models";
 import { takeAgentPrompt } from "../../../../../model/new-mission";
-import { emptyPrompt, insertMention, trimmed } from "../../../../../model/prompt";
+import { emptyPrompt, trimmed, withMention } from "../../../../../model/prompt";
 import { useSend } from "../../../../../model/remote";
 import { useAgentChat } from "../../../../../model/use-agent-chat";
 import { allows, useEnvironment } from "../../../../../model/use-environments";
@@ -82,13 +85,13 @@ export default function AgentChatScreen() {
   const queued = (snapshot?.heldMessages ?? []).filter((entry) => entry.threadId === threadId);
   const usage = chat.contextUsage;
 
-  const deliver = (text: string, mentions = prompt.mentions, attachmentIds = attachments.ids) =>
+  const deliver = (text: string, context: PromptContext = { mentions: [], attachmentIds: [] }) =>
     send(
       {
         type: "send-agent-message",
         botId: bot.id,
         prompt: text,
-        context: { mentions, attachmentIds },
+        context,
       },
       "agent-message-sent",
       { timeoutMs: 60_000 },
@@ -97,7 +100,7 @@ export default function AgentChatScreen() {
   const submit = async () => {
     const written = trimmed(prompt);
 
-    if (!(await deliver(written.text, written.mentions))) return;
+    if (!(await deliver(written.text, attachments.contextOf(written.mentions)))) return;
     setPrompt(emptyPrompt);
     attachments.clear();
     chat.retry();
@@ -143,7 +146,6 @@ export default function AgentChatScreen() {
         <View style={styles.fill}>
           <Transcript
             listRef={list}
-            bubbles
             environmentKey={environment.key}
             snapshot={snapshot}
             missionId={null}
@@ -152,7 +154,7 @@ export default function AgentChatScreen() {
             owner={{ botId: bot.id, name: bot.name }}
             active={active}
             onHold={setHeld}
-            onPrompt={(text) => void deliver(text, [], [])}
+            onPrompt={(text) => void deliver(text)}
             onOpenMission={(id) => openMission(params.environmentId, id)}
             onOpenRun={() => undefined}
             start={
@@ -188,7 +190,7 @@ export default function AgentChatScreen() {
               threadId={threadId}
               approval={approval}
               agent={bot.name}
-              avatar={<AvatarImage avatar={botAvatar(bot)} size={34} />}
+              avatar={<AvatarImage avatar={botAvatar(bot)} size={24} />}
               waiting={chat.approvals.length}
             />
           ) : operates ? (
@@ -202,7 +204,7 @@ export default function AgentChatScreen() {
                 prompt={prompt}
                 onPrompt={setPrompt}
                 attachments={attachments}
-                placeholder={connected ? `Message ${bot.name}` : "You can write once it reconnects"}
+                placeholder={connected ? `Message ${bot.name}` : "Waiting to reconnect"}
                 model={[
                   modelLabel(catalog, bot.model),
                   effortText(bot.effort ?? catalog.standard.effort),
@@ -251,16 +253,17 @@ export default function AgentChatScreen() {
               onPress={() => {
                 if (held)
                   setPrompt(
-                    insertMention(
+                    withMention(
                       prompt,
-                      { start: prompt.text.length, end: prompt.text.length },
-                      held.role === "user" ? "↩ you" : `↩ ${bot.name}`,
-                      {
-                        type: "message",
-                        messageId: held.messageId,
-                        role: held.role,
-                        excerpt: held.text.trim().slice(0, replyExcerptLimit),
-                      },
+                      messageMention(
+                        {
+                          type: "message",
+                          messageId: held.messageId,
+                          role: held.role,
+                          excerpt: ellipsize(held.text.trim(), replyExcerptLimit),
+                        },
+                        held.role === "user" ? "you" : bot.name,
+                      ),
                     ),
                   );
 

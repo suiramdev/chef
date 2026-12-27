@@ -15,9 +15,11 @@ import { Effect, Schema } from "effect";
 
 import { agentImageMediaTypes, type AgentImage } from "../agents/request";
 import { attempt, runPromise } from "../shared/errors";
+import { fileMedia } from "../shared/media-types";
 import { ThreadError } from "./errors";
 
 const unsentAttachmentRetention = 24 * 60 * 60 * 1000;
+export const embedGuidance = `To show the user a local file, such as a screenshot or a screen recording you captured, embed it in a message as a Markdown image with its absolute path, for example ![Settings page](/tmp/settings.png) or ![Checkout demo](/tmp/checkout.mp4). Chef displays images inline, plays video (mp4, mov, webm) and audio, and offers any other file to save. Each file can be up to ${attachmentByteLimit / (1024 * 1024)} MiB, with ${attachmentCountLimit} per message. Chef never loads remote media, so link to it instead.`;
 export const messagesApiImageBase64Limit = 5_000_000;
 const base64Pattern = /^[A-Za-z0-9+/]*={0,2}$/;
 const mediaTypePattern = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/;
@@ -36,14 +38,14 @@ function sniffImage(bytes: Buffer): AgentImage["mediaType"] | null {
   return null;
 }
 
-const markdownImagePattern = /!\[[^\]\n]*\]\(\s*(?:<([^>\n]+)>|([^)\s]+))(?:\s+"[^"\n]*")?\s*\)/g;
+const markdownEmbedPattern = /!\[[^\]\n]*\]\(\s*(?:<([^>\n]+)>|([^)\s]+))(?:\s+"[^"\n]*")?\s*\)/g;
 
-function localImagePaths(text: string): string[] {
+function localEmbedPaths(text: string): string[] {
   const prose = text.replace(/```[\s\S]*?(?:```|$)/g, "").replace(/`[^`\n]*`/g, "");
   const paths = new Set<string>();
 
-  for (const [, bracketed, bare] of prose.matchAll(markdownImagePattern)) {
-    const path = localImagePath(bracketed ?? bare ?? "");
+  for (const [, bracketed, bare] of prose.matchAll(markdownEmbedPattern)) {
+    const path = localEmbedPath(bracketed ?? bare ?? "");
 
     if (path) paths.add(path);
     if (paths.size >= attachmentCountLimit) break;
@@ -52,7 +54,7 @@ function localImagePaths(text: string): string[] {
   return [...paths];
 }
 
-function localImagePath(source: string): string | null {
+function localEmbedPath(source: string): string | null {
   return Effect.try(() =>
     source.startsWith("file://") ? fileURLToPath(source) : decodeURI(source),
   ).pipe(
@@ -162,23 +164,24 @@ export class AttachmentService {
     );
   }
 
-  async keepEmbeddedImages(owner: AttachmentOwner, text: string): Promise<MessageImage[]> {
+  async keepEmbeddedFiles(owner: AttachmentOwner, text: string): Promise<MessageImage[]> {
     const kept = await Promise.all(
-      localImagePaths(text).map((source) =>
+      localEmbedPaths(text).map((source) =>
         runPromise(
           attempt(async (): Promise<MessageImage | null> => {
             const file = await stat(source);
 
             if (!file.isFile() || file.size > attachmentByteLimit) return null;
             const bytes = await readFile(source);
-            const mediaType = sniffImage(bytes);
+            const mediaType =
+              sniffImage(bytes) ?? fileMedia(source)?.mediaType ?? "application/octet-stream";
 
-            if (!mediaType) return null;
+            if (isAgentImageMediaType(mediaType) && !sniffImage(bytes)) return null;
 
             const attachment = await this.storeAttachment(
               {
                 id: randomUUID(),
-                name: basename(source).slice(0, 255) || "image",
+                name: basename(source).slice(0, 255) || "file",
                 mediaType,
                 size: bytes.length,
               },
@@ -192,7 +195,7 @@ export class AttachmentService {
       ),
     );
 
-    return kept.filter((image) => image !== null);
+    return kept.filter((embed) => embed !== null);
   }
 
   async attachmentContent(

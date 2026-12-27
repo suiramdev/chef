@@ -1,17 +1,12 @@
 import { changeRequestReference, forgeCopy } from "@chef/client-runtime/forge-copy";
-import { forgeItemId } from "@chef/client-runtime/forge-item-id";
-import { forgeRepositoryTarget } from "@chef/client-runtime/forge-repository";
 import type {
   Mission,
   Project,
-  PullRequest,
   WorkspaceBranch,
   WorkspaceChanges,
   WorkspaceGitAction,
 } from "@chef/domain";
-import { Option } from "effect";
 import { router } from "expo-router";
-import { openBrowserAsync } from "expo-web-browser";
 import { useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -29,6 +24,7 @@ import { Group, Note, PlainRows, Row, SectionHeader } from "../ui/list";
 import { Sheet } from "../ui/sheet";
 import { Txt } from "../ui/text";
 import { toast, toastError } from "../ui/toast";
+import { openPullRequest } from "./open-pull-request";
 
 export type ChangedFile = WorkspaceChanges["files"][number];
 
@@ -283,26 +279,6 @@ function CommitSheet({
       ) : null}
     </Sheet>
   );
-}
-
-function openPullRequest(
-  environment: EnvironmentView,
-  project: Project | null,
-  repositoryId: string,
-  { number, url }: Pick<PullRequest, "number" | "url">,
-): void {
-  const repository = project?.repositories.find((entry) => entry.id === repositoryId);
-  const target = repository ? Option.getOrUndefined(forgeRepositoryTarget(repository)) : undefined;
-
-  if (target)
-    router.push({
-      pathname: "/env/[environmentId]/item/[itemId]",
-      params: {
-        environmentId: environmentParam(environment),
-        itemId: forgeItemId({ ...target, kind: "pull-request", number }),
-      },
-    });
-  else void openBrowserAsync(url);
 }
 
 function RepositoryChanges({

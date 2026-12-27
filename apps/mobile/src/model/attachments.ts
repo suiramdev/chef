@@ -1,4 +1,10 @@
-import { attachmentByteLimit, attachmentCountLimit, type MessageAttachment } from "@chef/domain";
+import {
+  attachmentByteLimit,
+  attachmentCountLimit,
+  type MessageAttachment,
+  type PromptMention,
+} from "@chef/domain";
+import type { PromptContext } from "@chef/protocol";
 import * as DocumentPicker from "expo-document-picker";
 import { File } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
@@ -6,18 +12,21 @@ import { useState } from "react";
 
 import { toastError } from "../ui/toast";
 import { environments } from "./environments";
+import { attachedId } from "./prompt";
 import { messageOf } from "./remote";
 
 export type Attachment = {
   readonly localId: string;
   readonly name: string;
-  readonly preview: string | null;
+  readonly mediaType: string;
+  readonly size: number;
   readonly staged: MessageAttachment | null;
 };
 
 type Picked = {
   readonly name: string;
   readonly mediaType: string;
+  readonly size: number;
   readonly uri: string;
   readonly base64: string | null;
 };
@@ -25,7 +34,7 @@ type Picked = {
 export type Attachments = {
   readonly items: ReadonlyArray<Attachment>;
   readonly uploading: boolean;
-  readonly ids: ReadonlyArray<string>;
+  readonly contextOf: (mentions: ReadonlyArray<PromptMention>) => PromptContext;
   readonly pickPhotos: () => Promise<void>;
   readonly pickFiles: () => Promise<void>;
   readonly remove: (localId: string) => void;
@@ -51,14 +60,15 @@ export function useAttachments(key: string | null | undefined): Attachments {
     if (picked.length > room) toastError(`A message takes up to ${attachmentCountLimit} files.`);
 
     for (const file of picked.slice(0, Math.max(0, room))) {
-      const localId = `${Date.now()}-${Math.random()}`;
+      const localId = globalThis.crypto.randomUUID();
 
       setItems((current) => [
         ...current,
         {
           localId,
           name: file.name,
-          preview: file.mediaType.startsWith("image/") ? file.uri : null,
+          mediaType: file.mediaType,
+          size: file.size,
           staged: null,
         },
       ]);
@@ -91,7 +101,19 @@ export function useAttachments(key: string | null | undefined): Attachments {
   return {
     items,
     uploading: items.some((item) => item.staged === null),
-    ids: items.flatMap((item) => (item.staged ? [item.staged.id] : [])),
+    contextOf: (mentions) => ({
+      attachmentIds: items.flatMap((item) => (item.staged ? [item.staged.id] : [])),
+      mentions: mentions.flatMap((mention) => {
+        const localId = attachedId(mention.target);
+
+        if (localId === undefined) return [mention];
+        const staged = items.find((item) => item.localId === localId)?.staged;
+
+        return staged
+          ? [{ ...mention, target: { type: "attachment" as const, attachmentId: staged.id } }]
+          : [];
+      }),
+    }),
     pickPhotos: async () => {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ["images"],
@@ -106,6 +128,7 @@ export function useAttachments(key: string | null | undefined): Attachments {
         result.assets.map((asset, index) => ({
           name: asset.fileName ?? `photo-${index + 1}.jpg`,
           mediaType: asset.mimeType ?? "image/jpeg",
+          size: asset.fileSize ?? 0,
           uri: asset.uri,
           base64: asset.base64 ?? null,
         })),
@@ -120,6 +143,7 @@ export function useAttachments(key: string | null | undefined): Attachments {
         result.assets.map((asset) => ({
           name: asset.name,
           mediaType: asset.mimeType ?? "application/octet-stream",
+          size: asset.size ?? 0,
           uri: asset.uri,
           base64: null,
         })),

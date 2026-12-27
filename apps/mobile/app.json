@@ -36,6 +36,7 @@
       "expo-secure-store",
       "expo-web-browser",
       "expo-image",
+      "expo-video",
       "expo-status-bar",
       [
         "expo-notifications",

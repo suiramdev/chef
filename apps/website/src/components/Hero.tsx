@@ -17,8 +17,8 @@ export function Hero() {
           The whole kitchen <span className={styles.secondLine}>in one app</span>
         </h1>
         <p className={`${shared.lead} ${styles.lead}`}>
-          Chef is a desktop app that brings your agents, models, tools and projects together. Ask
-          for something, follow the work and check what comes back.
+          Chef is an open source agentic development environment. It brings your agents, models,
+          tools and projects together in one desktop app.
         </p>
         <div>
           <div className={shared.actions}>

@@ -1,5 +1,6 @@
 import { defaultTraits, type ModelTraits } from "@chef/client-runtime/agent-models";
 import { pickHeadline } from "@chef/client-runtime/headline";
+import { sentValue } from "@chef/client-runtime/mentions";
 import { mentionedRepositoryId, threadApprovalMode } from "@chef/domain";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
@@ -35,7 +36,6 @@ import {
   PromptComposer,
   promptContext,
   PromptSubmit,
-  sentValue,
   serverIndependentValue,
   type ComposerAttachment,
   type PromptComposerHandle,

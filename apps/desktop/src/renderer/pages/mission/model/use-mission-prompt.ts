@@ -1,10 +1,4 @@
-import {
-  threadApprovalMode,
-  type PromptMention,
-  type PullRequest,
-  type Repository,
-  type Mission,
-} from "@chef/domain";
+import { threadApprovalMode, type PromptMention, type Mission } from "@chef/domain";
 import { useRef, useState } from "react";
 
 import { desktop, useDesktopState } from "../../../shared/api";
@@ -62,27 +56,5 @@ export function useMissionPrompt(
         setSending(false);
       }
     },
-  };
-}
-
-export function conflictFixPrompt(
-  pullRequest: PullRequest,
-  repository: Pick<Repository, "id" | "name">,
-): { text: string; mentions: ReadonlyArray<PromptMention> } {
-  const mention = `@${repository.name}`;
-  const intro = `Resolve the merge conflicts of pull request #${pullRequest.number} in `;
-  const source = pullRequest.baseRepository
-    ? `${pullRequest.baseRepository}'s ${pullRequest.baseBranch}`
-    : pullRequest.baseBranch;
-
-  return {
-    text: `${intro}${mention}. Merge the latest ${source} into ${pullRequest.headBranch}, resolve every conflict while keeping the intent of both sides, and run the checks that cover the files you touched. Then commit the merge and push ${pullRequest.headBranch} so the pull request updates.`,
-    mentions: [
-      {
-        start: intro.length,
-        end: intro.length + mention.length,
-        target: { type: "repository", repositoryId: repository.id },
-      },
-    ],
   };
 }

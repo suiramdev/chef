@@ -391,6 +391,7 @@ type ComposerEditorProps = {
   onChange?: (value: ComposerEditorValue) => void
   onTriggerChange?: (trigger: ComposerTrigger) => void
   onMenuKey?: (key: ComposerMenuKey) => boolean
+  /** Without it, Enter writes a new line. */
   onSubmit?: () => void
   onPasteFiles?: (files: File[]) => void
   placeholder?: string
@@ -639,10 +640,11 @@ function ComposerEditorBridge({
             return true
           }
           if (menuKey("Enter", event)) return true
-          if (event?.shiftKey) return false
+          const { onSubmit } = callbacks.current
+          if (event?.shiftKey || !onSubmit) return false
 
           event?.preventDefault()
-          callbacks.current.onSubmit?.()
+          onSubmit()
           return true
         },
         COMMAND_PRIORITY_HIGH

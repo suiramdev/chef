@@ -1,3 +1,4 @@
+import { listedMissions } from "@chef/client-runtime/listed-missions";
 import { router } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
@@ -41,8 +42,7 @@ export function ServerState({ environment }: { readonly environment: Environment
 }
 
 export function ServerRow({ environment }: { readonly environment: EnvironmentView }) {
-  const missions =
-    environment.snapshot?.missions.filter((mission) => mission.archivedAt === null).length ?? null;
+  const missions = environment.snapshot ? listedMissions(environment.snapshot).length : null;
 
   return (
     <Row

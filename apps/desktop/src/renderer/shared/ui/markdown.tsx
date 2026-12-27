@@ -1,3 +1,4 @@
+import { embedPlaceholder } from "@chef/client-runtime/embed-placeholder";
 import pierreDark from "@pierre/theme/pierre-dark";
 import pierreLight from "@pierre/theme/pierre-light";
 import { createCodePlugin } from "@streamdown/code";
@@ -80,8 +81,8 @@ const isImageSource = Schema.is(Schema.NonEmptyString);
 
 const ImageRenderer = createContext<MarkdownImageRenderer | undefined>(undefined);
 
-function ImagePlaceholder({ alt }: { alt?: string }) {
-  return <span className="text-muted-foreground">{alt ? `[Image: ${alt}]` : "[Image]"}</span>;
+function ImagePlaceholder({ source, alt }: { source: string; alt?: string }) {
+  return <span className="text-muted-foreground">{embedPlaceholder(source, alt)}</span>;
 }
 
 // SAFETY: never fetch remote images; loading them can leak transcript access. Only `renderImage` may display a source.
@@ -90,7 +91,7 @@ function MarkdownImage({ src, alt }: { src?: unknown; alt?: string }) {
 
   return (
     (renderImage && isImageSource(src) && renderImage(src, alt ?? "")) || (
-      <ImagePlaceholder alt={alt} />
+      <ImagePlaceholder source={isImageSource(src) ? src : ""} alt={alt} />
     )
   );
 }

@@ -2,7 +2,7 @@ import { type Bot, isThreadUnread, missionActivityStatuses } from "@chef/domain"
 import { router } from "expo-router";
 import { StyleSheet, View } from "react-native";
 
-import { themed, useColors } from "../../lib/theme";
+import { themed } from "../../lib/theme";
 import { environments, type EnvironmentView } from "../../model/environments";
 import {
   allows,
@@ -12,13 +12,15 @@ import {
   useSettingsServer,
 } from "../../model/use-environments";
 import { BotAvatar } from "../../ui/avatar";
-import { Button, IconButton, Spinner } from "../../ui/controls";
+import { Button, IconButton, Speck } from "../../ui/controls";
 import { Banner, Empty } from "../../ui/feedback";
 import { PlainRows, Row, SectionHeader } from "../../ui/list";
 import { LargeTitle, Screen } from "../../ui/screen";
 import { Welcome } from "../../ui/welcome";
 
 type State = { readonly kind: "waiting" | "working" | "unread" | "idle"; readonly text: string };
+
+const specks = { waiting: "attention", working: "busy", unread: "unread" } as const;
 
 export function agentState({ snapshot }: EnvironmentView, bot: Bot): State {
   if (!snapshot) return { kind: "idle", text: bot.title };
@@ -49,7 +51,6 @@ export function agentState({ snapshot }: EnvironmentView, bot: Bot): State {
 
 export default function AgentsScreen() {
   const styles = useStyles();
-  const colors = useColors();
   const all = useEnvironments();
   const target = useSettingsServer();
 
@@ -103,21 +104,7 @@ export default function AgentsScreen() {
                   detail={state.text}
                   detailLines={2}
                   tone={environment.state === "connected" ? "default" : "dim"}
-                  control={
-                    state.kind === "working" ? (
-                      <Spinner size={15} />
-                    ) : state.kind === "idle" ? undefined : (
-                      <View
-                        style={[
-                          styles.dot,
-                          {
-                            backgroundColor:
-                              state.kind === "waiting" ? colors.warning : colors.accent,
-                          },
-                        ]}
-                      />
-                    )
-                  }
+                  control={state.kind === "idle" ? undefined : <Speck state={specks[state.kind]} />}
                   trail="forward"
                   onPress={() =>
                     router.push({
@@ -152,7 +139,6 @@ export default function AgentsScreen() {
 
 const useStyles = themed(() =>
   StyleSheet.create({
-    dot: { width: 9, height: 9, borderRadius: 5 },
     banner: { paddingHorizontal: 16, paddingTop: 18 },
   }),
 );

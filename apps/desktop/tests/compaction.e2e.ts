@@ -188,6 +188,11 @@ test("With background compaction on, a nearly full conversation compacts once it
       await expect(stop).toBeVisible();
       await expect(indicator).toBeVisible();
 
+      await window.getByRole("button", { name: "Close toast", exact: true }).click();
+
+      await expect(indicator).toHaveCount(0);
+      await expect(window.getByLabel("Message", { exact: true })).toBeFocused();
+
       expect(
         pi.server
           .conversationRequests()

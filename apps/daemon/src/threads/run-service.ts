@@ -710,7 +710,7 @@ export class RunService {
   }
 
   private async endResponse(run: LiveRun, messageId: string, text: string) {
-    const images = await this.attachments.keepEmbeddedImages(
+    const images = await this.attachments.keepEmbeddedFiles(
       run.mission
         ? { kind: "mission", missionId: run.mission.id }
         : { kind: "chat", threadId: run.threadId },

@@ -1,3 +1,4 @@
+import { listedMissions } from "@chef/client-runtime/listed-missions";
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
 import { Pressable, RefreshControl, SectionList, StyleSheet, View } from "react-native";
@@ -22,7 +23,8 @@ import { Icon, type IconName } from "../../ui/icon";
 import { Group, Note, Row, SectionHeader } from "../../ui/list";
 import { MissionRow } from "../../ui/mission-row";
 import { type MissionSheet, MissionSheets } from "../../ui/mission-sheets";
-import { LargeTitle } from "../../ui/screen";
+import { ProjectIcon } from "../../ui/project-icon";
+import { LargeTitle, useTabBarInset } from "../../ui/screen";
 import { Sheet } from "../../ui/sheet";
 import { Txt } from "../../ui/text";
 import { Welcome } from "../../ui/welcome";
@@ -68,6 +70,7 @@ export default function MissionsScreen() {
   const styles = useStyles();
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const tabBar = useTabBarInset();
   const now = useNow();
   const all = useEnvironments();
   const { grouping } = usePreferences();
@@ -82,9 +85,8 @@ export default function MissionsScreen() {
   const wanted = useMemo(
     () =>
       all.flatMap((environment) =>
-        environment.state === "connected"
-          ? (environment.snapshot?.missions ?? [])
-              .filter((mission) => mission.archivedAt === null)
+        environment.state === "connected" && environment.snapshot
+          ? listedMissions(environment.snapshot)
               .toSorted((left, right) => right.lastActivityAt.localeCompare(left.lastActivityAt))
               .slice(0, 20)
               .map((mission) => ({ key: environment.key, mission }))
@@ -170,7 +172,7 @@ export default function MissionsScreen() {
         sections={sections.map((section) => ({ ...section, data: section.items }))}
         keyExtractor={(item) => item.id}
         stickySectionHeadersEnabled={false}
-        contentContainerStyle={{ paddingBottom: 96 }}
+        contentContainerStyle={{ paddingBottom: picked === null ? 96 + tabBar : 16 }}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -239,6 +241,7 @@ export default function MissionsScreen() {
           <SectionHeader
             title={section.title}
             count={section.items.length}
+            media={section.environment ? <ProjectIcon project={section.project} /> : null}
             action={
               section.environment && picked === null ? (
                 <>
@@ -258,7 +261,7 @@ export default function MissionsScreen() {
                         pathname: "/new",
                         params: {
                           server: section.environment?.key,
-                          project: section.projectId ?? "none",
+                          project: section.project?.id ?? "none",
                         },
                       })
                     }
@@ -306,12 +309,12 @@ export default function MissionsScreen() {
       />
       {picked === null ? (
         items.length > 0 ? (
-          <View style={styles.compose}>
+          <View style={[styles.compose, { bottom: 16 + tabBar }]}>
             <Button label="New mission" icon="edit" onPress={() => router.push("/new")} />
           </View>
         ) : null
       ) : (
-        <View style={styles.bulk}>
+        <View style={[styles.bulk, { paddingBottom: 8 + tabBar }]}>
           {bulk.map(({ icon, label, run, off }) => (
             <Pressable
               key={label}
@@ -408,7 +411,6 @@ const useStyles = themed((colors) =>
     compose: {
       position: "absolute",
       right: 16,
-      bottom: 16,
       borderRadius: 14,
       shadowColor: "#000000",
       shadowOpacity: 0.18,
@@ -418,7 +420,7 @@ const useStyles = themed((colors) =>
     },
     bulk: {
       flexDirection: "row",
-      paddingVertical: 8,
+      paddingTop: 8,
       borderTopWidth: 1,
       borderTopColor: colors.border,
     },

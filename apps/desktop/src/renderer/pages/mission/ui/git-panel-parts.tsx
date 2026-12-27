@@ -1,4 +1,5 @@
 import { changeRequestReference, forgeCopy } from "@chef/client-runtime/forge-copy";
+import { creatableBranches, isOpen } from "@chef/client-runtime/work-done";
 import type { WorkspaceBranch, WorkspaceGitAction, WorkspacePullRequest } from "@chef/domain";
 import {
   AlertDialog,
@@ -38,12 +39,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 
 import { desktop, userMessage } from "../../../shared/api";
 import type { FileChange } from "./ChangedFileRow";
-import {
-  ChecksSummary,
-  creatableBranches,
-  isOpen,
-  PullRequestStateIcon,
-} from "./pull-request-parts";
+import { ChecksSummary, PullRequestStateIcon } from "./pull-request-parts";
 
 type Kind = WorkspaceGitAction["kind"];
 

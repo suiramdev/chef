@@ -1,17 +1,17 @@
+import { ellipsize } from "@chef/client-runtime/ellipsize";
+import { messageMention } from "@chef/client-runtime/mentions";
 import { forkBlocker, rewindBlocker } from "@chef/client-runtime/rewind";
 import type { ThreadMessage } from "@chef/client-runtime/thread-projection";
 import {
   type AgentReference,
-  botAvatar,
   defaultAgentName,
   type Mission,
-  piAvatar,
   replyExcerptLimit,
   threadApprovalMode,
 } from "@chef/domain";
 import * as Clipboard from "expo-clipboard";
 import { router } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FlatList, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -19,14 +19,14 @@ import { themed } from "../lib/theme";
 import { useAttachments } from "../model/attachments";
 import type { EnvironmentView } from "../model/environments";
 import { modelLabel, traitsText, useModels } from "../model/models";
-import { emptyPrompt, insertMention, type Prompt, trimmed } from "../model/prompt";
+import { emptyPrompt, type Prompt, trimmed, withMention } from "../model/prompt";
 import { useSend } from "../model/remote";
 import { allows, environmentParam } from "../model/use-environments";
 import { openMission, setArchived } from "../model/use-mission-actions";
 import type { ThreadState } from "../model/use-thread";
 import { AboveKeyboard } from "../ui/above-keyboard";
 import { ApprovalPanel } from "../ui/approval-panel";
-import { AvatarImage } from "../ui/avatar";
+import { BotAvatar } from "../ui/avatar";
 import { Compacting } from "../ui/compacting";
 import { Composer } from "../ui/composer";
 import { Button, IconButton } from "../ui/controls";
@@ -39,6 +39,7 @@ import { Txt } from "../ui/text";
 import { toast } from "../ui/toast";
 import { Transcript, type TranscriptRowBlock } from "../ui/transcript";
 import { LearnedChange } from "./learned-change";
+import { WorkDone } from "./work-done";
 
 const drafts = new Map<string, Prompt>();
 
@@ -83,14 +84,18 @@ export function MissionChat({
   const active = isActive(thread.status);
   const account = snapshot?.agentAccounts.find((entry) => entry.id === mission.agentAccountId);
   const name = owner?.name ?? defaultAgentName;
-  const bot = snapshot?.bots.find((entry) => entry.id === owner?.botId);
-  const avatar = bot ? botAvatar(bot) : piAvatar;
   const approval = thread.approvals[0];
+  const asking = approval?.asker ?? "current-owner";
+  const asker = asking === "current-owner" ? owner : asking === "pi" ? null : asking;
+  const askingBot = snapshot?.bots.find((entry) => entry.id === asker?.botId);
 
-  const setPrompt = (next: Prompt) => {
-    drafts.set(mission.id, next);
-    setPromptState(next);
-  };
+  const setPrompt = useCallback(
+    (next: Prompt) => {
+      drafts.set(mission.id, next);
+      setPromptState(next);
+    },
+    [mission.id],
+  );
 
   useEffect(() => {
     setChoice({
@@ -99,14 +104,17 @@ export function MissionChat({
     });
   }, [mission.effort, mission.effortAuto, mission.model]);
 
-  const deliver = (written: Prompt, attachmentIds: ReadonlyArray<string>, tag: string) =>
+  const deliver = (written: Prompt, tag: string) =>
     send(
       {
         type: "send-message",
         missionId: mission.id,
         threadId: mission.id,
         prompt: written.text,
-        context: { mentions: written.mentions, attachmentIds },
+        context:
+          tag === "send"
+            ? attachments.contextOf(written.mentions)
+            : { mentions: written.mentions, attachmentIds: [] },
         model: choice.model,
         effort: choice.traits.effort,
         effortAuto: choice.traits.auto && catalog.hasClassifier,
@@ -117,22 +125,25 @@ export function MissionChat({
     );
 
   const submit = async () => {
-    if (!(await deliver(trimmed(prompt), attachments.ids, "send"))) return;
+    if (!(await deliver(trimmed(prompt), "send"))) return;
     setPrompt(emptyPrompt);
     attachments.clear();
     list.current?.scrollToOffset({ offset: 0, animated: true });
   };
 
   const reply = (message: ThreadMessage) => {
-    const lead = prompt.text && !/\s$/.test(prompt.text) ? `${prompt.text} ` : prompt.text;
-    const excerpt = message.text.trim().slice(0, replyExcerptLimit);
-
     setPrompt(
-      insertMention(
-        { ...prompt, text: lead },
-        { start: lead.length, end: lead.length },
-        message.role === "user" ? "↩ you" : "↩ the agent",
-        { type: "message", messageId: message.messageId, role: message.role, excerpt },
+      withMention(
+        prompt,
+        messageMention(
+          {
+            type: "message",
+            messageId: message.messageId,
+            role: message.role,
+            excerpt: ellipsize(message.text.trim(), replyExcerptLimit),
+          },
+          message.role === "user" ? "you" : "the agent",
+        ),
       ),
     );
   };
@@ -201,7 +212,7 @@ export function MissionChat({
           highlight={highlight}
           onAway={setAway}
           onHold={setHeld}
-          onPrompt={(text) => void deliver({ text, mentions: [] }, [], "interface")}
+          onPrompt={(text) => void deliver({ text, mentions: [] }, "interface")}
           onOpenMission={(id) => openMission(environmentParam(environment), id)}
           onOpenRun={(runId) =>
             router.push({
@@ -250,21 +261,28 @@ export function MissionChat({
           />
         </View>
       ) : approval && operates && connected ? (
-        <View style={{ paddingBottom: insets.bottom + 6 }}>
+        <View style={{ paddingBottom: Math.max(insets.bottom, 8) }}>
           <ApprovalPanel
             key={approval.approvalId}
             environmentKey={key}
             missionId={mission.id}
             threadId={mission.id}
             approval={approval}
-            agent={name}
-            avatar={<AvatarImage avatar={avatar} size={34} />}
+            agent={asker?.name ?? defaultAgentName}
+            avatar={askingBot ? <BotAvatar bot={askingBot} size={24} /> : null}
             waiting={thread.approvals.length}
           />
         </View>
       ) : operates ? (
-        <View style={{ paddingBottom: insets.bottom }}>
+        <View style={{ paddingBottom: Math.max(insets.bottom, 8) }}>
           <Compacting environment={environment} threadId={mission.id} />
+          <WorkDone
+            environment={environment}
+            mission={mission}
+            finished={active ? null : thread.workDoneMessageId}
+            disabled={!connected || busy || thread.loading || thread.error !== null}
+            onAsk={(message) => void deliver(message, "work-done")}
+          />
           <HeldMessages messages={waiting} />
           <Composer
             environment={environment}
@@ -274,13 +292,8 @@ export function MissionChat({
             onPrompt={setPrompt}
             attachments={attachments}
             placeholder={
-              connected
-                ? active
-                  ? `Write to steer ${name} while it works`
-                  : `Message ${name}`
-                : "You can write once it reconnects"
+              connected ? (active ? `Steer ${name}` : `Message ${name}`) : "Waiting to reconnect"
             }
-            lead={<AvatarImage avatar={avatar} size={24} />}
             model={[modelLabel(catalog, choice.model), traitsText(choice.traits)]
               .filter(Boolean)
               .join(" · ")}

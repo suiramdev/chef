@@ -9,7 +9,7 @@ import {
 import * as Clipboard from "expo-clipboard";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { themed } from "../../../../../lib/theme";
@@ -22,14 +22,15 @@ import { environments } from "../../../../../model/environments";
 import { effortText, modelLabel, useModels } from "../../../../../model/models";
 import { watchMission } from "../../../../../model/notifications";
 import { useRemote, useSend } from "../../../../../model/remote";
-import { allows, useMission } from "../../../../../model/use-environments";
+import { allows, useEnvironments, useMission } from "../../../../../model/use-environments";
 import { useThread } from "../../../../../model/use-thread";
-import { Button, IconButton, type TabItem, TabStrip } from "../../../../../ui/controls";
+import { Button, IconButton } from "../../../../../ui/controls";
 import { Banner, Empty, Loading } from "../../../../../ui/feedback";
 import { SearchField } from "../../../../../ui/field";
+import { Icon } from "../../../../../ui/icon";
 import { Group, Row, SectionHeader } from "../../../../../ui/list";
 import { type MissionSheet, MissionSheets } from "../../../../../ui/mission-sheets";
-import { PickSheet } from "../../../../../ui/pick-sheet";
+import { type PickOption, PickSheet } from "../../../../../ui/pick-sheet";
 import { goBack, NavBar } from "../../../../../ui/screen";
 import { Sheet } from "../../../../../ui/sheet";
 import { Txt } from "../../../../../ui/text";
@@ -37,14 +38,27 @@ import { toast } from "../../../../../ui/toast";
 
 type Tab = "chat" | "activity" | "changes" | "files" | "terminal";
 
+const tabNames: Readonly<Record<Tab, string>> = {
+  chat: "Chat",
+  activity: "Activity",
+  changes: "Changes",
+  files: "Files",
+  terminal: "Terminal",
+};
+
+const counted = (count: number, one: string, many: string) =>
+  count > 0 ? `${count} ${count === 1 ? one : many}` : undefined;
+
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
 export default function MissionScreen() {
   const styles = useStyles();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ environmentId: string; missionId: string }>();
+  const servers = useEnvironments();
   const { environment, snapshot, mission } = useMission(params.environmentId, params.missionId);
   const [tab, setTab] = useState<Tab>("chat");
+  const [choosingTab, setChoosingTab] = useState(false);
   const [details, setDetails] = useState(false);
   const [watching, setWatching] = useState(false);
   const [sheet, setSheet] = useState<MissionSheet | null>(null);
@@ -90,7 +104,23 @@ export default function MissionScreen() {
       onTitlePress={mission ? () => setDetails(true) : undefined}
       actions={
         mission ? (
-          <IconButton icon="more" label="Mission actions" onPress={() => setSheet("menu")} />
+          <>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`View: ${tabNames[tab]}`}
+              accessibilityHint="Switches between the chat and the mission’s work"
+              onPress={() => setChoosingTab(true)}
+              style={({ pressed }) => [styles.view, pressed && styles.pressed]}
+            >
+              <View style={styles.viewPill}>
+                <Txt variant="label" numberOfLines={1}>
+                  {tabNames[tab]}
+                </Txt>
+                <Icon icon="disclosure" size={14} tone="mutedForeground" />
+              </View>
+            </Pressable>
+            <IconButton icon="more" label="Mission actions" onPress={() => setSheet("menu")} />
+          </>
         ) : null
       }
     />
@@ -130,17 +160,29 @@ export default function MissionScreen() {
   const settings = missionRunSettings(mission, ownerBot, catalog.standard);
   const files = changes.value?.changes.files.length ?? 0;
   const params2 = { environmentId: params.environmentId, missionId: mission.id };
-  const tabs: ReadonlyArray<TabItem<Tab>> = [
-    { id: "chat", label: "Chat" },
-    { id: "activity", label: "Activity", count: workCount(work) },
+  const changed = counted(files, "changed file", "changed files");
+  const tabs: ReadonlyArray<PickOption<Tab>> = [
+    { value: "chat", label: tabNames.chat },
+    {
+      value: "activity",
+      label: tabNames.activity,
+      detail: counted(workCount(work), "item", "items"),
+    },
     ...(workspace
       ? ([
-          { id: "changes", label: "Changes", count: files },
-          { id: "files", label: "Files" },
-          { id: "terminal", label: "Terminal" },
+          { value: "changes", label: tabNames.changes, detail: changed },
+          { value: "files", label: tabNames.files },
+          { value: "terminal", label: tabNames.terminal },
         ] as const)
       : []),
   ];
+
+  const place = [
+    project?.name ?? "No project",
+    changed ?? (servers.length > 1 ? environment.label : undefined),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   const fallback = snapshot ? threadWatchPullRequests(snapshot.threadSettings) : false;
   const watch =
@@ -155,7 +197,7 @@ export default function MissionScreen() {
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       {find === null ? (
-        header(mission.name, [project?.name ?? "No project", environment.label].join(", "))
+        header(mission.name, place)
       ) : (
         <View style={styles.find}>
           <View style={styles.fill}>
@@ -169,7 +211,6 @@ export default function MissionScreen() {
           <IconButton icon="close" label="Close search" onPress={() => setFind(null)} />
         </View>
       )}
-      <TabStrip tabs={tabs} active={tab} onChange={setTab} />
       {connected ? null : (
         <View style={styles.banner}>
           <Banner
@@ -208,6 +249,14 @@ export default function MissionScreen() {
           <MissionTerminalTab environment={environment} mission={mission} project={project} />
         )}
       </View>
+      <PickSheet<Tab>
+        open={choosingTab}
+        title="View"
+        options={tabs}
+        value={tab}
+        onClose={() => setChoosingTab(false)}
+        onPick={setTab}
+      />
       <MissionSheets
         sheet={sheet}
         environment={environment}
@@ -256,6 +305,7 @@ export default function MissionScreen() {
             <Row title="Mission" value={`M-${mission.number}`} />
           )}
           {parent ? <Row title="Started from" value={parent.name} /> : null}
+          <Row title="Server" value={environment.label} />
           <Row title="Last activity" value={formatFullDate(mission.lastActivityAt)} />
           <Row
             title="Cost"
@@ -351,7 +401,19 @@ const useStyles = themed((colors) =>
   StyleSheet.create({
     screen: { flex: 1, backgroundColor: colors.background },
     fill: { flex: 1 },
-    find: { minHeight: 52, flexDirection: "row", alignItems: "center", paddingRight: 4 },
+    pressed: { opacity: 0.6 },
+    view: { height: 44, justifyContent: "center" },
+    viewPill: {
+      height: 32,
+      paddingLeft: 12,
+      paddingRight: 9,
+      borderRadius: 16,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      backgroundColor: colors.active,
+    },
+    find: { minHeight: 48, flexDirection: "row", alignItems: "center", paddingRight: 4 },
     banner: { paddingHorizontal: 16, paddingTop: 10 },
   }),
 );

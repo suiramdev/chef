@@ -1,7 +1,7 @@
 import type { AgentAvatarId } from "@chef/domain";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 
-const stills = new Map<AgentAvatarId, string>();
+let stills: Readonly<Partial<Record<AgentAvatarId, string>>> = {};
 const wanted = new Set<AgentAvatarId>();
 const listeners = new Set<() => void>();
 let queue: ReadonlyArray<AgentAvatarId> = [];
@@ -23,27 +23,38 @@ export function keepStills(made: Readonly<Record<string, string>>): void {
     const still = made[avatar];
 
     if (!still) continue;
-    stills.set(avatar, still);
+    stills = { ...stills, [avatar]: still };
     wanted.delete(avatar);
   }
 
   publish();
 }
 
-export function useFeltStill(avatar: AgentAvatarId): string | undefined {
-  const still = useSyncExternalStore(
+export function useFeltStills(
+  avatars: ReadonlyArray<AgentAvatarId>,
+): Readonly<Partial<Record<AgentAvatarId, string>>> {
+  const made = useSyncExternalStore(
     subscribe,
-    () => stills.get(avatar),
-    () => undefined,
+    () => stills,
+    () => stills,
   );
 
   useEffect(() => {
-    if (stills.has(avatar) || wanted.has(avatar)) return;
-    wanted.add(avatar);
-    publish();
-  }, [avatar]);
+    const missing = avatars.filter((avatar) => !stills[avatar] && !wanted.has(avatar));
 
-  return still;
+    if (missing.length === 0) return;
+
+    for (const avatar of missing) wanted.add(avatar);
+    publish();
+  }, [avatars]);
+
+  return made;
+}
+
+export function useFeltStill(avatar: AgentAvatarId): string | undefined {
+  const avatars = useMemo(() => [avatar], [avatar]);
+
+  return useFeltStills(avatars)[avatar];
 }
 
 export function useWantedStills(): ReadonlyArray<AgentAvatarId> {
