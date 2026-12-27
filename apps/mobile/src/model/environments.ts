@@ -10,6 +10,7 @@ import { Match, Option, Schema } from "effect";
 import Constants from "expo-constants";
 
 import { deleteSecret, readSecret, writeSecret } from "../lib/secure-storage";
+import { pluginPagesPrototype } from "../prototype/bridge";
 
 const registryKey = "chef.environments.v1";
 export const clientVersion = Constants.expoConfig?.version ?? "0.0.0";
@@ -233,6 +234,7 @@ class EnvironmentStore {
     const connection = new EnvironmentConnection({
       route,
       client: { kind: "mobile", version: clientVersion },
+      accepts: pluginPagesPrototype ? ["plugin-event"] : undefined,
       onState: (state, detail) => void this.changed(saved.key, state, detail),
       onPush: (push) => {
         const entry = this.live.get(saved.key);

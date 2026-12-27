@@ -1,0 +1,17 @@
+{
+  "name": "chef-pot",
+  "version": "1.0.0",
+  "type": "module",
+  "chef": {
+    "id": "pot",
+    "name": "Pot",
+    "sdk": "^0.1.2",
+    "app": "dist/app.js",
+    "daemon": "daemon.js"
+  },
+  "pi": {
+    "extensions": [
+      "./pi.js"
+    ]
+  }
+}
