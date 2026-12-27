@@ -13,12 +13,14 @@
     "ios": "expo run:ios",
     "android": "expo run:android",
     "theme": "node tooling/build-theme.mjs",
+    "plugin-shell": "node tooling/build-plugin-shell.mjs",
     "icons": "node tooling/build-icons.mjs"
   },
   "dependencies": {
     "@chef/avatars": "workspace:*",
     "@chef/client-runtime": "workspace:*",
     "@chef/domain": "workspace:*",
+    "@chef/plugin-sdk": "workspace:*",
     "@chef/protocol": "workspace:*",
     "@expo/metro-runtime": "~58.0.19",
     "@openuidev/react-lang": "1.1.1",
@@ -29,6 +31,7 @@
     "effect": "4.0.5",
     "expo": "^58.1.5",
     "expo-application": "~58.1.2",
+    "expo-asset": "~58.0.21",
     "expo-build-properties": "~58.0.12",
     "expo-camera": "~58.0.15",
     "expo-clipboard": "~58.0.4",
@@ -65,6 +68,7 @@
     "zod": "4.6.1"
   },
   "devDependencies": {
+    "@chef/ui": "workspace:*",
     "@types/react": "^19.1.10",
     "typescript": "~6.0.3"
   }

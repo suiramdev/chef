@@ -1,0 +1,13 @@
+@layer theme, base, components, utilities;
+@import "@chef/ui/styles.css";
+
+html {
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+}
+
+body {
+  margin: 0;
+  background: transparent;
+  -webkit-tap-highlight-color: transparent;
+}

@@ -49,6 +49,9 @@ export default defineConfig({
         "packages/plugin-sdk/**",
         "apps/desktop/src/renderer/shared/plugins/**",
         "apps/daemon/src/plugins/**",
+        "apps/mobile/plugin-shell/**",
+        "apps/mobile/src/prototype/**",
+        "apps/mobile/tooling/plugin-pages/**",
       ],
       rules: {
         "oxslop/no-in-operator": "off",

@@ -6,6 +6,7 @@ import {
   transcriptBlocks,
   type TranscriptBlock,
 } from "@chef/client-runtime/agent-exchange";
+import { agentTrace } from "@chef/client-runtime/agent-trace";
 import { formatFullDate } from "@chef/client-runtime/relative-time";
 import type {
   AgentLearned,
@@ -33,6 +34,8 @@ import { FlatList, Pressable, StyleSheet, View } from "react-native";
 
 import { fonts, themed } from "../lib/theme";
 import type { ThreadState } from "../model/use-thread";
+import { pluginPagesPrototype } from "../prototype/bridge";
+import { ToolCards } from "../prototype/tool-cards";
 import { AttachmentChips, ResponseImages } from "./attachments";
 import { AvatarImage } from "./avatar";
 import { Button, Spinner } from "./controls";
@@ -499,7 +502,18 @@ function EntryView({ entry, props }: { readonly entry: Entry; readonly props: Tr
 
   switch (entry.kind) {
     case "activity":
-      return entry.steps.length === 0 ? null : <WorkTrace activity={entry} />;
+      return entry.steps.length === 0 ? null : (
+        <>
+          <WorkTrace activity={entry} />
+          {pluginPagesPrototype ? (
+            <ToolCards
+              view={agentTrace(entry)}
+              environmentKey={props.environmentKey}
+              missionId={props.missionId}
+            />
+          ) : null}
+        </>
+      );
     case "message": {
       const live = active && !entry.complete;
 

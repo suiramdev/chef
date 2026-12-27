@@ -3,6 +3,7 @@ import { StyleSheet, View } from "react-native";
 
 import { useColors } from "../../lib/theme";
 import { useEnvironments } from "../../model/use-environments";
+import { pluginPagesPrototype } from "../../prototype/bridge";
 import { Group, Row, SectionHeader } from "../../ui/list";
 import { LargeTitle, Screen } from "../../ui/screen";
 import { ServerRow } from "../servers/index";
@@ -45,6 +46,14 @@ export default function MoreScreen() {
           trail="forward"
           onPress={() => router.push("/analytics")}
         />
+        {pluginPagesPrototype ? (
+          <Row
+            icon="puzzle"
+            title="Plug-in pages (prototype)"
+            trail="forward"
+            onPress={() => router.push("/prototype/plugins")}
+          />
+        ) : null}
         <Row
           icon="archive"
           title="Archived"
