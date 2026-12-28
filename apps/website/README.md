@@ -22,13 +22,13 @@ The pictures of the app are never committed, so they can't fall behind it. `bun 
 
 ## Publish
 
-`.github/workflows/website.yml` publishes the site to GitHub Pages at every push to `main`, or when you run it from `main`:
+`.github/workflows/website.yml` publishes the site to GitHub Pages at every push to `dev`, or when you run it from `dev`:
 
 ```bash
-gh workflow run website.yml --ref main
+gh workflow run website.yml --ref dev
 ```
 
-It needs two settings, once: in Settings > Pages, set the source to **GitHub Actions**. In Settings > Environments > `github-pages`, allow the `main` branch to deploy.
+It needs two settings, once: in Settings > Pages, set the source to **GitHub Actions**. In Settings > Environments > `github-pages`, allow the `dev` branch to deploy.
 
 ## Downloads
 

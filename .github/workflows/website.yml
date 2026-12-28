@@ -1,14 +1,14 @@
 name: Website
 
 # Publishes apps/website to GitHub Pages, with apps/docs under docs/. It
-# follows main, so the site never describes a version people cannot download yet.
+# follows dev, and no other branch publishes, or they would overwrite each other.
 # Every build captures the app from the same commit, so no path filter: any
 # change can change the pictures. Pull requests build it without publishing.
 
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [dev]
   workflow_dispatch:
 
 permissions:
@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/dev'
     # The page shows Chef for macOS.
     runs-on: macos-26
     timeout-minutes: 30
