@@ -1,0 +1,31 @@
+---
+title: Projects
+description: Group the repositories your agents work on.
+---
+
+A project holds the Git repositories of one product. It can have several, for example an app and its API, so one mission can change both.
+
+## Add a project
+
+Click the **Add project** icon next to **Missions** in the sidebar, then choose where each repository comes from:
+
+| Source                                    | What happens                                                                                 |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------- |
+| GitHub, GitLab, Gitea / Codeberg, Forgejo | Lists your repositories through the forge's command line tool, then clones the ones you pick |
+| Local                                     | Uses a checkout already on your computer, and leaves it where it is                          |
+| URL                                       | Clones an HTTPS or SSH address                                                               |
+
+You can also create an empty project and add repositories later from **Edit project**.
+
+## Connect your forge
+
+Chef uses the sign-in of the forge's own command line tool and never stores its token. **Settings > Source control** shows the state of each one.
+
+| Forge             | Tool   |
+| ----------------- | ------ |
+| GitHub            | `gh`   |
+| GitLab            | `glab` |
+| Gitea or Codeberg | `tea`  |
+| Forgejo           | `fj`   |
+
+Chef can create, review and merge pull requests on GitHub, and merge requests on GitLab.

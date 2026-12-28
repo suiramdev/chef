@@ -51,4 +51,6 @@ export default defineConfig(({ isSsrBuild }) => ({
   base: siteUrl?.pathname ?? "/",
   plugins: [react(), linkPreview],
   build: { copyPublicDir: !isSsrBuild },
+  server: { proxy: { "/docs": { target: "http://localhost:3000", ws: true } } },
+  preview: { proxy: {} },
 }));

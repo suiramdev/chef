@@ -1,0 +1,34 @@
+---
+title: Marketplace
+description: Add agents, skills, plug-ins and connectors.
+---
+
+Open **Marketplace** in the sidebar. Each section has a **Browse** tab and an **Installed** tab.
+
+## Connectors
+
+A connector lets agents read and update a tool your team uses, such as Linear, Notion or Sentry. Click **Connect**, then sign in if it asks you to.
+
+To use any other MCP server, choose **Add custom**:
+
+- **Local command (stdio)** starts a program on the computer that runs Chef.
+- **Remote server (HTTP)** connects to an address. If the server needs a sign-in, you do it after adding it.
+
+## Skills
+
+A skill is a way of working that an agent loads when a task calls for it. Install one, or click **Add skill** to add it from Git, copy it from a folder or write it yourself.
+
+Chef also finds the skills you already have:
+
+- For every project: `~/.agents/skills`, `~/.claude/skills` and `~/.pi/agent/skills`
+- For one project: `.agents/skills` and `.claude/skills` in its repositories
+
+## Plug-ins
+
+Plug-ins are Pi packages that add tools, commands and model providers. Click **Add plug-in** to install one from npm, Git, a web address or a folder.
+
+<Callout type="warn" title="Install plug-ins you trust">
+  A plug-in runs with your permissions, for every agent.
+</Callout>
+
+To write one, read [Pi extensions in Chef](https://github.com/suiramdev/chef/blob/main/docs/extensions.md), which lists the APIs Chef supports.

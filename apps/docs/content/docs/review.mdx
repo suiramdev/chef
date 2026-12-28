@@ -1,0 +1,34 @@
+---
+title: Review and ship
+description: Read the changes, commit them and open a pull request.
+---
+
+Open a mission's sidebar to see its work:
+
+- **Activity**: what the agent did, and the missions and sub-agents it started.
+- **Changes**: the diff, commits and the pull request.
+- **Files**: the whole workspace. Open a file to read, edit and save it.
+
+The terminal opens in a panel at the bottom.
+
+## Commit
+
+In **Changes**, stage the files you want, or leave them unstaged to commit everything. Write a message or click **Generate**, then choose **Commit** or **Commit and push**.
+
+<Callout type="warn">**Discard all** removes your uncommitted changes.</Callout>
+
+## Open a pull request
+
+This works with GitHub and GitLab, where it is called a merge request.
+
+When an agent finishes, Chef offers to have it open the pull request. To write it yourself, use **Create pull request** in **Changes**.
+
+The mission then shows its checks. From there you can edit it, merge it, or send conflicts to the agent with **Fix conflicts**.
+
+### Let an agent look after it
+
+Turn on **Watch pull requests** in **Settings > Behavior** to wake the agent when a check fails, someone comments or a conflict appears. It is off by default and works with GitHub.
+
+## Review other people's work
+
+**Contributions** in the sidebar lists the pull requests and issues of your repositories on GitHub and GitLab. Open one to read its conversation, commits, checks and files. You can comment, approve, request changes, merge it, or start a mission from it.

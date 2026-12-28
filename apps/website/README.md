@@ -10,6 +10,10 @@ bun run --cwd apps/website build
 
 The build goes to `apps/website/dist`. The page is rendered to HTML at build time, so it reads without JavaScript. Set `SITE_URL` to the public address when you build, for example `SITE_URL=https://suiramdev.github.io/chef/`: a path in it becomes the base of every link. Without it, the page has no canonical link and no preview image when it is shared.
 
+## Documentation
+
+The page links to the [documentation site](../docs/README.md) at `docs/`. `start` forwards that path to `bun run --cwd apps/docs start`, so run both to follow the link. The workflow copies the documentation into `apps/website/dist/docs` after both builds.
+
 ## Pictures of the app
 
 The pictures of the app are never committed, so they can't fall behind it. `bun run showcase` packages the desktop app from this checkout, plays a short mission in it with scripted replies, records Rephrase in the composer as a GIF, and saves the pictures of the real window to `src/assets/app`. Run it before the first `start` or `build`, and again when you want to see the app's latest changes on the page.

@@ -1,6 +1,6 @@
 import wokStill from "../assets/wok-still.png";
 import wok from "../assets/wok.gif";
-import { newIssue, releases, repository } from "../lib/links";
+import { docs, newIssue, releases, repository } from "../lib/links";
 import { ButtonLink } from "./ButtonLink";
 import { Downloads, PlatformNote } from "./Downloads";
 import { GitHubIcon } from "./GitHubIcon";
@@ -57,6 +57,9 @@ export function Footer() {
       <div className={`${shared.wrap} ${styles.foot}`}>
         <Lockup light />
         <nav className={`${shared.note} ${styles.links}`} aria-label="More">
+          <a className={shared.link} href={docs}>
+            Documentation
+          </a>
           <a className={shared.link} href={releases}>
             Release notes
           </a>

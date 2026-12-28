@@ -1,0 +1,49 @@
+---
+title: Start your first mission
+description: Connect a model, add a project and give an agent some work.
+---
+
+<Steps>
+<Step>
+
+### Connect a model
+
+Open **Settings > Models** and click **Add account**. Choose a provider, then sign in or use an API key. An API key is billed per use.
+
+If you have a Claude or Google AI plan, read [how to use it with Chef](./models.mdx#use-a-claude-or-google-ai-plan) first.
+
+</Step>
+<Step>
+
+### Add a project
+
+Click the **Add project** icon next to **Missions** in the sidebar. Name the project, pick a repository, then click **Create project**. You can choose a folder on your computer, a repository from your forge or a Git URL.
+
+</Step>
+<Step>
+
+### Describe the work
+
+Click **New mission**, choose your project and write what you want. A small, clear task works well the first time:
+
+```text
+Find a function without tests in this project, then write tests for it.
+```
+
+Press Enter to start. By default, the agent works on a new branch in its own worktree, so your own checkout doesn't change.
+
+</Step>
+<Step>
+
+### Review the result
+
+Open the **Changes** tab in the mission's sidebar to read the diff. Ask for corrections in the conversation, or commit and open a pull request when you are happy with it.
+
+</Step>
+</Steps>
+
+## Next step
+
+- [Get more out of missions](./missions.mdx)
+- [Review and ship the work](./review.mdx)
+- [Create your own agents](./agents.mdx)

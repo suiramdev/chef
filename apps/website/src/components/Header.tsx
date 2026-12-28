@@ -1,4 +1,4 @@
-import { repository } from "../lib/links";
+import { docs, repository } from "../lib/links";
 import { Lockup } from "./Lockup";
 
 import shared from "../styles/shared.module.css";
@@ -11,6 +11,9 @@ export function Header() {
         <Lockup />
       </a>
       <nav className={styles.links} aria-label="Main">
+        <a className={shared.link} href={docs}>
+          Docs
+        </a>
         <a className={shared.link} href={repository}>
           GitHub
         </a>

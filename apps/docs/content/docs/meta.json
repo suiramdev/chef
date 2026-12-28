@@ -1,0 +1,22 @@
+{
+  "pages": [
+    "---Get started---",
+    "index",
+    "install",
+    "first-mission",
+    "---Use Chef---",
+    "projects",
+    "missions",
+    "review",
+    "agents",
+    "models",
+    "marketplace",
+    "---Other machines---",
+    "devices",
+    "server",
+    "---Reference---",
+    "settings",
+    "keyboard-shortcuts",
+    "data"
+  ]
+}

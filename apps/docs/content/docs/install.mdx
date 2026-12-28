@@ -1,0 +1,45 @@
+---
+title: Install Chef
+description: Download the desktop app for macOS, Windows or Linux.
+---
+
+You need `git` on your computer. To work with pull requests, also install and sign in to the command line tool for your forge, such as `gh` for GitHub or `glab` for GitLab.
+
+## macOS
+
+You need a Mac with Apple silicon.
+
+1. Download [`Chef-darwin-arm64.zip`](https://github.com/suiramdev/chef/releases/latest/download/Chef-darwin-arm64.zip) and unzip it.
+2. Move Chef to Applications and open it.
+
+If the [release notes](https://github.com/suiramdev/chef/releases/latest) say the app is not notarized, macOS blocks it the first time. Go to System Settings > Privacy & Security and click **Open Anyway**.
+
+## Windows
+
+You need Windows 10 or later on x86-64, and [Git for Windows](https://git-scm.com/downloads/win). Agents run their commands in its Bash.
+
+1. Download [`Chef-win32-x64.zip`](https://github.com/suiramdev/chef/releases/latest/download/Chef-win32-x64.zip).
+2. Extract the whole archive to a folder you can write to, then open `Chef.exe`.
+
+The app is not signed. If SmartScreen stops it, click **More info**, then **Run anyway**.
+
+## Linux
+
+You need glibc 2.35 or later on x86-64, such as Ubuntu 22.04.
+
+Download [`Chef-linux-x64.tar.gz`](https://github.com/suiramdev/chef/releases/latest/download/Chef-linux-x64.tar.gz), then extract it and start Chef:
+
+```bash
+tar -xzf Chef-linux-x64.tar.gz
+./Chef-linux-x64/Chef
+```
+
+## Update
+
+Chef tells you when a new version is out. Click **Update** in the notification or in **Settings > General**, then restart when the download is ready. Restarting stops the missions that are running.
+
+If Chef can't replace itself, for example because it can't write to its folder, it offers a download instead.
+
+## Next step
+
+[Start your first mission](./first-mission.mdx).

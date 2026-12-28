@@ -1,0 +1,68 @@
+---
+title: Missions
+description: Give an agent some work, follow it and correct it on the way.
+---
+
+## Start a mission
+
+Click **New mission**, or the **+** on a project in the sidebar. Choose a project, or **No project** for work that doesn't need one.
+
+### Choose where it works
+
+The menu under the message field sets where the agent makes its changes:
+
+- **New worktree**, the default: a new branch, in a separate copy of the repository. Choose the branch it starts from.
+- **Existing branch**: a worktree on a branch you already have.
+- **Existing checkout**: your own checkout, with the changes you have in it.
+
+If you have [added a server](./devices.mdx), you can also choose which computer runs the mission.
+
+### Point to things
+
+| Type | To mention                                                                                             |
+| ---- | ------------------------------------------------------------------------------------------------------ |
+| `@`  | Agents, files, folders, repositories, projects, missions, skills, connectors, issues and pull requests |
+| `#`  | Issues and missions                                                                                    |
+| `!`  | Issues and pull requests                                                                               |
+| `/`  | Skills, connectors and Rephrase                                                                        |
+
+Attach up to 10 files of 20 MB each by dropping, pasting or choosing them.
+
+### Turn a quick note into a clear request
+
+Click **Rephrase prompt**, or type `/rephrase`, and Chef rewrites your message. Click **Undo** to get your own words back.
+
+### Choose the effort
+
+The model menu also sets how much the model thinks before it acts. With **Auto**, a small model reads your request and chooses for you. Auto needs [a classifier model](./models.mdx#auto-effort).
+
+## Decide what needs your approval
+
+**Settings > Behavior > Approve agent actions** applies to all your missions:
+
+- **Ask**: agents wait for you before they run a command or edit a file.
+- **Auto**, the default: agents act without asking, except for risky actions such as a force push, `git reset --hard` or `sudo`.
+- **YOLO**: agents never ask, even for dangerous commands. Use it with care.
+
+When an agent asks, choose **Allow once** or **Deny**. Some actions also offer **Always allow**, which remembers your answer for the repository.
+
+## While it runs
+
+- **Correct the agent.** Send a message at any time. The agent reads it at its next step.
+- **Stop it.** Click **Stop agent**.
+- **Go back.** **Rewind to here** on a message returns the conversation to that point. Changes to files stay.
+- **Try another way.** **Fork to new mission** continues from a message in a separate mission.
+- **Close the window.** Agents and terminals keep running in the background.
+
+After a reply, Chef may suggest your next message. Press Tab to use it.
+
+Long conversations are summarized automatically so they still fit in the model's memory. The **Compaction window** in **Settings > Behavior** sets when that happens.
+
+## Archive or delete a mission
+
+**Archive** makes a mission read-only and moves it to **Archived** in the sidebar. Its worktree stays on disk, and you can restore it.
+
+<Callout type="warn" title="Deleting can't be undone">
+  **Delete permanently** removes the conversation and the worktrees Chef created for it, including
+  uncommitted changes. Branches and your own checkouts stay.
+</Callout>

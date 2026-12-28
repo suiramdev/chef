@@ -1,13 +1,13 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-dark.webp">
-  <img src="docs/assets/readme-light.webp" alt="What are we cooking today? Chef is a desktop app for working with coding agents on your own projects. Next to the words, fourteen agents, each a felt shape in its own color with a chef's hat, lie in a pile as if they had fallen from above.">
+  <img src="docs/assets/readme-light.webp" alt="What are we cooking today? An open source agentic development environment. Next to the words, fourteen agents, each a felt shape in its own color with a chef's hat, lie in a pile as if they had fallen from above.">
 </picture>
 
 # Chef
 
-Chef is an open source agentic development environment. Describe what you want, let your coding agents work on it in your own projects, then review the result without leaving the desktop app.
+Chef is an open source agentic development environment. Describe what you want, let your agents work on it in your own projects, then review the result without leaving the desktop app.
 
-[Download Chef](https://github.com/suiramdev/chef/releases/latest) for macOS on Apple silicon, Windows or Linux · [Contribute](#contributing)
+[Download Chef](https://github.com/suiramdev/chef/releases/latest) for macOS on Apple silicon, Windows or Linux · [Documentation](https://suiramdev.github.io/chef/docs/) · [Contribute](#contributing)
 
 ## What you can do
 

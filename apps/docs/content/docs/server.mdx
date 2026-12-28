@@ -1,0 +1,98 @@
+---
+title: Run Chef on a server
+description: Install the daemon on a machine that stays on, then connect to it from the desktop app or your phone.
+---
+
+The daemon runs agents, Git and terminals without the desktop app. It works on Linux (x86-64 or ARM64, glibc 2.31 or later) and on macOS with Apple silicon.
+
+This page covers the usual setup. The [daemon guide](https://github.com/suiramdev/chef/blob/main/apps/daemon/README.md) has every command, setting and Docker Compose example.
+
+## Set it up
+
+<Steps>
+<Step>
+
+### Install the daemon
+
+Run this as the user that will run the daemon, not as root:
+
+```bash
+export CHEF_DAEMON_DOWNLOAD_URL=https://github.com/suiramdev/chef/releases/latest/download
+curl -fsSL "$CHEF_DAEMON_DOWNLOAD_URL/install.sh" | sh
+```
+
+If `~/.local/bin` isn't on your `PATH`, add it. Then check that the server has the tools Chef needs, such as `git` and `gh`:
+
+```bash
+chef-daemon doctor
+```
+
+</Step>
+<Step>
+
+### Start it now and at every boot
+
+```bash
+chef-daemon install-service --listen 127.0.0.1:7420
+```
+
+On macOS, it starts when you log in.
+
+</Step>
+<Step>
+
+### Give it a private address
+
+With [Tailscale](https://tailscale.com/kb/1312/serve), this creates an https address that only your own network can reach:
+
+```bash
+tailscale serve --bg 7420
+tailscale serve status
+```
+
+You can also put a [reverse proxy](https://github.com/suiramdev/chef/blob/main/apps/daemon/README.md#reverse-proxy) such as Caddy or nginx in front of it.
+
+<Callout type="error" title="Never expose the port directly to the internet">
+  The daemon doesn't encrypt its traffic. Keep it on `127.0.0.1`, behind Tailscale, NetBird or a
+  reverse proxy.
+</Callout>
+
+</Step>
+<Step>
+
+### Connect Chef to it
+
+On the server, create a pairing link with the address from the previous step:
+
+```bash
+chef-daemon pair --url https://my-server.my-tailnet.ts.net
+```
+
+In the desktop app, open **Settings > Connections**, choose **Add server** and paste the link.
+
+</Step>
+</Steps>
+
+## Use Docker
+
+```bash
+docker run -d --name chef-daemon --restart unless-stopped \
+  -p 127.0.0.1:7420:7420 \
+  -v chef-data:/data -v chef-projects:/projects -v chef-home:/home/chef \
+  ghcr.io/suiramdev/chef-daemon
+```
+
+Sign in to GitHub once with `docker exec -it chef-daemon gh auth login`. Then give it a private address and create the link with `docker exec chef-daemon chef-daemon pair --url <address>`.
+
+## Update
+
+Run the install commands again. They restart the service and keep the previous version as a fallback. With Docker, pull the new image and recreate the container. The volumes keep your data.
+
+## Fix a problem
+
+- **See if it is running:** `chef-daemon status`
+- **Find a missing tool:** `chef-daemon doctor`
+- **Read the logs on Linux:** `journalctl --user -u chef-daemon -f`
+- **Read the logs on macOS:** open `~/Library/Logs/Chef/daemon.log`
+
+The service reads its settings from `~/.config/chef/daemon.env`. Restart it after a change.

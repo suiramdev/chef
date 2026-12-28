@@ -1,0 +1,36 @@
+---
+title: Models
+description: Connect your providers and decide what happens when a quota runs out.
+---
+
+## Add an account
+
+In **Settings > Models**, click **Add account** and choose a provider. Some let you sign in, others need an API key, and some accept both. You can add several accounts for the same provider.
+
+[Plug-ins](./marketplace.mdx#plug-ins) can add more providers.
+
+## Use a Claude or Google AI plan
+
+Install a bridge plug-in from **Marketplace > Plug-ins**. It runs the provider's own command on your computer, with its own sign-in:
+
+- [`chef-claude-bridge`](https://github.com/suiramdev/chef-catalog/tree/main/extensions/chef-claude-bridge) runs `claude`. Anthropic [sets conditions](https://code.claude.com/docs/en/legal-and-compliance) on using Claude Code in other products and hasn't approved this bridge, so check them first.
+- [`chef-antigravity-bridge`](https://github.com/suiramdev/chef-catalog/tree/main/extensions/chef-antigravity-bridge) runs `agy`. Google [explicitly allows](https://antigravity.google/docs/faq) other apps to run its command this way.
+
+<Callout type="warn" title="Avoid signing in to these plans directly">
+  Chef can also sign in to Antigravity or an Anthropic plan itself, but that breaks the provider's
+  terms of service, and they may suspend your access. API keys aren't affected.
+</Callout>
+
+## Put your models in order
+
+The first model in **Model order** starts new conversations. The others are fallbacks. Within a provider, Chef uses your accounts from top to bottom.
+
+These switches decide **what happens when a quota runs out**. All three are on by default:
+
+- **Switch to the next account**: keeps the same model on your next account with that provider.
+- **Then switch to the next model**: moves down the model order. When it is off, the conversation waits for a quota to reset.
+- **Keep accounts billed per use for last**: uses your plans first, and asks before it spends on a key billed per use.
+
+## Auto effort
+
+With **Auto**, a classifier model reads each request and decides how much thinking it needs. It is available on the first model in your order, once one of your providers has a classifier model. **Auto effort limit** sets the highest level it can choose.

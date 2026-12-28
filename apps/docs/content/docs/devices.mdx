@@ -1,0 +1,46 @@
+---
+title: Phones and other computers
+description: Follow and direct your missions from another device.
+---
+
+Chef works on one or more computers, its **servers**, and you can use them from any device you pair. **Settings > Connections** lists both. Devices connect straight to the server, with nothing in between.
+
+## Before you start
+
+The two machines need a private way to reach each other. Use one of these:
+
+- the same [Tailscale](https://tailscale.com) or [NetBird](https://netbird.io) network
+- your own https address
+
+## Use Chef from your phone
+
+You need Android 7 or later.
+
+1. On the phone, download [`Chef-android.apk`](https://github.com/suiramdev/chef/releases/latest/download/Chef-android.apk), open it, and allow your browser to install apps when Android asks.
+2. On the computer, open **Settings > Connections** and choose **Pair a device**. The first time, say how devices reach the computer.
+3. In the phone app, open **Servers**, tap **+** and scan the code.
+
+To update the app, install the newer APK over the old one. Your paired servers stay.
+
+The app refuses plain Wi-Fi addresses such as `192.168.1.20`, because they aren't encrypted.
+
+## Use another computer
+
+1. On the computer that does the work, choose **Pair a device**, then **Copy link**. On a server without a screen, run `chef-daemon pair`.
+2. On the computer in front of you, open **Settings > Connections**, choose **Add server** and paste the link.
+3. Check the details, then add it.
+
+Its missions appear in your sidebar. A mission stays on the server it started on.
+
+## Choose what a device can do
+
+| Access           | What it allows                                                      |
+| ---------------- | ------------------------------------------------------------------- |
+| Only read        | See missions, diffs, pull requests and usage                        |
+| Read and operate | Also send prompts, approve, start and stop missions, and edit files |
+| Full access      | Everything, including Git, the terminal and settings                |
+| Custom           | Each permission on its own                                          |
+
+New devices get **Read and operate**. To change it, pair the device again from its row in **Settings > Connections**.
+
+A code works once and expires after a few minutes. Every paired device sees every mission on the server.

@@ -1,5 +1,7 @@
 export const repository = "https://github.com/suiramdev/chef";
 
+export const docs = `${import.meta.env.BASE_URL}docs/`;
+
 export const license = `${repository}/blob/main/LICENSE`;
 
 export const pi = "https://pi.dev";
