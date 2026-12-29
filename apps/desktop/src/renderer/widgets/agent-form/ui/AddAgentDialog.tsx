@@ -5,35 +5,13 @@ import {
   botNameLimit,
   botTitleLimit,
 } from "@chef/domain";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@chef/ui/components/alert-dialog";
-import { Button } from "@chef/ui/components/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@chef/ui/components/dialog";
 import { FieldGroup } from "@chef/ui/components/field";
-import { Skeleton } from "@chef/ui/components/skeleton";
-import { Spinner } from "@chef/ui/components/spinner";
-import { Switch } from "@chef/ui/components/switch";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-import { AgentAvatarBadge } from "../../../shared/ui/agent-avatar";
-import { CommandError } from "../../../shared/ui/command-error";
-import { SettingsCard, SettingsRow } from "../../../shared/ui/settings-card";
+import { SettingsCard } from "../../../shared/ui/settings-card";
 import { useAddAgentStore } from "../model/add-agent";
 import {
   useConnectorChoices,
@@ -51,16 +29,19 @@ import {
   type AgentEditor,
   type TextField,
 } from "../model/editor";
+import { editorId, lastStep, stepFocus } from "../model/steps";
+import {
+  AddAgentDialogView,
+  AlwaysAskRowView,
+  EmptyChoicesView,
+  FailedSkillsView,
+  IdentityStepView,
+  LoadingSkillsView,
+} from "./AddAgentDialogView";
 import { AvatarOptions, randomAvatar, RandomAvatarButton } from "./AvatarPicker";
-import { CheckList, SkillsError } from "./CheckList";
+import { CheckList } from "./CheckList";
 import { ModelRows } from "./ModelRows";
 import { TextInput } from "./TextInput";
-
-const editorId = "new-agent";
-
-const steps = ["Who it is", "What it does", "What it can use"] as const;
-
-const lastStep = steps.length - 1;
 
 const capabilityKeys = [
   "model",
@@ -70,10 +51,6 @@ const capabilityKeys = [
   "skills",
   "mcpServers",
 ] as const;
-
-const stepPanelId = (step: number) => `${editorId}-step-${step}`;
-
-const stepFocus = [`${editorId}-name`, `${editorId}-description`, stepPanelId(lastStep)] as const;
 
 export function AddAgentDialog() {
   const { view } = useDesktopState();
@@ -232,125 +209,31 @@ function NewAgent() {
   }
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && leave()}>
-      <DialogContent
-        size="lg"
-        className="flex h-152 max-h-full flex-col"
-        showCloseButton={!busy}
-        initialFocus={() => document.getElementById(stepFocus[0])}
-      >
-        <form
-          noValidate
-          aria-label="Add agent"
-          className="flex min-h-0 flex-1 flex-col gap-4"
-          onSubmit={submit}
-        >
-          <DialogHeader>
-            <DialogTitle>Add agent</DialogTitle>
-          </DialogHeader>
-          <StepProgress current={step} />
-          <div
-            key={step}
-            id={stepPanelId(step)}
-            role="group"
-            aria-label={`${steps[step]}, step ${step + 1} of ${steps.length}`}
-            tabIndex={-1}
-            className="-mx-6 min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-1 outline-none"
-          >
-            {step === 0 && <IdentityStep editor={editor} />}
-            {step === 1 && <PurposeStep editor={editor} />}
-            {step === 2 && <CapabilitiesStep editor={editor} />}
-          </div>
-          {failure && <CommandError message={failure} />}
-          <DialogFooter>
-            {step === 0 ? (
-              <Button type="button" variant="outline" onClick={leave}>
-                Cancel
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                variant="ghost"
-                className="sm:mr-auto"
-                disabled={busy}
-                onClick={() => goTo(step - 1)}
-              >
-                Back
-              </Button>
-            )}
-            {step === 1 && (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={busy}
-                aria-busy={busy || undefined}
-                onClick={() => void create()}
-              >
-                {busy && <Spinner data-icon="inline-start" aria-hidden />}
-                {busy ? "Adding…" : customized ? "Add agent" : "Use defaults and add"}
-              </Button>
-            )}
-            <Button
-              type="submit"
-              disabled={busy}
-              aria-busy={(busy && step === lastStep) || undefined}
-              onClick={(event) => {
-                if (event.detail > 1) event.preventDefault();
-              }}
-            >
-              {busy && step === lastStep && <Spinner data-icon="inline-start" aria-hidden />}
-              {step < lastStep ? "Next" : busy ? "Adding…" : "Add agent"}
-            </Button>
-          </DialogFooter>
-        </form>
-        <AlertDialog open={discarding} onOpenChange={setDiscarding}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Discard this agent?</AlertDialogTitle>
-              <AlertDialogDescription>What you filled in will be lost.</AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Keep editing</AlertDialogCancel>
-              <Button
-                type="button"
-                variant="destructive"
-                onClick={() => {
-                  setDiscarding(false);
-                  close();
-                }}
-              >
-                Discard
-              </Button>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function StepProgress({ current }: { current: number }) {
-  return (
-    <ol aria-label="Steps" className="grid grid-cols-3 gap-2">
-      {steps.map((label, index) => (
-        <li
-          key={label}
-          aria-current={index === current ? "step" : undefined}
-          className="space-y-2 text-xs text-muted-foreground aria-[current=step]:font-medium aria-[current=step]:text-foreground"
-        >
-          <span
-            aria-hidden="true"
-            className={`block h-0.5 rounded-full transition-colors duration-150 motion-reduce:transition-none ${index <= current ? "bg-primary" : "bg-border"}`}
-          />
-          <span className="block">{label}</span>
-        </li>
-      ))}
-    </ol>
+    <AddAgentDialogView
+      open={open}
+      step={step}
+      busy={busy}
+      customized={customized}
+      failure={failure}
+      discarding={discarding}
+      onLeave={leave}
+      onBack={() => goTo(step - 1)}
+      onCreate={() => void create()}
+      onSubmit={submit}
+      onDiscardingChange={setDiscarding}
+      onDiscard={() => {
+        setDiscarding(false);
+        close();
+      }}
+    >
+      {step === 0 && <IdentityStep editor={editor} />}
+      {step === 1 && <PurposeStep editor={editor} />}
+      {step === 2 && <CapabilitiesStep editor={editor} />}
+    </AddAgentDialogView>
   );
 }
 
 function IdentityStep({ editor }: { editor: AgentEditor }) {
-  const labelId = useId();
   const taken = useTakenAvatars();
   const choice = {
     value: editor.value.avatar,
@@ -359,42 +242,27 @@ function IdentityStep({ editor }: { editor: AgentEditor }) {
   };
 
   return (
-    <>
-      <div className="flex items-start gap-4">
-        <AgentAvatarBadge
-          avatar={editor.value.avatar}
-          mood="idle"
-          large
-          className="size-18 shrink-0"
-        />
-        <FieldGroup>
-          <TextInput
-            editor={editor}
-            field="name"
-            label="Name"
-            hint="What you type after @ to address it."
-            maxLength={botNameLimit}
-            placeholder="For example, Dev"
-          />
-          <TextInput
-            editor={editor}
-            field="title"
-            label="Title"
-            maxLength={botTitleLimit}
-            placeholder="For example, Software developer"
-          />
-        </FieldGroup>
-      </div>
-      <div role="group" aria-labelledby={labelId} className="space-y-2">
-        <div className="flex items-center justify-between gap-4">
-          <span id={labelId} className="text-sm font-medium">
-            Avatar
-          </span>
-          <RandomAvatarButton {...choice} taken={taken} />
-        </div>
-        <AvatarOptions {...choice} />
-      </div>
-    </>
+    <IdentityStepView
+      avatar={editor.value.avatar}
+      randomize={<RandomAvatarButton {...choice} taken={taken} />}
+      options={<AvatarOptions {...choice} />}
+    >
+      <TextInput
+        editor={editor}
+        field="name"
+        label="Name"
+        hint="What you type after @ to address it."
+        maxLength={botNameLimit}
+        placeholder="For example, Dev"
+      />
+      <TextInput
+        editor={editor}
+        field="title"
+        label="Title"
+        maxLength={botTitleLimit}
+        placeholder="For example, Software developer"
+      />
+    </IdentityStepView>
   );
 }
 
@@ -431,33 +299,22 @@ function summaryOf({ items, picked }: Choices, none = "None") {
   return count === 0 ? none : `${count} of ${items.length}`;
 }
 
-const emptyList = "border-t px-4 py-3 text-sm text-muted-foreground";
-
 function CapabilitiesStep({ editor }: { editor: AgentEditor }) {
   const { load, refresh } = useInstalledSkills();
   const projects = useProjectChoices(editor);
   const skills = useSkillChoices(editor, load);
   const connectors = useConnectorChoices(editor);
-  const alwaysAsk = `${editor.id}-always-ask`;
 
   return (
     <>
       <SettingsCard>
         <ModelRows editor={editor} />
-        <SettingsRow
-          title={<label htmlFor={alwaysAsk}>Always ask before acting</label>}
-          description={
-            <span id={`${alwaysAsk}-hint`}>Even when the mission approves automatically.</span>
-          }
-        >
-          <Switch
-            id={alwaysAsk}
-            checked={editor.value.approvalMode === "ask"}
-            disabled={editor.disabled}
-            aria-describedby={`${alwaysAsk}-hint`}
-            onCheckedChange={(checked) => editor.change({ approvalMode: checked ? "ask" : "auto" })}
-          />
-        </SettingsRow>
+        <AlwaysAskRowView
+          id={`${editor.id}-always-ask`}
+          checked={editor.value.approvalMode === "ask"}
+          disabled={editor.disabled}
+          onCheckedChange={(checked) => editor.change({ approvalMode: checked ? "ask" : "auto" })}
+        />
       </SettingsCard>
       <SettingsCard>
         <CheckList
@@ -467,7 +324,7 @@ function CapabilitiesStep({ editor }: { editor: AgentEditor }) {
           summary={summaryOf(projects, "Only outside projects")}
         >
           {projects.items.length === 0 ? (
-            <p className={emptyList}>No projects yet. It will work in the ones you add.</p>
+            <EmptyChoicesView>No projects yet. It will work in the ones you add.</EmptyChoicesView>
           ) : undefined}
         </CheckList>
         <CheckList
@@ -483,15 +340,11 @@ function CapabilitiesStep({ editor }: { editor: AgentEditor }) {
           }
         >
           {load.status === "loading" ? (
-            <div aria-busy="true" aria-label="Loading skills" className="border-t p-4">
-              <Skeleton className="h-4 w-40" />
-            </div>
+            <LoadingSkillsView />
           ) : load.status === "error" ? (
-            <div className="border-t p-3">
-              <SkillsError message={load.message} onRetry={() => void refresh()} />
-            </div>
+            <FailedSkillsView message={load.message} onRetry={() => void refresh()} />
           ) : skills.items.length === 0 ? (
-            <p className={emptyList}>No skills yet. Add one from the Marketplace.</p>
+            <EmptyChoicesView>No skills yet. Add one from the Marketplace.</EmptyChoicesView>
           ) : undefined}
         </CheckList>
         <CheckList
@@ -501,7 +354,7 @@ function CapabilitiesStep({ editor }: { editor: AgentEditor }) {
           summary={connectors.items.length === 0 ? "None" : summaryOf(connectors)}
         >
           {connectors.items.length === 0 ? (
-            <p className={emptyList}>No connectors yet. Add one from the Marketplace.</p>
+            <EmptyChoicesView>No connectors yet. Add one from the Marketplace.</EmptyChoicesView>
           ) : undefined}
         </CheckList>
       </SettingsCard>

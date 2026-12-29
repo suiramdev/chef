@@ -383,6 +383,38 @@
   }
 }
 
+@utility animate-typing-dot {
+  animation: typing-dot 1.2s ease-in-out infinite both;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation-name: typing-dot-still;
+  }
+}
+
+@keyframes typing-dot {
+  0%,
+  60%,
+  100% {
+    transform: none;
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+
+@keyframes typing-dot-still {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+
 .speck {
   width: 10px;
   height: 10px;

@@ -1,8 +1,6 @@
 import { type Bot, isThreadUnread, missionActivityStatuses } from "@chef/domain";
 import { router } from "expo-router";
-import { StyleSheet, View } from "react-native";
 
-import { themed } from "../../lib/theme";
 import { environments, type EnvironmentView } from "../../model/environments";
 import {
   allows,
@@ -11,16 +9,11 @@ import {
   useEnvironments,
   useSettingsServer,
 } from "../../model/use-environments";
+import { AgentRowView, AgentServerView, AgentsView } from "../../screens/tabs/agents-view";
 import { BotAvatar } from "../../ui/avatar";
-import { Button, IconButton, Speck } from "../../ui/controls";
-import { Banner, Empty } from "../../ui/feedback";
-import { PlainRows, Row, SectionHeader } from "../../ui/list";
-import { LargeTitle, Screen } from "../../ui/screen";
 import { Welcome } from "../../ui/welcome";
 
 type State = { readonly kind: "waiting" | "working" | "unread" | "idle"; readonly text: string };
-
-const specks = { waiting: "attention", working: "busy", unread: "unread" } as const;
 
 export function agentState({ snapshot }: EnvironmentView, bot: Bot): State {
   if (!snapshot) return { kind: "idle", text: bot.title };
@@ -50,7 +43,6 @@ export function agentState({ snapshot }: EnvironmentView, bot: Bot): State {
 }
 
 export default function AgentsScreen() {
-  const styles = useStyles();
   const all = useEnvironments();
   const target = useSettingsServer();
 
@@ -68,77 +60,40 @@ export default function AgentsScreen() {
     });
 
   return (
-    <Screen
-      tabs
+    <AgentsView
+      empty={servers.length === 0}
       onRefresh={() => void environments.refreshAll()}
-      header={
-        <LargeTitle
-          title="Agents"
-          actions={
-            allows(target, "admin") ? (
-              <IconButton icon="add" label="Add an agent" onPress={add} />
-            ) : null
-          }
-        />
-      }
+      onAdd={allows(target, "admin") ? add : undefined}
+      onBrowse={() => router.push("/marketplace")}
     >
-      {servers.length === 0 ? (
-        <Empty
-          icon="chef-hat"
-          title="No agents yet"
-          detail="An agent is a teammate with one job. Mention it with @ in a mission."
-        />
-      ) : null}
       {servers.map(({ environment, bots }) => (
-        <View key={environment.key}>
-          {all.length > 1 ? <SectionHeader title={environment.label} count={bots.length} /> : null}
-          <PlainRows>
-            {bots.map((bot) => {
-              const state = agentState(environment, bot);
+        <AgentServerView
+          key={environment.key}
+          title={all.length > 1 ? environment.label : null}
+          count={bots.length}
+        >
+          {bots.map((bot) => {
+            const state = agentState(environment, bot);
 
-              return (
-                <Row
-                  key={bot.id}
-                  media={<BotAvatar bot={bot} size={44} />}
-                  title={bot.name}
-                  detail={state.text}
-                  detailLines={2}
-                  tone={environment.state === "connected" ? "default" : "dim"}
-                  control={state.kind === "idle" ? undefined : <Speck state={specks[state.kind]} />}
-                  trail="forward"
-                  onPress={() =>
-                    router.push({
-                      pathname: "/env/[environmentId]/agent/[botId]",
-                      params: { environmentId: environmentParam(environment), botId: bot.id },
-                    })
-                  }
-                />
-              );
-            })}
-          </PlainRows>
-        </View>
+            return (
+              <AgentRowView
+                key={bot.id}
+                avatar={<BotAvatar bot={bot} size={44} />}
+                name={bot.name}
+                state={state.kind}
+                text={state.text}
+                connected={environment.state === "connected"}
+                onPress={() =>
+                  router.push({
+                    pathname: "/env/[environmentId]/agent/[botId]",
+                    params: { environmentId: environmentParam(environment), botId: bot.id },
+                  })
+                }
+              />
+            );
+          })}
+        </AgentServerView>
       ))}
-      <View style={styles.banner}>
-        <Banner
-          title="Need another specialist?"
-          detail="The Marketplace has agents ready to install."
-          icon="store"
-          action={
-            <Button
-              label="Browse"
-              size="sm"
-              tone="secondary"
-              onPress={() => router.push("/marketplace")}
-            />
-          }
-        />
-      </View>
-    </Screen>
+    </AgentsView>
   );
 }
-
-const useStyles = themed(() =>
-  StyleSheet.create({
-    banner: { paddingHorizontal: 16, paddingTop: 18 },
-  }),
-);

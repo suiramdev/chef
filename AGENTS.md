@@ -4,7 +4,7 @@
 
 - Chef is the product. Implemented sources and workspace scripts establish what currently works; [GitHub Issues](https://github.com/suiramdev/chef/issues) hold what is planned.
 - Trace the owning runtime and user-visible path before adding modules. Build one usable vertical slice at a time; introduce packages and UI layers only when they have real consumers.
-- Verify changes through the actual surface. UI primitives use the shared package's Storybook stories; use the repository's scripts rather than commands copied from another project.
+- Verify changes through the actual surface. Components have Storybook stories in the workspace that owns them; use the repository's scripts rather than commands copied from another project.
 
 ## How much to check
 
@@ -30,29 +30,33 @@ Read the guide matching the change before editing; follow its links only when th
 | Module ownership, imports, packages, protocol boundaries, or frontend slices       | [Architecture](docs/agents/architecture.md) |
 | Toolchain, TypeScript contracts, Effect, daemon, PTY, persistence, agents, or logs | [Technologies](docs/agents/technology.md)   |
 | Desktop screens, components, panels, Zustand, or visible UI behavior               | [UI](docs/agents/ui.md)                     |
+| Components or their stories, on any platform                                       | [Storybook](docs/storybook.md)              |
 | Behavior changes, regressions, test fixtures, or verification                      | [Testing](docs/agents/testing.md)           |
 
 ## Rules and what enforces them
 
 When an agent repeats a mistake, give the rule an enforcer here (architecture, type, lint, test) rather than more prose. "Review" means nothing fails when the rule is skipped.
 
-| Rule                                                                                                                   | Source                                      | Enforced by                                                         |
-| ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------- |
-| Workspaces import each other only through declared `exports`; no cross-workspace relative paths; app/package direction | [Architecture](docs/agents/architecture.md) | `tooling/check-imports.mjs` (`bun run lint`)                        |
-| Renderer slices import lower FSD layers only, through the slice `index.ts`                                             | [Architecture](docs/agents/architecture.md) | Steiger (`bun run check:slices`)                                    |
-| `@chef/ui` primitives as shipped: no restyle beyond layout, raw colors, arbitrary values or inline styles              | [UI](docs/agents/ui.md)                     | `@shadcn/lint` in `oxlint.config.mjs`                               |
-| No comments; `SAFETY:` only on the unsafe code it justifies                                                            | `oxlint.config.mjs`                         | `oxslop/no-comments`, `chef-safety/safety-needs-unsafe-code` (#328) |
-| Every type assertion carries a `SAFETY:` comment                                                                       | `oxlint.config.mjs`                         | `oxslop/require-safety-comment-for-type-assertion`                  |
-| Formatting                                                                                                             | [Testing](docs/agents/testing.md)           | `oxfmt` (`bun run format:check`)                                    |
-| Every release has a thumbnail in the Announcements style and user-facing notes in `releases/<version>/`                | [Releasing](docs/releasing.md)              | `tooling/release/check.mjs` (`bun run lint`, `release.yml`)         |
-| Lint and format pass before a commit, not in a fix-up commit                                                           | this file                                   | lefthook `pre-commit` (#329)                                        |
-| Daemon tests take `bun build` externals from the daemon build script                                                   | this file                                   | `apps/daemon/tests/node-externals.test.ts` (#330)                   |
-| Effect Schema is the source of truth; decode at every boundary                                                         | [Technology](docs/agents/technology.md)     | `bun run typecheck` for derived types; decoding is review           |
-| Never mirror daemon data in Zustand                                                                                    | [UI](docs/agents/ui.md)                     | Review                                                              |
-| Tests use no fixed sleeps                                                                                              | [Testing](docs/agents/testing.md)           | Review (desktop e2e still has `waitForTimeout` calls)               |
-| UI text is English                                                                                                     | [UI](docs/agents/ui.md)                     | Review                                                              |
-| `docs/agents/*.md` are edited only by the repository owner                                                             | this file                                   | Review                                                              |
-| Screenshots are attached to PRs, never committed; release thumbnails are committed                                     | this file                                   | Review                                                              |
+| Rule                                                                                                                               | Source                                      | Enforced by                                                         |
+| ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------------- |
+| Workspaces import each other only through declared `exports`; no cross-workspace relative paths; app/package direction             | [Architecture](docs/agents/architecture.md) | `tooling/check-imports.mjs` (`bun run lint`)                        |
+| Renderer slices import lower FSD layers only, through the slice `index.ts`                                                         | [Architecture](docs/agents/architecture.md) | Steiger (`bun run check:slices`)                                    |
+| Plug-ins can override every component, function and button of the interface, outside the recovery core                             | [Plug-ins](docs/plugins.md)                 | `packages/plugin-sdk/build/check.mjs` (`bun run lint`)              |
+| `@chef/ui` primitives as shipped: no restyle beyond layout, raw colors, arbitrary values or inline styles                          | [UI](docs/agents/ui.md)                     | `@shadcn/lint` in `oxlint.config.mjs`                               |
+| No comments; `SAFETY:` only on the unsafe code it justifies                                                                        | `oxlint.config.mjs`                         | `oxslop/no-comments`, `chef-safety/safety-needs-unsafe-code` (#328) |
+| A story never contains or builds mock data: no mocked module, fixture, Chef record or list of objects. Split the component instead | [Storybook](docs/storybook.md)              | `chef-stories/no-mocks` in `tooling/lint/story-mocks.mjs`           |
+| Every component has a story, itself or through its view                                                                            | [Storybook](docs/storybook.md)              | `tooling/story-coverage.mjs` (`bun run lint`)                       |
+| Every type assertion carries a `SAFETY:` comment                                                                                   | `oxlint.config.mjs`                         | `oxslop/require-safety-comment-for-type-assertion`                  |
+| Formatting                                                                                                                         | [Testing](docs/agents/testing.md)           | `oxfmt` (`bun run format:check`)                                    |
+| Every release has a thumbnail in the Announcements style and user-facing notes in `releases/<version>/`                            | [Releasing](docs/releasing.md)              | `tooling/release/check.mjs` (`bun run lint`, `release.yml`)         |
+| Lint and format pass before a commit, not in a fix-up commit                                                                       | this file                                   | lefthook `pre-commit` (#329)                                        |
+| Daemon tests take `bun build` externals from the daemon build script                                                               | this file                                   | `apps/daemon/tests/node-externals.test.ts` (#330)                   |
+| Effect Schema is the source of truth; decode at every boundary                                                                     | [Technology](docs/agents/technology.md)     | `bun run typecheck` for derived types; decoding is review           |
+| Never mirror daemon data in Zustand                                                                                                | [UI](docs/agents/ui.md)                     | Review                                                              |
+| Tests use no fixed sleeps                                                                                                          | [Testing](docs/agents/testing.md)           | Review (desktop e2e still has `waitForTimeout` calls)               |
+| UI text is English                                                                                                                 | [UI](docs/agents/ui.md)                     | Review                                                              |
+| `docs/agents/*.md` are edited only by the repository owner                                                                         | this file                                   | Review                                                              |
+| Screenshots are attached to PRs, never committed, except in `docs/tutorial/images/`; release thumbnails are committed              | this file                                   | Review                                                              |
 
 ## Agent skills
 
@@ -66,7 +70,7 @@ Issues and specs live in GitHub Issues for `suiramdev/chef`. Before reading or p
 
 ### Pull requests
 
-- Attach screenshots with `gh pr create --attach <file>`, `gh pr edit --attach` or `gh pr comment --attach` ([Attaching files with GitHub CLI](https://docs.github.com/en/github-cli/github-cli/attaching-files-with-github-cli)). Never commit images or push a branch to host them.
+- Attach screenshots with `gh pr create --attach <file>`, `gh pr edit --attach` or `gh pr comment --attach` ([Attaching files with GitHub CLI](https://docs.github.com/en/github-cli/github-cli/attaching-files-with-github-cli)). Never commit images or push a branch to host them. The one exception for screenshots is `docs/tutorial/images/`, for the pictures the tutorial shows.
 
 ### Triage
 

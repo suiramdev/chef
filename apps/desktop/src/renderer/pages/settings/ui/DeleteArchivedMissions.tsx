@@ -1,23 +1,10 @@
 import { plural } from "@chef/client-runtime/plural";
 import type { Mission } from "@chef/domain";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogMedia,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@chef/ui/components/alert-dialog";
-import { Button } from "@chef/ui/components/button";
-import { Spinner } from "@chef/ui/components/spinner";
-import { IconDelete } from "@pixilui/icons/react/delete";
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, useBusyMissionIds, userMessage } from "../../../shared/api";
+import { DeleteArchivedMissionsView, DeleteFormView } from "./DeleteArchivedMissionsView";
 
 export function DeleteArchivedMissions({
   missions,
@@ -33,24 +20,17 @@ export function DeleteArchivedMissions({
   const [open, setOpen] = useState(false);
 
   return (
-    <AlertDialog open={open} onOpenChange={(next) => !pending && setOpen(next)}>
-      <AlertDialogTrigger
-        render={<Button type="button" variant="destructive" size="sm" disabled={pending} />}
-      >
-        Delete
-      </AlertDialogTrigger>
-      <AlertDialogContent>
-        <DeleteForm
-          missions={missions}
-          pending={pending}
-          onPendingChange={onPendingChange}
-          onDone={() => {
-            setOpen(false);
-            onDeleted();
-          }}
-        />
-      </AlertDialogContent>
-    </AlertDialog>
+    <DeleteArchivedMissionsView open={open} pending={pending} onOpenChange={setOpen}>
+      <DeleteForm
+        missions={missions}
+        pending={pending}
+        onPendingChange={onPendingChange}
+        onDone={() => {
+          setOpen(false);
+          onDeleted();
+        }}
+      />
+    </DeleteArchivedMissionsView>
   );
 }
 
@@ -75,9 +55,7 @@ function DeleteForm({
     0,
   );
 
-  async function remove(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-
+  async function remove() {
     const [first, ...rest] = deletable.map((mission) => mission.id);
 
     if (first === undefined || pending) return;
@@ -98,38 +76,15 @@ function DeleteForm({
     toast.success(`${plural(count, "archived mission")} deleted`);
   }
 
-  const description =
-    count === 0
-      ? `The selected ${missions.length === 1 ? "mission is" : "missions are"} still running. Stop ${
-          missions.length === 1 ? "it" : "them"
-        } first.`
-      : `Deletes ${plural(count, "mission")} and their conversations${
-          worktrees > 0 ? `, plus uncommitted changes in ${plural(worktrees, "worktree")}` : ""
-        }. Branches and your repository checkouts stay on disk. This can’t be undone.${
-          running > 0 ? ` ${plural(running, "running mission")} will be kept.` : ""
-        }`;
-
   return (
-    <form className="contents" onSubmit={(event) => void remove(event)}>
-      <AlertDialogHeader>
-        <AlertDialogMedia>
-          <IconDelete />
-        </AlertDialogMedia>
-        <AlertDialogTitle>Delete {plural(missions.length, "archived mission")}?</AlertDialogTitle>
-        <AlertDialogDescription aria-live="polite">{description}</AlertDialogDescription>
-      </AlertDialogHeader>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
-      <AlertDialogFooter>
-        <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-        <Button type="submit" variant="destructive" disabled={count === 0 || pending}>
-          {pending && <Spinner aria-hidden />}
-          {count === 0 ? "Delete" : `Delete ${plural(count, "mission")}`}
-        </Button>
-      </AlertDialogFooter>
-    </form>
+    <DeleteFormView
+      selected={missions.length}
+      count={count}
+      running={running}
+      worktrees={worktrees}
+      pending={pending}
+      error={error}
+      onDelete={() => void remove()}
+    />
   );
 }

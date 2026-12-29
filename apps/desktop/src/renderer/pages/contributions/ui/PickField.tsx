@@ -1,4 +1,3 @@
-import type { Mission } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import {
   Combobox,
@@ -76,12 +75,12 @@ export function PickField({
   );
 }
 
-export function BranchOption({ branch, mission }: { branch: string; mission?: Mission }) {
+export function BranchOption({ branch, missionName }: { branch: string; missionName?: string }) {
   return (
     <span className="flex min-w-0 flex-1 items-baseline gap-2">
       <span className="truncate font-mono text-xs">{branch}</span>
-      {mission && (
-        <span className="min-w-0 truncate text-xs text-muted-foreground">{mission.name}</span>
+      {missionName !== undefined && (
+        <span className="min-w-0 truncate text-xs text-muted-foreground">{missionName}</span>
       )}
     </span>
   );

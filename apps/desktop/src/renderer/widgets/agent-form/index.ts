@@ -16,6 +16,7 @@ export {
 } from "./model/editor";
 export { AddAgentDialog } from "./ui/AddAgentDialog";
 export { AvatarPicker } from "./ui/AvatarPicker";
-export { CheckList, SkillsError } from "./ui/CheckList";
+export { CheckList } from "./ui/CheckList";
+export { SkillsError } from "./ui/CheckListView";
 export { ModelRows } from "./ui/ModelRows";
 export { TextInput } from "./ui/TextInput";

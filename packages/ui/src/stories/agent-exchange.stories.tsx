@@ -6,7 +6,7 @@ import {
 } from "@chef/ui/components/agent-exchange";
 import { Button } from "@chef/ui/components/button";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { expect, userEvent, waitFor } from "storybook/test";
 
 function Bot({ color, ink = "#fff" }: { color: string; ink?: string }) {
@@ -19,99 +19,141 @@ function Bot({ color, ink = "#fff" }: { color: string; ink?: string }) {
   );
 }
 
-type Agent = { name: string; avatar: ReactNode };
+const longName = "Principal-Release-Coordinator-For-The-Northern-Pantry-Renovation";
 
-const lead: Agent = { name: "Lead", avatar: <Bot color="#6366f1" /> };
-const reviewer: Agent = { name: "Reviewer", avatar: <Bot color="#f59e0b" ink="#3b2304" /> };
+type Sender = "lead" | "reviewer" | "coordinator";
 
-const longNamed: Agent = {
-  name: "Principal-Release-Coordinator-For-The-Northern-Pantry-Renovation",
-  avatar: <Bot color="#10b981" ink="#03291c" />,
+const names: Record<Sender, string> = {
+  lead: "Lead",
+  reviewer: "Reviewer",
+  coordinator: longName,
 };
 
-type Sent = { from: Agent; to: Agent; time: string; text: string };
+function SenderAvatar({ sender }: { sender: Sender }) {
+  if (sender === "lead") return <Bot color="#6366f1" />;
+  if (sender === "reviewer") return <Bot color="#f59e0b" ink="#3b2304" />;
 
-const shortExchange: Sent[] = [
-  { from: lead, to: reviewer, time: "10:42", text: "Is the pantry hinge safe?" },
-];
-
-const longExchange: Sent[] = Array.from({ length: 12 }, (_, index) => {
-  const forward = index % 2 === 0;
-
-  return {
-    from: forward ? lead : longNamed,
-    to: forward ? longNamed : lead,
-    time: `10:${String(40 + index).padStart(2, "0")}`,
-    text: forward
-      ? `Round ${index / 2 + 1}: can you check the shelf brackets against the plan before the carpenter arrives tomorrow morning, and say which ones need replacing?`
-      : `Round ${(index + 1) / 2}: checked. Brackets 3 and 7 are loose; the rest hold. A long unbroken token for wrapping: pantry-shelf-bracket-inventory-revision-2026-final-final-v3.`,
-  };
-});
-
-const names = (sent: ReadonlyArray<Sent>) => [
-  ...new Map(
-    sent.flatMap((item) => [item.from, item.to]).map((agent) => [agent.name, agent]),
-  ).values(),
-];
-
-function summary(sent: ReadonlyArray<Sent>): string {
-  const [only] = sent;
-
-  if (sent.length === 1 && only) return `${only.from.name} messaged ${only.to.name}`;
-  const people = names(sent).map((agent) => agent.name);
-
-  return `${sent.length} messages between ${people.slice(0, -1).join(", ")} and ${people.at(-1)}`;
+  return <Bot color="#10b981" ink="#03291c" />;
 }
 
-function Exchange({ sent, defaultOpen }: { sent: ReadonlyArray<Sent>; defaultOpen?: boolean }) {
-  const label = summary(sent);
+function Sent({
+  from,
+  to,
+  time,
+  children,
+}: {
+  from: Sender;
+  to: Sender;
+  time: string;
+  children: ReactNode;
+}) {
+  return (
+    <AgentExchangeMessage
+      avatar={<SenderAvatar sender={from} />}
+      sender={names[from]}
+      recipient={names[to]}
+      time={<time>{time}</time>}
+    >
+      <p>{children}</p>
+    </AgentExchangeMessage>
+  );
+}
 
+function Exchange({
+  label,
+  between,
+  defaultOpen,
+  children,
+}: {
+  label: string;
+  between: Sender[];
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
   return (
     <AgentExchange defaultOpen={defaultOpen}>
       <AgentExchangeTrigger
-        avatars={names(sent).map((agent) => (
-          <span key={agent.name}>{agent.avatar}</span>
+        avatars={between.map((sender) => (
+          <span key={sender}>
+            <SenderAvatar sender={sender} />
+          </span>
         ))}
       >
         {label}
       </AgentExchangeTrigger>
-      <AgentExchangeContent aria-label={label}>
-        {sent.map((item) => (
-          <AgentExchangeMessage
-            key={`${item.time}-${item.from.name}`}
-            avatar={item.from.avatar}
-            sender={item.from.name}
-            recipient={item.to.name}
-            time={<time>{item.time}</time>}
-          >
-            <p>{item.text}</p>
-          </AgentExchangeMessage>
-        ))}
-      </AgentExchangeContent>
+      <AgentExchangeContent aria-label={label}>{children}</AgentExchangeContent>
     </AgentExchange>
   );
 }
 
+function ShortExchange({ defaultOpen }: { defaultOpen?: boolean }) {
+  return (
+    <Exchange
+      label="Lead messaged Reviewer"
+      between={["lead", "reviewer"]}
+      defaultOpen={defaultOpen}
+    >
+      <Sent from="lead" to="reviewer" time="10:42">
+        Is the pantry hinge safe?
+      </Sent>
+    </Exchange>
+  );
+}
+
+function TwelveMessages({ defaultOpen }: { defaultOpen?: boolean }) {
+  return (
+    <Exchange
+      label={`12 messages between Lead and ${longName}`}
+      between={["lead", "coordinator"]}
+      defaultOpen={defaultOpen}
+    >
+      {[1, 2, 3, 4, 5, 6].map((round) => (
+        <Fragment key={round}>
+          <Sent from="lead" to="coordinator" time={`10:${38 + round * 2}`}>
+            Round {round}: can you check the shelf brackets against the plan before the carpenter
+            arrives tomorrow morning, and say which ones need replacing?
+          </Sent>
+          <Sent from="coordinator" to="lead" time={`10:${39 + round * 2}`}>
+            Round {round}: checked. Brackets 3 and 7 are loose; the rest hold. A long unbroken token
+            for wrapping: pantry-shelf-bracket-inventory-revision-2026-final-final-v3.
+          </Sent>
+        </Fragment>
+      ))}
+    </Exchange>
+  );
+}
+
 function LiveExchange() {
-  const [sent, setSent] = useState<Sent[]>(shortExchange);
+  const [replies, setReplies] = useState<string[]>([]);
 
   return (
     <div className="space-y-4">
-      <Exchange sent={sent} />
+      <Exchange
+        label={
+          replies.length === 0
+            ? "Lead messaged Reviewer"
+            : `${replies.length + 1} messages between Lead and Reviewer`
+        }
+        between={["lead", "reviewer"]}
+      >
+        <Sent from="lead" to="reviewer" time="10:42">
+          Is the pantry hinge safe?
+        </Sent>
+        {replies.map((reply, index) => (
+          <Sent
+            key={reply}
+            from={index % 2 === 0 ? "reviewer" : "lead"}
+            to={index % 2 === 0 ? "lead" : "reviewer"}
+            time={`10:${44 + index}`}
+          >
+            {reply}
+          </Sent>
+        ))}
+      </Exchange>
       <Button
         variant="outline"
         size="sm"
-        onClick={() =>
-          setSent((current) => [
-            ...current,
-            {
-              from: current.at(-1)?.from === lead ? reviewer : lead,
-              to: current.at(-1)?.from === lead ? lead : reviewer,
-              time: `10:${43 + current.length}`,
-              text: `Reply ${current.length + 1}`,
-            },
-          ])
-        }
+        onClick={() => setReplies((current) => [...current, `Reply ${current.length + 2}`])}
       >
         Deliver a message
       </Button>
@@ -145,7 +187,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Collapsed: Story = {
-  render: () => <Exchange sent={shortExchange} />,
+  render: () => <ShortExchange />,
   play: async ({ canvas }) => {
     const line = canvas.getByRole("button", { name: "Lead messaged Reviewer" });
 
@@ -160,7 +202,7 @@ export const Collapsed: Story = {
 };
 
 export const Expanded: Story = {
-  render: () => <Exchange sent={shortExchange} defaultOpen />,
+  render: () => <ShortExchange defaultOpen />,
   play: async ({ canvas }) => {
     const list = canvas.getByRole("list", { name: "Lead messaged Reviewer" });
 
@@ -172,9 +214,9 @@ export const Expanded: Story = {
 };
 
 export const LongExchange: Story = {
-  render: () => <Exchange sent={longExchange} />,
+  render: () => <TwelveMessages />,
   play: async ({ canvas }) => {
-    const name = `12 messages between Lead and ${longNamed.name}`;
+    const name = `12 messages between Lead and ${longName}`;
     const line = canvas.getByRole("button", { name });
 
     await expect(line).toHaveAttribute("aria-expanded", "false");
@@ -194,7 +236,7 @@ export const LongExchange: Story = {
 };
 
 export const LongExchangeExpanded: Story = {
-  render: () => <Exchange sent={longExchange} defaultOpen />,
+  render: () => <TwelveMessages defaultOpen />,
 };
 
 export const Live: Story = {

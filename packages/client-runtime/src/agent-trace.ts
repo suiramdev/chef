@@ -1,4 +1,11 @@
-import { agentMessageStopReason, subagentToolName, type ThreadStatus } from "@chef/domain";
+import {
+  agentMessageStopReason,
+  askMentionedAgentToolName,
+  listCredentialsToolName,
+  requestCredentialToolName,
+  subagentToolName,
+  type ThreadStatus,
+} from "@chef/domain";
 import { Match, Option, Schema } from "effect";
 
 import { effortLabels } from "./agent-models";
@@ -27,8 +34,6 @@ export type TraceKind =
   | "thought"
   | "narration"
   | "effort"
-  | "sent"
-  | "steered"
   | "mission"
   | "learned"
   | "notice"
@@ -46,8 +51,6 @@ export type TraceStep =
   | (StepBase & { kind: "thought"; text: string; duration: number | null })
   | (StepBase & { kind: "narration"; text: string })
   | (StepBase & { kind: "effort"; change: EffortChange })
-  | (StepBase & { kind: "sent"; text: string })
-  | (StepBase & { kind: "steered"; text: string })
   | (StepBase & { kind: "entry"; of: TraceKind; entry: FoldedEntry })
   | (StepBase & {
       kind: "tool";
@@ -114,6 +117,7 @@ const toolKinds: Record<string, TraceToolKind> = {
   update_tasks: "plan",
   skill: "skill",
   ask_agent: "agent",
+  [askMentionedAgentToolName]: "agent",
   message_agent: "message",
   message_mission: "message",
   show_ui: "interface",
@@ -134,6 +138,7 @@ const ToolMessage = Schema.Struct({
   message: Schema.optional(Schema.String),
   ask: Schema.optional(Schema.Boolean),
   title: Schema.optional(Schema.String),
+  credentials: Schema.optional(Schema.Array(Schema.Struct({ label: Schema.String }))),
 });
 
 const decodeToolMessage = Schema.decodeUnknownOption(Schema.fromJsonString(ToolMessage));
@@ -157,7 +162,10 @@ const titles: Record<
   web: () => ["Searching the web", "Searched the web"],
   plan: () => ["Updating the plan", "Updated the plan"],
   skill: () => ["Loading a skill", "Loaded a skill"],
-  agent: () => ["Asking another agent", "Asked another agent"],
+  agent: (_target, _toolName, { agent }) => [
+    `Asking ${agent ?? "another agent"}`,
+    `Asked ${agent ?? "another agent"}`,
+  ],
   message: (_target, toolName, { agent, mission, ask }) =>
     toolName.toLowerCase() === "message_mission"
       ? [`Posting in ${mission ?? "a mission"}`, `Posted in ${mission ?? "a mission"}`]
@@ -170,7 +178,12 @@ const titles: Record<
       : ["Showing an interface", "Showed an interface"],
   delegate: () => ["Delegating a mission", "Delegated a mission"],
   subagent: () => ["Running sub-agents", "Ran sub-agents"],
-  tool: (_target, toolName) => [`Using ${toolName}`, `Used ${toolName}`],
+  tool: (_target, toolName) =>
+    toolName === requestCredentialToolName
+      ? ["Asking for a credential", "Asked for a credential"]
+      : toolName === listCredentialsToolName
+        ? ["Checking saved credentials", "Checked saved credentials"]
+        : [`Using ${toolName}`, `Used ${toolName}`],
 };
 
 const seconds = (from: string, to: string | null | undefined) =>
@@ -259,7 +272,11 @@ function toolStep(tool: Tool, activity: PrimaryActivity, active: boolean): Trace
       oneLine(path) ??
       oneLine(pattern) ??
       oneLine(kind === "interface" ? sent.title : null) ??
-      oneLine(tool.input),
+      (tool.toolName === requestCredentialToolName
+        ? oneLine(sent.credentials?.map(({ label }) => label).join(", "))
+        : tool.toolName === listCredentialsToolName || tool.toolName === askMentionedAgentToolName
+          ? null
+          : oneLine(tool.input)),
     note,
     command: command ?? null,
     path: path ?? null,
@@ -375,7 +392,7 @@ function afterTheirSpawn(steps: TraceStep[]): TraceStep[] {
 export function agentTrace(activity: PrimaryActivity): AgentTraceView {
   const active = isActive(activity);
   const tools = new Map(activity.tools.map((tool) => [tool.callId, tool]));
-  const last = activity.steps.findLast((step) => step.kind !== "sent");
+  const last = activity.steps.at(-1);
 
   const steps = afterTheirSpawn(
     activity.steps.flatMap((step: ActivityStep): TraceStep[] =>
@@ -439,26 +456,6 @@ export function agentTrace(activity: PrimaryActivity): AgentTraceView {
 
             return step ? [step] : [];
           },
-          steered: (steered) => [
-            {
-              kind: "steered" as const,
-              id: steered.id,
-              text: steered.text,
-              status: "complete" as const,
-              title: "You steered",
-              summary: oneLine(steered.text),
-            },
-          ],
-          sent: (sent) => [
-            {
-              kind: "sent" as const,
-              id: sent.id,
-              text: sent.text,
-              status: "complete" as const,
-              title: "Sent you a message",
-              summary: oneLine(sent.text),
-            },
-          ],
         }),
       ),
     ),
@@ -500,4 +497,85 @@ export function agentTrace(activity: PrimaryActivity): AgentTraceView {
     startedAt: Date.parse(activity.startedAt),
     endedAt: active ? null : Math.max(...ends),
   };
+}
+
+type ToolStep = Extract<TraceStep, { kind: "tool" }>;
+
+export type TraceBlock =
+  | { kind: "step"; id: string; step: TraceStep }
+  | {
+      kind: "tools";
+      id: string;
+      steps: ToolStep[];
+      label: string;
+      failed: number;
+      current: ToolStep | null;
+    };
+
+const counted = (count: number, one: string, many: string) =>
+  `${count} ${count === 1 ? one : many}`;
+
+const toolCounts: Record<TraceToolKind, (count: number) => string> = {
+  command: (count) => `ran ${counted(count, "command", "commands")}`,
+  read: (count) => `read ${counted(count, "file", "files")}`,
+  edit: (count) => `edited ${counted(count, "file", "files")}`,
+  write: (count) => `created ${counted(count, "file", "files")}`,
+  search: (count) => `ran ${counted(count, "search", "searches")}`,
+  list: (count) => `listed ${counted(count, "folder", "folders")}`,
+  web: (count) => `made ${counted(count, "web request", "web requests")}`,
+  plan: () => "updated the plan",
+  skill: (count) => `loaded ${counted(count, "skill", "skills")}`,
+  agent: (count) => `asked ${counted(count, "agent", "agents")}`,
+  message: (count) => `sent ${counted(count, "message", "messages")}`,
+  interface: (count) => `showed ${counted(count, "interface", "interfaces")}`,
+  delegate: (count) => `delegated ${counted(count, "mission", "missions")}`,
+  subagent: () => "ran sub-agents",
+  tool: (count) => `used ${counted(count, "tool", "tools")}`,
+};
+
+const countedByPath: ReadonlySet<TraceToolKind> = new Set(["read", "edit", "write", "list"]);
+
+export function toolsSummary(steps: ReadonlyArray<ToolStep>): string {
+  const summary = [...Map.groupBy(steps, (step) => step.tool)]
+    .map(([kind, calls]) =>
+      toolCounts[kind](
+        countedByPath.has(kind)
+          ? new Set(calls.map((call) => call.path ?? call.id)).size
+          : calls.length,
+      ),
+    )
+    .join(", ");
+
+  return summary.charAt(0).toUpperCase() + summary.slice(1);
+}
+
+export function traceBlocks(steps: ReadonlyArray<TraceStep>): TraceBlock[] {
+  const runs: TraceStep[][] = [];
+
+  for (const step of steps) {
+    const run = runs.at(-1);
+
+    if (step.kind === "tool" && run?.at(-1)?.kind === "tool") run.push(step);
+    else runs.push([step]);
+  }
+
+  return runs.flatMap((run): TraceBlock[] => {
+    const tools = run.flatMap((step) => (step.kind === "tool" ? [step] : []));
+    const [first] = run;
+
+    if (!first) return [];
+    if (tools.length < 2) return [{ kind: "step", id: first.id, step: first }];
+
+    return [
+      {
+        kind: "tools",
+        id: first.id,
+        steps: tools,
+        label: toolsSummary(tools),
+        failed: tools.filter((tool) => tool.status === "failed").length,
+        current:
+          tools.findLast((tool) => tool.status === "active" || tool.status === "waiting") ?? null,
+      },
+    ];
+  });
 }

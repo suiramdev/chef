@@ -23,27 +23,39 @@ import {
   type AgentReference,
   botAvatar,
   defaultAgentName,
-  type MissionReportKind,
   piAvatar,
   pullRequestWakeUpSummary,
 } from "@chef/domain";
 import type { Snapshot } from "@chef/protocol";
 import { openBrowserAsync } from "expo-web-browser";
-import { memo, type ReactNode, type Ref, useMemo, useState } from "react";
-import { FlatList, Pressable, StyleSheet, View } from "react-native";
+import { memo, type ReactNode, type Ref, useMemo } from "react";
+import { FlatList, StyleSheet } from "react-native";
 
-import { fonts, radius, themed } from "../lib/theme";
 import type { ThreadState } from "../model/use-thread";
 import { AttachmentChips, ResponseEmbeds, SentAttachment } from "./attachments";
 import { AvatarImage } from "./avatar";
-import { Button, Spinner } from "./controls";
 import { Banner, Loading } from "./feedback";
 import { GenerativeUi } from "./generative-ui";
-import { Icon, type IconName } from "./icon";
 import { Markdown } from "./markdown";
 import { MentionedText } from "./mentioned-text";
-import { Txt } from "./text";
 import { WorkTrace } from "./trace";
+import {
+  EmptyTranscriptView,
+  ExchangedMessageView,
+  ExchangeView,
+  HandOffRowView,
+  HandOffsView,
+  LearnedView,
+  MarkerView,
+  MessageView,
+  NoTextView,
+  ReportRowView,
+  RunStateView,
+  TasksView,
+  TaskView,
+  TranscriptBlockView,
+  TranscriptStatusView,
+} from "./transcript-view";
 
 type Entry = ThreadProjection["entries"][number];
 
@@ -82,56 +94,8 @@ function avatarOf(agent: AgentReference, snapshot: Snapshot | null) {
   );
 }
 
-function Marker({
-  icon,
-  children,
-  onPress,
-  tone = "mutedForeground",
-}: {
-  readonly icon: IconName;
-  readonly children: ReactNode;
-  readonly onPress?: () => void;
-  readonly tone?: "mutedForeground" | "removed";
-}) {
-  const styles = useStyles();
-
-  return (
-    <Pressable
-      accessibilityRole={onPress ? "button" : undefined}
-      disabled={!onPress}
-      onPress={onPress}
-      style={styles.marker}
-    >
-      <Icon icon={icon} size={17} tone={tone} style={styles.markerIcon} />
-      <Txt variant="small" tone={tone} style={styles.fill}>
-        {children}
-      </Txt>
-      {onPress ? <Icon icon="forward" size={15} tone="mutedForeground" /> : null}
-    </Pressable>
-  );
-}
-
-const runLabels = {
-  preparing: "In progress",
-  running: "In progress",
-  "awaiting-approval": "Waiting",
-  completed: "Completed",
-  failed: "Failed",
-  cancelled: "Stopped",
-  interrupted: "Stopped",
-} as const;
-
 export function RunState({ status }: { readonly status: Delegation["status"] }) {
-  const styles = useStyles();
-
-  return (
-    <View style={styles.state}>
-      {status === "running" || status === "preparing" ? <Spinner size={13} /> : null}
-      <Txt variant="caption" tone={status === "failed" ? "removed" : "mutedForeground"}>
-        {runLabels[status]}
-      </Txt>
-    </View>
-  );
+  return <RunStateView status={status} />;
 }
 
 function HandOffs({
@@ -142,59 +106,37 @@ function HandOffs({
 }: {
   readonly items: ReadonlyArray<HandOff>;
 } & Pick<TranscriptProps, "snapshot" | "onOpenMission" | "onOpenRun">) {
-  const styles = useStyles();
-
   return (
-    <View style={styles.handOffs}>
+    <HandOffsView>
       {items.map((item) => {
         if (item.kind === "delegation")
           return (
-            <Pressable
+            <HandOffRowView
               key={item.id}
-              accessibilityRole="button"
+              icon={item.subagent ? "subagent" : "handoff"}
+              title={item.mission}
+              status={item.status}
               onPress={() => onOpenRun(item.id)}
-              style={styles.handOff}
-            >
-              <Icon
-                icon={item.subagent ? "subagent" : "handoff"}
-                size={20}
-                tone="mutedForeground"
-              />
-              <Txt variant="small" numberOfLines={1} style={[styles.fill, styles.medium]}>
-                {item.mission}
-              </Txt>
-              <RunState status={item.status} />
-            </Pressable>
+            />
           );
 
         const mission = snapshot?.missions.find((known) => known.id === item.missionId);
         const activity = snapshot?.activity.find((known) => known.missionId === item.missionId);
 
         return (
-          <Pressable
+          <HandOffRowView
             key={item.id}
-            accessibilityRole="button"
+            icon="git-fork"
+            title={mission?.name ?? "Deleted mission"}
+            status={mission ? (activity?.status ?? "completed") : undefined}
             disabled={!mission}
             onPress={() => onOpenMission(item.missionId)}
-            style={styles.handOff}
-          >
-            <Icon icon="git-fork" size={20} tone="mutedForeground" />
-            <Txt variant="small" numberOfLines={1} style={[styles.fill, styles.medium]}>
-              {mission?.name ?? "Deleted mission"}
-            </Txt>
-            {mission ? <RunState status={activity?.status ?? "completed"} /> : null}
-          </Pressable>
+          />
         );
       })}
-    </View>
+    </HandOffsView>
   );
 }
-
-const reportLabels: Record<MissionReportKind, string> = {
-  done: "Done",
-  failed: "Failed",
-  waiting: "Waiting on you",
-};
 
 export function ownerChangeText(change: OwnerChange, name: string): string {
   const { author, to, from, note } = change;
@@ -224,24 +166,14 @@ function ExchangeDetails({
   readonly item: ExchangeItem;
   readonly recipient: AgentReference | null;
 } & Pick<TranscriptProps, "snapshot" | "onOpenMission">) {
-  const styles = useStyles();
-
   if (item.kind === "report")
     return (item.entry.context?.reports ?? []).map((report) => (
-      <Pressable
+      <ReportRowView
         key={report.reportId}
-        accessibilityRole="button"
+        name={report.name}
+        kind={report.kind}
         onPress={() => onOpenMission(report.missionId)}
-        style={styles.handOff}
-      >
-        <Icon icon="report" size={18} tone="mutedForeground" />
-        <Txt variant="small" numberOfLines={1} style={styles.fill}>
-          {report.name}
-        </Txt>
-        <Txt variant="caption" tone={report.kind === "failed" ? "removed" : "mutedForeground"}>
-          {reportLabels[report.kind]}
-        </Txt>
-      </Pressable>
+      />
     ));
 
   const from = exchangeSender(item);
@@ -254,18 +186,12 @@ function ExchangeDetails({
         : ownerChangeText(item.entry, "this mission");
 
   return (
-    <View style={styles.exchanged}>
-      <View style={styles.state}>
-        <AvatarImage avatar={avatarOf(from, snapshot)} size={18} />
-        <Txt variant="caption" tone="mutedForeground">
-          {from.name}
-          {to ? ` to ${to.name}` : ""}
-        </Txt>
-      </View>
-      <Txt variant="small" selectable>
-        {text}
-      </Txt>
-    </View>
+    <ExchangedMessageView
+      avatar={<AvatarImage avatar={avatarOf(from, snapshot)} size={18} />}
+      from={from.name}
+      to={to?.name}
+      text={text}
+    />
   );
 }
 
@@ -278,8 +204,6 @@ function Exchange({
   readonly items: ReadonlyArray<ExchangeItem>;
   readonly recipient: AgentReference | null;
 } & Pick<TranscriptProps, "snapshot" | "onOpenMission">) {
-  const styles = useStyles();
-  const [open, setOpen] = useState(false);
   const missionName = (id: string) =>
     snapshot?.missions.find((mission) => mission.id === id)?.name ?? "a deleted mission";
 
@@ -290,33 +214,17 @@ function Exchange({
   });
 
   return (
-    <View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        onPress={() => setOpen((shown) => !shown)}
-        style={styles.marker}
-      >
-        <Icon icon="agent-chat" size={17} tone="mutedForeground" style={styles.markerIcon} />
-        <Txt variant="small" tone="mutedForeground" style={styles.fill}>
-          {summary}
-        </Txt>
-        <Icon icon={open ? "disclosure" : "forward"} size={15} tone="mutedForeground" />
-      </Pressable>
-      {open ? (
-        <View style={styles.nested}>
-          {items.map((item) => (
-            <ExchangeDetails
-              key={item.entry.id}
-              item={item}
-              recipient={recipient}
-              snapshot={snapshot}
-              onOpenMission={onOpenMission}
-            />
-          ))}
-        </View>
-      ) : null}
-    </View>
+    <ExchangeView summary={summary}>
+      {items.map((item) => (
+        <ExchangeDetails
+          key={item.entry.id}
+          item={item}
+          recipient={recipient}
+          snapshot={snapshot}
+          onOpenMission={onOpenMission}
+        />
+      ))}
+    </ExchangeView>
   );
 }
 
@@ -324,10 +232,10 @@ function StoppedMessage({ entry }: { readonly entry: SentAgentMessage }) {
   const target = entry.target.type === "agent" ? entry.target.name : "a mission";
 
   return (
-    <Marker icon="stop-circle">
+    <MarkerView icon="stop-circle">
       Chef stopped {entry.sender.name} messaging {target}:{" "}
       {entry.stopped ? agentMessageStopReason(entry.stopped) : ""}. A message from you starts fresh.
-    </Marker>
+    </MarkerView>
   );
 }
 
@@ -338,54 +246,26 @@ function Learned({
   readonly entry: AgentLearned;
   readonly onPress?: () => void;
 }) {
-  const styles = useStyles();
-
   return (
-    <Marker icon={entry.change.kind === "skill" ? "skill" : "memory-add"} onPress={onPress}>
-      <Txt variant="small" style={styles.medium}>
-        {agentChangeLabel(entry.change)}{" "}
-      </Txt>
-      {entry.change.summary}
-      {entry.undone ? " (undone)" : ""}
-    </Marker>
+    <LearnedView
+      skill={entry.change.kind === "skill"}
+      label={agentChangeLabel(entry.change)}
+      summary={entry.change.summary}
+      undone={entry.undone}
+      onPress={onPress}
+    />
   );
 }
 
 function Tasks({ tasks }: { readonly tasks: Extract<Entry, { kind: "tasks" }>["tasks"] }) {
-  const styles = useStyles();
   const done = tasks.filter((task) => task.status === "done").length;
 
   return (
-    <View style={styles.tasks}>
-      <Txt variant="label">
-        Tasks{" "}
-        <Txt variant="small" tone="mutedForeground">
-          {done} of {tasks.length}
-        </Txt>
-      </Txt>
+    <TasksView done={done} total={tasks.length}>
       {tasks.map((task) => (
-        <View key={task.title} style={styles.task}>
-          <View style={styles.taskIcon}>
-            {task.status === "in-progress" ? (
-              <Spinner size={15} tone="foreground" />
-            ) : (
-              <Icon
-                icon={task.status === "done" ? "check" : "progress"}
-                size={17}
-                tone={task.status === "done" ? "added" : "mutedForeground"}
-              />
-            )}
-          </View>
-          <Txt
-            variant="small"
-            tone={task.status === "in-progress" ? "foreground" : "mutedForeground"}
-            style={[styles.fill, task.status === "in-progress" && styles.medium]}
-          >
-            {task.title}
-          </Txt>
-        </View>
+        <TaskView key={task.title} title={task.title} status={task.status} />
       ))}
-    </View>
+    </TasksView>
   );
 }
 
@@ -400,12 +280,12 @@ function PullRequestNews({
   const [first] = wakeUps;
 
   return (
-    <Marker
+    <MarkerView
       icon="pull-request"
       onPress={first ? () => void openBrowserAsync(first.url) : undefined}
     >
       {wakeUps.map(pullRequestWakeUpSummary).join("; ")}. {answerer} is on it.
-    </Marker>
+    </MarkerView>
   );
 }
 
@@ -420,16 +300,17 @@ const Message = memo(function Message({
   TranscriptProps,
   "environmentKey" | "missionId" | "threadId" | "snapshot" | "onHold" | "highlight"
 >) {
-  const styles = useStyles();
   const { environmentKey, missionId, threadId, snapshot, onHold } = props;
   const mine = message.role === "user" && message.author.type === "person";
   const person = mine && message.author.type === "person" ? message.author.name : null;
   const attachments = message.context?.attachments ?? [];
   const apart = message.context ? unmentionedAttachments(message.context) : [];
-  const found =
-    props.highlight &&
-    message.text.toLowerCase().includes(props.highlight.toLowerCase()) &&
-    styles.found;
+  const agent =
+    !mine && message.agentReply && message.author.type === "bot" ? message.author : null;
+
+  const found = Boolean(
+    props.highlight && message.text.toLowerCase().includes(props.highlight.toLowerCase()),
+  );
 
   const body = mine ? (
     <MentionedText
@@ -450,60 +331,49 @@ const Message = memo(function Message({
   ) : message.text ? (
     <Markdown text={message.text} />
   ) : (
-    <Txt variant="small" tone="mutedForeground">
-      {live ? "Waiting for the agent…" : "No response text was returned."}
-    </Txt>
+    <NoTextView live={live} />
   );
 
   return (
-    <Pressable
-      accessibilityHint="Hold for message actions"
-      accessibilityLabel={`${mine ? "You" : "Agent"}, ${formatFullDate(message.createdAt)}: ${message.text}`}
-      delayLongPress={350}
-      onLongPress={() => onHold(message)}
-      style={mine ? styles.mine : undefined}
-    >
-      {person ? (
-        <Txt variant="caption" tone="mutedForeground">
-          {person}
-        </Txt>
-      ) : null}
-      {!mine && message.agentReply && message.author.type === "bot" ? (
-        <View style={styles.author}>
+    <MessageView
+      mine={mine}
+      label={`${mine ? "You" : "Agent"}, ${formatFullDate(message.createdAt)}: ${message.text}`}
+      person={person}
+      agent={agent?.name}
+      avatar={
+        agent ? (
           <AvatarImage
-            avatar={avatarOf({ botId: message.author.botId, name: message.author.name }, snapshot)}
+            avatar={avatarOf({ botId: agent.botId, name: agent.name }, snapshot)}
             size={20}
           />
-          <Txt variant="label">{message.author.name}</Txt>
-        </View>
-      ) : null}
-      {apart.length > 0 ? (
-        <AttachmentChips
-          environmentKey={environmentKey}
-          missionId={missionId}
-          threadId={threadId}
-          attachments={apart}
-        />
-      ) : null}
-      <View
-        style={[styles.bubble, mine ? styles.myBubble : styles.agentBubble, found || undefined]}
-      >
-        {body}
-      </View>
-      {message.images.length > 0 ? (
-        <ResponseEmbeds
-          environmentKey={environmentKey}
-          missionId={missionId}
-          threadId={threadId}
-          images={message.images}
-        />
-      ) : null}
-      {message.steered ? (
-        <Txt variant="caption" tone="mutedForeground" style={styles.steered}>
-          Steered into the reply
-        </Txt>
-      ) : null}
-    </Pressable>
+        ) : null
+      }
+      attachments={
+        apart.length > 0 ? (
+          <AttachmentChips
+            environmentKey={environmentKey}
+            missionId={missionId}
+            threadId={threadId}
+            attachments={apart}
+          />
+        ) : null
+      }
+      embeds={
+        message.images.length > 0 ? (
+          <ResponseEmbeds
+            environmentKey={environmentKey}
+            missionId={missionId}
+            threadId={threadId}
+            images={message.images}
+          />
+        ) : null
+      }
+      found={found}
+      steered={message.steered}
+      onHold={() => onHold(message)}
+    >
+      {body}
+    </MessageView>
   );
 });
 
@@ -540,11 +410,11 @@ function EntryView({ entry, props }: { readonly entry: Entry; readonly props: Tr
       return entry.level === "error" ? (
         <Banner tone="bad" icon="warning" title="Something went wrong" detail={entry.text} />
       ) : (
-        <Marker icon={entry.level === "warning" ? "warning" : "info"}>{entry.text}</Marker>
+        <MarkerView icon={entry.level === "warning" ? "warning" : "info"}>{entry.text}</MarkerView>
       );
     case "owner-changed":
       return (
-        <Marker icon="handoff">
+        <MarkerView icon="handoff">
           {ownerChangeText(
             entry,
             entry.missionId === props.missionId
@@ -552,7 +422,7 @@ function EntryView({ entry, props }: { readonly entry: Entry; readonly props: Tr
               : (snapshot?.missions.find((mission) => mission.id === entry.missionId)?.name ??
                   "a deleted mission"),
           )}
-        </Marker>
+        </MarkerView>
       );
     case "agent-message":
       return <StoppedMessage entry={entry} />;
@@ -588,7 +458,6 @@ const isEmpty = (block: Block, active: boolean) =>
       !block.entry.complete));
 
 export function Transcript(props: TranscriptProps) {
-  const styles = useStyles();
   const { thread, active, owner, snapshot, listRef, onAway } = props;
   const { entries, status, statusMessage, error, loading, retry } = thread;
 
@@ -600,44 +469,22 @@ export function Transcript(props: TranscriptProps) {
     [active, entries],
   );
 
-  const failed = status === "failed" || status === "interrupted";
   const trailing = (
-    <View style={styles.trailing}>
-      {status === "preparing" ? (
-        <View style={styles.state}>
-          <Spinner size={14} />
-          <Txt variant="small" tone="mutedForeground">
-            {statusMessage ?? "Preparing the workspace…"}
-          </Txt>
-        </View>
-      ) : null}
-      {failed ? (
-        <Banner
-          tone="bad"
-          icon="warning"
-          title={status === "failed" ? "Response failed" : "Response interrupted"}
-          detail={statusMessage ?? "Send a message to continue."}
-        />
-      ) : null}
-      {error ? (
-        <Banner
-          tone="bad"
-          icon="warning"
-          title="Couldn’t load the conversation"
-          detail={error}
-          action={<Button label="Retry" size="sm" tone="secondary" onPress={retry} />}
-        />
-      ) : null}
-    </View>
+    <TranscriptStatusView
+      status={status}
+      statusMessage={statusMessage}
+      error={error}
+      onRetry={retry}
+    />
   );
 
   if (blocks.length === 0)
     return (
-      <View style={styles.fill}>
+      <EmptyTranscriptView>
         {loading && !error ? <Loading label="Restoring conversation" /> : null}
         {!loading && !active && !error ? props.empty : null}
-        <View style={styles.block}>{trailing}</View>
-      </View>
+        <TranscriptBlockView>{trailing}</TranscriptBlockView>
+      </EmptyTranscriptView>
     );
 
   return (
@@ -656,7 +503,7 @@ export function Transcript(props: TranscriptProps) {
       ListHeaderComponent={trailing}
       ListFooterComponent={props.start ? <>{props.start}</> : undefined}
       renderItem={({ item: block }) => (
-        <View style={styles.block}>
+        <TranscriptBlockView>
           {block.kind === "hand-offs" ? (
             <HandOffs
               items={block.items}
@@ -674,7 +521,7 @@ export function Transcript(props: TranscriptProps) {
           ) : (
             <EntryView entry={block.entry} props={props} />
           )}
-        </View>
+        </TranscriptBlockView>
       )}
     />
   );
@@ -682,48 +529,7 @@ export function Transcript(props: TranscriptProps) {
 
 export type { Block as TranscriptRowBlock };
 
-const useStyles = themed((colors) =>
-  StyleSheet.create({
-    fill: { flex: 1, minWidth: 0 },
-    medium: { fontFamily: fonts.medium },
-    content: { paddingVertical: 8 },
-    block: { paddingHorizontal: 16, paddingVertical: 7 },
-    trailing: { paddingHorizontal: 16, gap: 10 },
-    mine: { alignItems: "flex-end", gap: 6 },
-    bubble: { paddingVertical: 9, paddingHorizontal: 14, borderRadius: radius.card },
-    myBubble: { maxWidth: "92%", backgroundColor: colors.active },
-    agentBubble: {
-      alignSelf: "flex-start",
-      maxWidth: "100%",
-      borderWidth: 1,
-      borderColor: colors.border,
-      backgroundColor: colors.card,
-    },
-    found: { backgroundColor: `${colors.warning}40` },
-    author: { flexDirection: "row", alignItems: "center", gap: 7, paddingBottom: 6 },
-    steered: { paddingRight: 6 },
-    marker: { minHeight: 30, flexDirection: "row", alignItems: "center", gap: 9 },
-    markerIcon: { alignSelf: "flex-start", paddingTop: 6 },
-    state: { flexDirection: "row", alignItems: "center", gap: 7 },
-    handOffs: { gap: 2 },
-    handOff: { minHeight: 42, flexDirection: "row", alignItems: "center", gap: 10 },
-    nested: {
-      marginLeft: 7,
-      paddingLeft: 16,
-      borderLeftWidth: 1,
-      borderLeftColor: colors.border,
-      gap: 10,
-    },
-    exchanged: { gap: 3 },
-    tasks: {
-      padding: 14,
-      gap: 8,
-      borderRadius: 16,
-      borderWidth: 1,
-      borderColor: colors.border,
-      backgroundColor: colors.card,
-    },
-    task: { flexDirection: "row", gap: 9 },
-    taskIcon: { width: 18, height: 20, alignItems: "center", justifyContent: "center" },
-  }),
-);
+const styles = StyleSheet.create({
+  fill: { flex: 1, minWidth: 0 },
+  content: { paddingVertical: 8 },
+});

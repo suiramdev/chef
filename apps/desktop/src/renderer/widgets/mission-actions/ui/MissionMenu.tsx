@@ -22,7 +22,7 @@ import { IconDelete } from "@pixilui/icons/react/delete";
 import { IconEdit } from "@pixilui/icons/react/edit";
 import { IconMailCheck } from "@pixilui/icons/react/mail-check";
 import { IconUnread } from "@pixilui/icons/react/unread";
-import { type ComponentType, Fragment, type MouseEvent, type ReactNode, useState } from "react";
+import { type ComponentProps, type MouseEvent, type ReactNode, useState } from "react";
 import { toast } from "sonner";
 
 import { ArchiveMissionDialog, useArchiveMission } from "../../../features/archive-mission";
@@ -39,6 +39,8 @@ import {
   useKeybinds,
   type ClickShortcut,
 } from "../../../shared/model";
+import { PluginMissionMenuItems, useHasPluginMenuItems } from "../../../shared/plugins";
+import { MissionMenuItemView } from "./MissionMenuView";
 import { RenameMissionDialog } from "./RenameMissionDialog";
 
 const contextMenuParts: HandOffMenuParts = {
@@ -66,6 +68,8 @@ type MissionMenuAction = {
   onContextMenu?(event: MouseEvent): void;
 };
 
+type MissionMenuParts = Pick<ComponentProps<typeof MissionMenuItemView>, "Item" | "Separator">;
+
 function modifierClick(shortcut: ClickShortcut, normal: () => void, quick: () => void) {
   return {
     onClick: (event: MouseEvent) => (matchesClickShortcut(event, shortcut) ? quick() : normal()),
@@ -86,26 +90,19 @@ function MenuItems({
   Separator,
 }: {
   actions: ReadonlyArray<MissionMenuAction>;
-  Item: ComponentType<{
-    variant?: "default" | "destructive";
-    onClick?: (event: MouseEvent) => void;
-    onContextMenu?: (event: MouseEvent) => void;
-    children?: ReactNode;
-  }>;
-  Separator: ComponentType;
-}) {
+} & MissionMenuParts) {
   return actions.map(({ label, Icon, separated, destructive, onSelect, onContextMenu }) => (
-    <Fragment key={label}>
-      {separated && <Separator />}
-      <Item
-        variant={destructive ? "destructive" : "default"}
-        onClick={onSelect}
-        onContextMenu={onContextMenu}
-      >
-        <Icon aria-hidden="true" />
-        {label}
-      </Item>
-    </Fragment>
+    <MissionMenuItemView
+      key={label}
+      label={label}
+      icon={<Icon aria-hidden="true" />}
+      separated={separated}
+      destructive={destructive}
+      onSelect={onSelect}
+      onContextMenu={onContextMenu}
+      Item={Item}
+      Separator={Separator}
+    />
   ));
 }
 
@@ -115,16 +112,17 @@ export type MissionMenu = {
   removing: ReadonlyArray<MissionMenuAction>;
   archiveClick: ReturnType<typeof modifierClick>;
   quickArchiveLabel: string;
+  leave: (() => void) | undefined;
   dialogs: ReactNode;
 };
 
-export function useMissionMenu(mission: Mission, onDialogOpen?: () => void): MissionMenu {
+export function useMissionMenu(mission: Mission, onLeave?: () => void): MissionMenu {
   const { view } = useDesktopState();
   const { keybinds } = useKeybinds();
   const { archive } = useArchiveMission(mission);
   const [dialog, setDialog] = useState<"rename" | "archive" | "delete" | null>(null);
   const show = (next: "rename" | "archive" | "delete") => {
-    onDialogOpen?.();
+    onLeave?.();
     setDialog(next);
   };
 
@@ -170,6 +168,7 @@ export function useMissionMenu(mission: Mission, onDialogOpen?: () => void): Mis
     removing,
     archiveClick,
     quickArchiveLabel: clickShortcutLabel(keybinds.quickArchive),
+    leave: onLeave,
     dialogs: (
       <>
         <RenameMissionDialog
@@ -192,19 +191,49 @@ export function useMissionMenu(mission: Mission, onDialogOpen?: () => void): Mis
   };
 }
 
-export function MissionContextMenuItems({
+function MissionMenuItems({
   mission,
   menu,
+  parts,
+  Item,
+  Separator,
 }: {
   mission: Mission;
   menu: MissionMenu;
-}) {
+  parts: HandOffMenuParts;
+} & MissionMenuParts) {
+  const extended = useHasPluginMenuItems("mission-menu");
+
   return (
     <>
-      <MenuItems actions={menu.editing} Item={ContextMenuItem} Separator={ContextMenuSeparator} />
-      <HandOffSubmenu mission={mission} parts={contextMenuParts} />
-      <MenuItems actions={menu.removing} Item={ContextMenuItem} Separator={ContextMenuSeparator} />
+      <MenuItems actions={menu.editing} Item={Item} Separator={Separator} />
+      <HandOffSubmenu mission={mission} parts={parts} />
+      {extended && <Separator />}
+      <PluginMissionMenuItems mission={mission} Item={Item} onPress={menu.leave} />
+      <MenuItems actions={menu.removing} Item={Item} Separator={Separator} />
     </>
+  );
+}
+
+export function MissionContextMenuItems(props: { mission: Mission; menu: MissionMenu }) {
+  return (
+    <MissionMenuItems
+      {...props}
+      parts={contextMenuParts}
+      Item={ContextMenuItem}
+      Separator={ContextMenuSeparator}
+    />
+  );
+}
+
+export function MissionDropdownMenuItems(props: { mission: Mission; menu: MissionMenu }) {
+  return (
+    <MissionMenuItems
+      {...props}
+      parts={dropdownMenuParts}
+      Item={DropdownMenuItem}
+      Separator={DropdownMenuSeparator}
+    />
   );
 }
 
@@ -214,24 +243,4 @@ export function MissionsHandOffContextMenu(props: {
   label: string;
 }) {
   return <MissionsHandOffSubmenu {...props} parts={contextMenuParts} />;
-}
-
-export function MissionDropdownMenuItems({
-  mission,
-  menu,
-}: {
-  mission: Mission;
-  menu: MissionMenu;
-}) {
-  return (
-    <>
-      <MenuItems actions={menu.editing} Item={DropdownMenuItem} Separator={DropdownMenuSeparator} />
-      <HandOffSubmenu mission={mission} parts={dropdownMenuParts} />
-      <MenuItems
-        actions={menu.removing}
-        Item={DropdownMenuItem}
-        Separator={DropdownMenuSeparator}
-      />
-    </>
-  );
 }

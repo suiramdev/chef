@@ -1,9 +1,5 @@
-import { Button } from "@chef/ui/components/button";
-import { ScrollArea } from "@chef/ui/components/scroll-area";
-import { IconClose } from "@pixilui/icons/react/close";
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import {
-  Activity,
   memo,
   useContext,
   useEffect,
@@ -14,12 +10,13 @@ import {
 } from "react";
 
 import { DesktopStateContext, type DesktopView, serverOf, type ServerView } from "../shared/api";
-import { PageTabContext, useTabReorder } from "../shared/model";
-import { TabContextMenu } from "../shared/ui/tab-context-menu";
+import { PageTabContext, useKeptTabsStore, useTabReorder } from "../shared/model";
 import { TabReorderStatus } from "../shared/ui/tab-reorder-status";
 import { TabStrip } from "../shared/ui/tab-strip";
-import { usePageTabsStore, type PageTab } from "./page-tabs";
+import { unloadedTabs, usePageTabsStore, type PageTab } from "./page-tabs";
 import { PageIcon, pageKey, pageTitle, renderPage } from "./pages";
+import { PageTabPanelView, PageTabView } from "./PageTabsView";
+import { usePluginPages } from "./PluginPage";
 
 export function usePageTabsSync(view: DesktopView, servers: ReadonlyArray<ServerView>) {
   const router = useRouter();
@@ -101,100 +98,56 @@ export function PageTabBar({
   const tabs = usePageTabsStore((state) => state.tabs);
   const activeId = usePageTabsStore((state) => state.activeId);
 
-  function show(tab: PageTab) {
-    if (tab.id !== activeId) void router.navigate({ href: tab.href });
+  const ids = tabs.map((tab) => tab.id);
+
+  function show(tabId: string) {
+    const tab = tabs.find((open) => open.id === tabId);
+
+    if (tab && tab.id !== activeId) void router.navigate({ href: tab.href });
   }
 
-  function close(closing: ReadonlyArray<PageTab>) {
-    const next = usePageTabsStore.getState().close(closing.map((tab) => tab.id));
+  function close(closing: ReadonlyArray<string>) {
+    const next = usePageTabsStore.getState().close(closing);
 
     if (next) void router.navigate({ href: next.href });
   }
 
-  const titles = new Map(tabs.map((tab) => [tab.id, pageTitle(tab.match, view, servers)]));
+  const pluginPageAt = usePluginPages();
+  const titles = new Map(
+    tabs.map((tab) => [tab.id, pageTitle(tab.match, view, servers, pluginPageAt)]),
+  );
+
   const reorder = useTabReorder("application/x-chef-page-tab", (_, id, toIndex) =>
     usePageTabsStore.getState().move(id, toIndex),
   );
 
-  const drag = reorder.bind(
-    "pages",
-    tabs.map((tab) => tab.id),
-    (id) => titles.get(id) ?? "Tab",
-  );
+  const drag = reorder.bind("pages", ids, (id) => titles.get(id) ?? "Tab");
 
   return (
     <>
       <TabStrip label="Open pages" drop={drag.strip}>
-        {tabs.map((tab, index) => {
-          const active = tab.id === activeId;
-          const title = titles.get(tab.id)!;
+        {tabs.map((tab) => {
+          const item = drag.item(tab.id);
           const handle = drag.handle(tab.id);
 
           return (
-            <div
+            <PageTabView
               key={tab.id}
-              data-tab
-              {...drag.item(tab.id)}
-              className={`relative flex max-w-56 shrink-0 items-center rounded-md ${active ? "bg-muted text-foreground" : "text-muted-foreground"}`}
-            >
-              <TabContextMenu tabs={tabs} tab={tab} closable={tabs.length > 1} onClose={close}>
-                <button
-                  role="tab"
-                  id={`page-tab-${tab.id}`}
-                  aria-controls={`page-panel-${tab.id}`}
-                  aria-selected={active}
-                  tabIndex={active ? 0 : -1}
-                  type="button"
-                  title={title}
-                  className="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap outline-none focus-visible:outline-2 focus-visible:outline-ring"
-                  {...handle}
-                  onClick={() => show(tab)}
-                  onAuxClick={(event) => {
-                    if (event.button === 1 && tabs.length > 1) close([tab]);
-                  }}
-                  onKeyDown={(event) => {
-                    handle.onKeyDown(event);
-
-                    if (
-                      event.defaultPrevented ||
-                      !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)
-                    )
-                      return;
-
-                    event.preventDefault();
-                    const next =
-                      tabs[
-                        event.key === "Home"
-                          ? 0
-                          : event.key === "End"
-                            ? tabs.length - 1
-                            : (index + (event.key === "ArrowRight" ? 1 : tabs.length - 1)) %
-                              tabs.length
-                      ]!;
-
-                    show(next);
-                    requestAnimationFrame(() =>
-                      document.getElementById(`page-tab-${next.id}`)?.focus(),
-                    );
-                  }}
-                >
-                  <PageIcon match={tab.match} />
-                  <span className="truncate">{title}</span>
-                </button>
-              </TabContextMenu>
-              {tabs.length > 1 && (
-                <div data-tab-close className="absolute inset-y-0 right-0 flex items-center">
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={`Close tab: ${title}`}
-                    onClick={() => close([tab])}
-                  >
-                    <IconClose aria-hidden="true" />
-                  </Button>
-                </div>
-              )}
-            </div>
+              tabs={ids}
+              tabId={tab.id}
+              title={titles.get(tab.id)!}
+              active={tab.id === activeId}
+              icon={<PageIcon match={tab.match} />}
+              dragging={item["data-dragging"]}
+              drop={item["data-drop"]}
+              draggable={handle.draggable}
+              describedBy={handle["aria-describedby"]}
+              onShow={show}
+              onClose={close}
+              onReorderKeyDown={handle.onKeyDown}
+              onDragStart={handle.onDragStart}
+              onDragEnd={handle.onDragEnd}
+            />
           );
         })}
       </TabStrip>
@@ -217,30 +170,38 @@ function TabDesktopState({ active, children }: { active: boolean; children: Reac
   );
 }
 
-const TabPanel = memo(function TabPanel({ tab, active }: { tab: PageTab; active: boolean }) {
+const TabPanel = memo(function TabPanel({
+  tab,
+  active,
+  loaded,
+}: {
+  tab: PageTab;
+  active: boolean;
+  loaded: boolean;
+}) {
   return (
-    <Activity mode={active ? "visible" : "hidden"}>
-      <ScrollArea
-        role="tabpanel"
-        id={`page-panel-${tab.id}`}
-        aria-labelledby={`page-tab-${tab.id}`}
-        className="min-h-0 flex-1"
-      >
-        <div className="flex h-full flex-col">
-          <TabDesktopState active={active}>
-            <PageTabContext.Provider value={tab.id}>
-              {renderPage(tab.match)}
-            </PageTabContext.Provider>
-          </TabDesktopState>
-        </div>
-      </ScrollArea>
-    </Activity>
+    <PageTabPanelView tabId={tab.id} active={active}>
+      {loaded && (
+        <TabDesktopState active={active}>
+          <PageTabContext.Provider value={tab.id}>{renderPage(tab.match)}</PageTabContext.Provider>
+        </TabDesktopState>
+      )}
+    </PageTabPanelView>
   );
 });
 
 export function PageTabPanels() {
   const tabs = usePageTabsStore((state) => state.tabs);
   const activeId = usePageTabsStore((state) => state.activeId);
+  const recentIds = usePageTabsStore((state) => state.recentIds);
+  const kept = useKeptTabsStore((state) => state.kept);
+  const unloaded = unloadedTabs({ tabs, recentIds }, (tabId) => kept.has(tabId));
 
-  return tabs.map((tab) => <TabPanel key={tab.id} tab={tab} active={tab.id === activeId} />);
+  useEffect(() => {
+    useKeptTabsStore.getState().closed(new Set(tabs.map((tab) => tab.id)));
+  }, [tabs]);
+
+  return tabs.map((tab) => (
+    <TabPanel key={tab.id} tab={tab} active={tab.id === activeId} loaded={!unloaded.has(tab.id)} />
+  ));
 }

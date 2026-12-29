@@ -9,10 +9,7 @@ import {
 import * as Clipboard from "expo-clipboard";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { themed } from "../../../../../lib/theme";
 import { MissionActivityTab, workCount, workOf } from "../../../../../mission/activity";
 import { MissionChangesTab } from "../../../../../mission/changes";
 import { MissionChat } from "../../../../../mission/chat";
@@ -24,16 +21,20 @@ import { watchMission } from "../../../../../model/notifications";
 import { useRemote, useSend } from "../../../../../model/remote";
 import { allows, useEnvironments, useMission } from "../../../../../model/use-environments";
 import { useThread } from "../../../../../model/use-thread";
-import { Button, IconButton } from "../../../../../ui/controls";
-import { Banner, Empty, Loading } from "../../../../../ui/feedback";
-import { SearchField } from "../../../../../ui/field";
-import { Icon } from "../../../../../ui/icon";
-import { Group, Row, SectionHeader } from "../../../../../ui/list";
+import {
+  ConnectionBannerView,
+  FindBarView,
+  MissingMissionScreenView,
+  MissingMissionView,
+  MissionBarView,
+  MissionDetailsView,
+  MissionScreenView,
+  WorkspaceDetailsView,
+} from "../../../../../screens/env/environmentId/mission/missionId/index-view";
+import { Row } from "../../../../../ui/list";
 import { type MissionSheet, MissionSheets } from "../../../../../ui/mission-sheets";
 import { type PickOption, PickSheet } from "../../../../../ui/pick-sheet";
-import { goBack, NavBar } from "../../../../../ui/screen";
-import { Sheet } from "../../../../../ui/sheet";
-import { Txt } from "../../../../../ui/text";
+import { goBack } from "../../../../../ui/screen";
 import { toast } from "../../../../../ui/toast";
 
 type Tab = "chat" | "activity" | "changes" | "files" | "terminal";
@@ -52,8 +53,6 @@ const counted = (count: number, one: string, many: string) =>
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
 export default function MissionScreen() {
-  const styles = useStyles();
-  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ environmentId: string; missionId: string }>();
   const servers = useEnvironments();
   const { environment, snapshot, mission } = useMission(params.environmentId, params.missionId);
@@ -98,60 +97,33 @@ export default function MissionScreen() {
   }, [connected, key, lastActivityAt, operates, params.missionId]);
 
   const header = (title: string, subtitle?: string) => (
-    <NavBar
+    <MissionBarView
       title={title}
       subtitle={subtitle}
-      onTitlePress={mission ? () => setDetails(true) : undefined}
-      actions={
-        mission ? (
-          <>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`View: ${tabNames[tab]}`}
-              accessibilityHint="Switches between the chat and the mission’s work"
-              onPress={() => setChoosingTab(true)}
-              style={({ pressed }) => [styles.view, pressed && styles.pressed]}
-            >
-              <View style={styles.viewPill}>
-                <Txt variant="label" numberOfLines={1}>
-                  {tabNames[tab]}
-                </Txt>
-                <Icon icon="disclosure" size={14} tone="mutedForeground" />
-              </View>
-            </Pressable>
-            <IconButton icon="more" label="Mission actions" onPress={() => setSheet("menu")} />
-          </>
-        ) : null
-      }
+      view={mission ? tabNames[tab] : undefined}
+      onDetails={mission ? () => setDetails(true) : undefined}
+      onView={() => setChoosingTab(true)}
+      onMenu={() => setSheet("menu")}
     />
   );
 
   if (!environment || !mission)
     return (
-      <View style={[styles.screen, { paddingTop: insets.top }]}>
+      <MissingMissionScreenView>
         {header("Mission")}
-        {environment && !snapshot && environment.enabled && environment.state !== "revoked" ? (
-          environment.state === "offline" ? (
-            <Empty
-              icon="server-off"
-              title={`${environment.label} is offline`}
-              detail="This mission shows up when it answers."
-              action={
-                <Button label="Try again" onPress={() => environments.retry(environment.key)} />
-              }
-            />
-          ) : (
-            <Loading label={`Connecting to ${environment.label}`} />
-          )
-        ) : (
-          <Empty
-            icon="chat"
-            title="Mission not found"
-            detail="It was deleted, or its server isn’t paired with this phone."
-            action={<Button label="Back to missions" onPress={() => router.dismissTo("/")} />}
-          />
-        )}
-      </View>
+        <MissingMissionView
+          reason={
+            environment && !snapshot && environment.enabled && environment.state !== "revoked"
+              ? environment.state === "offline"
+                ? "offline"
+                : "connecting"
+              : "not-found"
+          }
+          server={environment?.label}
+          onRetry={() => environment && environments.retry(environment.key)}
+          onBack={() => router.dismissTo("/")}
+        />
+      </MissingMissionScreenView>
     );
 
   const project = snapshot?.projects.find((entry) => entry.id === mission.projectId) ?? null;
@@ -195,95 +167,82 @@ export default function MissionScreen() {
   const parent = snapshot?.missions.find((entry) => entry.id === mission.parentMissionId);
 
   return (
-    <View style={[styles.screen, { paddingTop: insets.top }]}>
-      {find === null ? (
-        header(mission.name, place)
-      ) : (
-        <View style={styles.find}>
-          <View style={styles.fill}>
-            <SearchField
-              value={find}
-              onChangeText={setFind}
-              placeholder="Find in conversation"
-              autoFocus
-            />
-          </View>
-          <IconButton icon="close" label="Close search" onPress={() => setFind(null)} />
-        </View>
-      )}
-      {connected ? null : (
-        <View style={styles.banner}>
-          <Banner
-            icon="wifi-off"
-            title={environment.state === "connecting" ? "Reconnecting…" : "Connection lost"}
-            detail="The agent keeps working. The app catches up when it reconnects."
-            action={
-              environment.state === "offline" ? (
-                <Button
-                  label="Retry"
-                  size="sm"
-                  tone="secondary"
-                  onPress={() => environments.retry(environment.key)}
-                />
-              ) : undefined
+    <MissionScreenView
+      bar={
+        find === null ? (
+          header(mission.name, place)
+        ) : (
+          <FindBarView query={find} onQuery={setFind} onClose={() => setFind(null)} />
+        )
+      }
+      banner={
+        connected ? null : (
+          <ConnectionBannerView
+            connecting={environment.state === "connecting"}
+            onRetry={
+              environment.state === "offline"
+                ? () => environments.retry(environment.key)
+                : undefined
             }
           />
-        </View>
-      )}
-      <View style={styles.fill}>
-        {tab === "chat" ? (
-          <MissionChat
+        )
+      }
+      sheets={
+        <>
+          <PickSheet<Tab>
+            open={choosingTab}
+            title="View"
+            options={tabs}
+            value={tab}
+            onClose={() => setChoosingTab(false)}
+            onPick={setTab}
+          />
+          <MissionSheets
+            sheet={sheet}
             environment={environment}
-            mission={mission}
-            thread={thread}
-            owner={owner}
-            highlight={find?.trim() || null}
-          />
-        ) : tab === "activity" ? (
-          <MissionActivityTab environment={environment} missionId={mission.id} work={work} />
-        ) : tab === "changes" ? (
-          <MissionChangesTab environment={environment} mission={mission} project={project} />
-        ) : tab === "files" ? (
-          <MissionFilesTab environment={environment} mission={mission} project={project} />
-        ) : (
-          <MissionTerminalTab environment={environment} mission={mission} project={project} />
-        )}
-      </View>
-      <PickSheet<Tab>
-        open={choosingTab}
-        title="View"
-        options={tabs}
-        value={tab}
-        onClose={() => setChoosingTab(false)}
-        onPick={setTab}
-      />
-      <MissionSheets
-        sheet={sheet}
-        environment={environment}
-        targets={[{ key: environment.key, mission }]}
-        onSheet={setSheet}
-        onDone={(action) => {
-          if (action !== "other") goBack();
-        }}
-        extra={
-          <Row
-            icon="search"
-            title="Find in conversation"
-            onPress={() => {
-              setSheet(null);
-              setTab("chat");
-              setFind("");
+            targets={[{ key: environment.key, mission }]}
+            onSheet={setSheet}
+            onDone={(action) => {
+              if (action !== "other") goBack();
             }}
+            extra={
+              <Row
+                icon="search"
+                title="Find in conversation"
+                onPress={() => {
+                  setSheet(null);
+                  setTab("chat");
+                  setFind("");
+                }}
+              />
+            }
           />
-        }
-      />
-      <Sheet open={details} title={mission.name} onClose={() => setDetails(false)}>
-        <Group>
-          <Row
-            title="Owner"
-            value={owner?.name ?? defaultAgentName}
-            trail={ownerBot ? "forward" : undefined}
-            onPress={
+          <MissionDetailsView
+            open={details}
+            title={mission.name}
+            owner={owner?.name ?? defaultAgentName}
+            model={[modelLabel(catalog, settings.model), effortText(settings.effort)]
+              .filter(Boolean)
+              .join(", ")}
+            number={mission.number}
+            parent={parent?.name}
+            server={environment.label}
+            lastActivity={formatFullDate(mission.lastActivityAt)}
+            cost={
+              thread.usage.costUsd === null
+                ? "Not reported"
+                : `${usd.format(thread.usage.costUsd)}${thread.usage.partial ? "+" : ""}`
+            }
+            watch={
+              mission.workspaces.length > 0 && snapshot
+                ? watch === "default"
+                  ? `Default, ${fallback ? "on" : "off"}`
+                  : missionWatchesPullRequests(mission, snapshot.threadSettings)
+                    ? "On"
+                    : "Off"
+                : undefined
+            }
+            onOwner={
               ownerBot
                 ? () => {
                     setDetails(false);
@@ -294,126 +253,77 @@ export default function MissionScreen() {
                   }
                 : undefined
             }
-          />
-          <Row
-            title="Model"
-            value={[modelLabel(catalog, settings.model), effortText(settings.effort)]
-              .filter(Boolean)
-              .join(", ")}
-          />
-          {mission.number === undefined ? null : (
-            <Row title="Mission" value={`M-${mission.number}`} />
-          )}
-          {parent ? <Row title="Started from" value={parent.name} /> : null}
-          <Row title="Server" value={environment.label} />
-          <Row title="Last activity" value={formatFullDate(mission.lastActivityAt)} />
-          <Row
-            title="Cost"
-            value={
-              thread.usage.costUsd === null
-                ? "Not reported"
-                : `${usd.format(thread.usage.costUsd)}${thread.usage.partial ? "+" : ""}`
-            }
-            trail="forward"
-            onPress={() => {
+            onCost={() => {
               setDetails(false);
               router.push({
                 pathname: "/env/[environmentId]/mission/[missionId]/usage",
                 params: params2,
               });
             }}
-          />
-        </Group>
-        {mission.workspaces.map((entry) => {
-          const repository = project?.repositories.find(({ id }) => id === entry.repositoryId);
+            onWatch={operates ? () => setWatching(true) : undefined}
+            onClose={() => setDetails(false)}
+            picker={
+              <PickSheet<string>
+                open={watching}
+                title="Watch pull requests"
+                value={watch}
+                options={[
+                  { value: "default", label: `Default (${fallback ? "on" : "off"})` },
+                  { value: "on", label: "On" },
+                  { value: "off", label: "Off" },
+                ]}
+                onClose={() => setWatching(false)}
+                onPick={(value) =>
+                  void send(
+                    {
+                      type: "set-mission-watch-pull-requests",
+                      missionId: mission.id,
+                      watch: value === "default" ? null : value === "on",
+                    },
+                    "snapshot",
+                  )
+                }
+              />
+            }
+          >
+            {mission.workspaces.map((entry) => {
+              const repository = project?.repositories.find(({ id }) => id === entry.repositoryId);
 
-          return (
-            <View key={entry.repositoryId}>
-              <SectionHeader title={repository?.name ?? "Workspace"} />
-              <Group>
-                <Row
-                  icon="git-branch"
-                  title={entry.branch ?? "Detached HEAD"}
-                  detail={mission.mode === "checkout" ? "Existing checkout" : "Its own worktree"}
-                />
-                {repository?.baseBranch ? <Row title="Into" value={repository.baseBranch} /> : null}
-                <Row
-                  icon="clipboard"
-                  title="Copy path"
-                  detail={entry.workspacePath}
-                  detailLines={1}
-                  onPress={() =>
+              return (
+                <WorkspaceDetailsView
+                  key={entry.repositoryId}
+                  name={repository?.name ?? "Workspace"}
+                  branch={entry.branch ?? "Detached HEAD"}
+                  worktree={mission.mode !== "checkout"}
+                  into={repository?.baseBranch}
+                  path={entry.workspacePath}
+                  onCopy={() =>
                     void Clipboard.setStringAsync(entry.workspacePath).then(() => toast("Copied"))
                   }
                 />
-              </Group>
-            </View>
-          );
-        })}
-        {mission.workspaces.length > 0 && snapshot ? (
-          <>
-            <SectionHeader title="Pull requests" />
-            <Group>
-              <Row
-                title="Watch"
-                detail="Wakes the agent when checks fail, a review lands or it conflicts"
-                value={
-                  watch === "default"
-                    ? `Default, ${fallback ? "on" : "off"}`
-                    : missionWatchesPullRequests(mission, snapshot.threadSettings)
-                      ? "On"
-                      : "Off"
-                }
-                trail={operates ? "choose" : undefined}
-                onPress={operates ? () => setWatching(true) : undefined}
-              />
-            </Group>
-          </>
-        ) : null}
-        <Txt> </Txt>
-        <PickSheet<string>
-          open={watching}
-          title="Watch pull requests"
-          value={watch}
-          options={[
-            { value: "default", label: `Default (${fallback ? "on" : "off"})` },
-            { value: "on", label: "On" },
-            { value: "off", label: "Off" },
-          ]}
-          onClose={() => setWatching(false)}
-          onPick={(value) =>
-            void send(
-              {
-                type: "set-mission-watch-pull-requests",
-                missionId: mission.id,
-                watch: value === "default" ? null : value === "on",
-              },
-              "snapshot",
-            )
-          }
+              );
+            })}
+          </MissionDetailsView>
+        </>
+      }
+    >
+      {tab === "chat" ? (
+        <MissionChat
+          environment={environment}
+          mission={mission}
+          thread={thread}
+          owner={owner}
+          highlight={find?.trim() || null}
         />
-      </Sheet>
-    </View>
+      ) : tab === "activity" ? (
+        <MissionActivityTab environment={environment} missionId={mission.id} work={work} />
+      ) : tab === "changes" ? (
+        <MissionChangesTab environment={environment} mission={mission} project={project} />
+      ) : tab === "files" ? (
+        <MissionFilesTab environment={environment} mission={mission} project={project} />
+      ) : (
+        <MissionTerminalTab environment={environment} mission={mission} project={project} />
+      )}
+    </MissionScreenView>
   );
 }
-
-const useStyles = themed((colors) =>
-  StyleSheet.create({
-    screen: { flex: 1, backgroundColor: colors.background },
-    fill: { flex: 1 },
-    pressed: { opacity: 0.6 },
-    view: { height: 44, justifyContent: "center" },
-    viewPill: {
-      height: 32,
-      paddingLeft: 12,
-      paddingRight: 9,
-      borderRadius: 16,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 4,
-      backgroundColor: colors.active,
-    },
-    find: { minHeight: 48, flexDirection: "row", alignItems: "center", paddingRight: 4 },
-    banner: { paddingHorizontal: 16, paddingTop: 10 },
-  }),
-);

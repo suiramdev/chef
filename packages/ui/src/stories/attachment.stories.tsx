@@ -25,68 +25,104 @@ const photo = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="#c7d2fe"/><circle cx="28" cy="12" r="5" fill="#fde68a"/><path d="M0 40 14 20l10 12 6-6 10 14z" fill="#6366f1"/></svg>',
 )}`;
 
-type AttachedFile = {
-  name: string;
-  size: string;
-  media: ReactNode;
-  image?: boolean;
-};
-
-const initialFiles: AttachedFile[] = [
-  { name: "quarterly-report.pdf", size: "PDF · 2.4 MB", media: <IconPdf /> },
-  {
-    name: "team-photo.png",
-    size: "PNG · 840 KB",
-    media: <img src={photo} alt="" />,
-    image: true,
-  },
-  { name: "assets.zip", size: "ZIP · 12.1 MB", media: <IconFileZip /> },
-];
-
 type LayoutProps = Pick<ComponentProps<typeof Attachment>, "size" | "orientation">;
 
+function AttachedFile({
+  name,
+  description,
+  image = false,
+  onOpen,
+  onRemove,
+  children,
+  ...layout
+}: LayoutProps & {
+  name: string;
+  description: string;
+  image?: boolean;
+  onOpen: () => void;
+  onRemove: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Attachment role="listitem" aria-label={name} {...layout}>
+      <AttachmentMedia variant={image ? "image" : "icon"}>{children}</AttachmentMedia>
+      <AttachmentContent>
+        <AttachmentTitle>{name}</AttachmentTitle>
+        <AttachmentDescription>{description}</AttachmentDescription>
+      </AttachmentContent>
+      <AttachmentTrigger aria-label={`Open ${name}`} onClick={onOpen} />
+      <AttachmentActions>
+        <AttachmentAction aria-label={`Remove ${name}`} onClick={onRemove}>
+          <IconClose />
+        </AttachmentAction>
+      </AttachmentActions>
+    </Attachment>
+  );
+}
+
 function Composer({ size, orientation }: LayoutProps) {
-  const [files, setFiles] = useState(initialFiles);
+  const [report, setReport] = useState(true);
+  const [picture, setPicture] = useState(true);
+  const [archive, setArchive] = useState(true);
   const [previewing, setPreviewing] = useState<string | null>(null);
+  const count = [report, picture, archive].filter(Boolean).length;
+
+  function closePreview(name: string) {
+    setPreviewing((current) => (current === name ? null : current));
+  }
 
   return (
     <div className="flex w-md flex-col gap-3">
       <AttachmentGroup role="list" aria-label="Attached files">
-        {files.map((file) => (
-          <Attachment
-            key={file.name}
-            role="listitem"
-            aria-label={file.name}
+        {report ? (
+          <AttachedFile
             size={size}
             orientation={orientation}
+            name="quarterly-report.pdf"
+            description="PDF · 2.4 MB"
+            onOpen={() => setPreviewing("quarterly-report.pdf")}
+            onRemove={() => {
+              setReport(false);
+              closePreview("quarterly-report.pdf");
+            }}
           >
-            <AttachmentMedia variant={file.image ? "image" : "icon"}>{file.media}</AttachmentMedia>
-            <AttachmentContent>
-              <AttachmentTitle>{file.name}</AttachmentTitle>
-              <AttachmentDescription>{file.size}</AttachmentDescription>
-            </AttachmentContent>
-            <AttachmentTrigger
-              aria-label={`Open ${file.name}`}
-              onClick={() => setPreviewing(file.name)}
-            />
-            <AttachmentActions>
-              <AttachmentAction
-                aria-label={`Remove ${file.name}`}
-                onClick={() => {
-                  setFiles((current) => current.filter((item) => item.name !== file.name));
-                  setPreviewing((current) => (current === file.name ? null : current));
-                }}
-              >
-                <IconClose />
-              </AttachmentAction>
-            </AttachmentActions>
-          </Attachment>
-        ))}
+            <IconPdf />
+          </AttachedFile>
+        ) : null}
+        {picture ? (
+          <AttachedFile
+            size={size}
+            orientation={orientation}
+            name="team-photo.png"
+            description="PNG · 840 KB"
+            image
+            onOpen={() => setPreviewing("team-photo.png")}
+            onRemove={() => {
+              setPicture(false);
+              closePreview("team-photo.png");
+            }}
+          >
+            <img src={photo} alt="" />
+          </AttachedFile>
+        ) : null}
+        {archive ? (
+          <AttachedFile
+            size={size}
+            orientation={orientation}
+            name="assets.zip"
+            description="ZIP · 12.1 MB"
+            onOpen={() => setPreviewing("assets.zip")}
+            onRemove={() => {
+              setArchive(false);
+              closePreview("assets.zip");
+            }}
+          >
+            <IconFileZip />
+          </AttachedFile>
+        ) : null}
       </AttachmentGroup>
       <p role="status" className="text-sm text-muted-foreground">
-        {files.length === 0
-          ? "No files attached"
-          : `${files.length} ${files.length === 1 ? "file" : "files"} attached`}
+        {count === 0 ? "No files attached" : `${count} ${count === 1 ? "file" : "files"} attached`}
       </p>
       <p className="text-sm">{previewing ? `Previewing ${previewing}` : "Nothing open"}</p>
     </div>

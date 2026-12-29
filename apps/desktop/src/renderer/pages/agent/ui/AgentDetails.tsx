@@ -1,26 +1,9 @@
-import { effortLabels } from "@chef/client-runtime/agent-models";
 import type { Bot, Project } from "@chef/domain";
-import { Button } from "@chef/ui/components/button";
-import { ScrollArea } from "@chef/ui/components/scroll-area";
-import { IconDelete } from "@pixilui/icons/react/delete";
-import { IconEqualizer } from "@pixilui/icons/react/equalizer";
-import { Link } from "@tanstack/react-router";
-import { useState, type ReactNode } from "react";
 
 import { usePiAccountModels } from "../../../features/select-model";
-
-const instructionsPreviewLength = 480;
+import { AgentDetailsView } from "./AgentDetailsView";
 
 const addedOn = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
-
-function Fact({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="text-sm break-words">{children}</dd>
-    </div>
-  );
-}
 
 export function availabilityText(agent: Bot, projects: ReadonlyArray<Project>) {
   const { availability } = agent;
@@ -61,46 +44,6 @@ export function useAgentModelName(agent: Bot) {
       : "Pi’s default model";
 }
 
-function ModelFact({ agent }: { agent: Bot }) {
-  const model = useAgentModelName(agent);
-
-  return (
-    <Fact label="Model">
-      {model}
-      {agent.effort && (
-        <span className="text-muted-foreground"> · {effortLabels[agent.effort]} effort</span>
-      )}
-    </Fact>
-  );
-}
-
-function Instructions({ text }: { text: string }) {
-  const [expanded, setExpanded] = useState(false);
-  const long = text.length > instructionsPreviewLength;
-
-  if (!text) return <p className="text-sm text-muted-foreground">No instructions yet.</p>;
-
-  return (
-    <div className="flex flex-col items-start gap-2">
-      <p id="agent-instructions-text" className="text-sm break-words whitespace-pre-wrap">
-        {long && !expanded ? `${text.slice(0, instructionsPreviewLength).trimEnd()}…` : text}
-      </p>
-      {long && (
-        <Button
-          type="button"
-          variant="link"
-          size="xs"
-          aria-expanded={expanded}
-          aria-controls="agent-instructions-text"
-          onClick={() => setExpanded((value) => !value)}
-        >
-          {expanded ? "Show less" : "Show all instructions"}
-        </Button>
-      )}
-    </div>
-  );
-}
-
 export function AgentDetails({
   agent,
   projects,
@@ -110,48 +53,21 @@ export function AgentDetails({
   projects: ReadonlyArray<Project>;
   onDelete(): void;
 }) {
+  const model = useAgentModelName(agent);
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <ScrollArea className="flex min-h-0 flex-1 flex-col">
-        <div className="flex flex-col gap-6 p-4">
-          <div className="flex flex-col gap-2">
-            <h3 className="text-xs text-muted-foreground">Description</h3>
-            <p
-              className={`text-sm break-words ${agent.description ? "" : "text-muted-foreground"}`}
-            >
-              {agent.description || "No description yet."}
-            </p>
-          </div>
-          <div className="flex flex-col gap-2">
-            <h3 className="text-xs text-muted-foreground">Instructions</h3>
-            <Instructions text={agent.instructions} />
-          </div>
-          <dl className="flex flex-col gap-5">
-            <ModelFact agent={agent} />
-            <Fact label="Approvals">{approvalText(agent)}</Fact>
-            <Fact label="Works in">{availabilityText(agent, projects)}</Fact>
-            <Fact label="Skills">{skillsText(agent)}</Fact>
-            <Fact label="Connectors">
-              {agent.mcpServers.length > 0 ? agent.mcpServers.join(", ") : "None"}
-            </Fact>
-            <Fact label="Added">{addedText(agent)}</Fact>
-          </dl>
-        </div>
-      </ScrollArea>
-      <div className="flex shrink-0 flex-wrap gap-2 border-t p-3">
-        <Button
-          variant="outline"
-          size="sm"
-          render={<Link to="/settings/agents/$agentId" params={{ agentId: agent.id }} />}
-        >
-          <IconEqualizer aria-hidden="true" />
-          Edit agent
-        </Button>
-        <Button type="button" variant="outline" size="sm" onClick={onDelete}>
-          <IconDelete aria-hidden="true" />
-          Delete agent
-        </Button>
-      </div>
-    </div>
+    <AgentDetailsView
+      agentId={agent.id}
+      description={agent.description}
+      instructions={agent.instructions}
+      model={model}
+      effort={agent.effort}
+      approvals={approvalText(agent)}
+      worksIn={availabilityText(agent, projects)}
+      skills={skillsText(agent)}
+      connectors={agent.mcpServers.length > 0 ? agent.mcpServers.join(", ") : "None"}
+      added={addedText(agent)}
+      onDelete={onDelete}
+    />
   );
 }

@@ -11,30 +11,31 @@ import { Spinner } from "@chef/ui/components/spinner";
 import { useId, useState } from "react";
 
 import { userMessage } from "../../../shared/api";
-import { accessSummary, type Device } from "../model/devices";
 
 export function PairedDevice({
-  device,
+  name: current,
+  access,
   here,
   rename,
   onDone,
   onPairAnother,
 }: {
-  device: Device;
+  name: string;
+  access: string;
   here: string;
   rename(name: string): Promise<void>;
   onDone(): void;
   onPairAnother(): void;
 }) {
   const id = useId();
-  const [name, setName] = useState(device.name);
+  const [name, setName] = useState(current);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const finish = async (next: () => void) => {
     const value = name.trim();
 
-    if (value === device.name) {
+    if (value === current) {
       next();
 
       return;
@@ -68,9 +69,9 @@ export function PairedDevice({
       }}
     >
       <DialogHeader>
-        <DialogTitle>{device.name} is paired</DialogTitle>
+        <DialogTitle>{current} is paired</DialogTitle>
         <DialogDescription>
-          {accessSummary(device.scopes)} on {here}. The code no longer works.
+          {access} on {here}. The code no longer works.
         </DialogDescription>
       </DialogHeader>
       <Field data-invalid={error ? true : undefined}>

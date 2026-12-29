@@ -6,8 +6,7 @@ import notion from "../assets/logos/notion.svg";
 import sentry from "../assets/logos/sentry.svg";
 import supabase from "../assets/logos/supabase.svg";
 import vercel from "../assets/logos/vercel.svg";
-
-import styles from "./Connectors.module.css";
+import { ConnectorsView, ConnectorView } from "./ConnectorsView";
 
 const connectors = [
   { name: "Linear", logo: linear },
@@ -22,13 +21,10 @@ const connectors = [
 
 export function Connectors() {
   return (
-    <ul className={styles.connectors}>
+    <ConnectorsView>
       {connectors.map(({ name, logo }) => (
-        <li key={name} className={styles.connector}>
-          <img className={styles.logo} src={logo} width="32" height="32" alt="" />
-          {name}
-        </li>
+        <ConnectorView key={name} name={name} logo={logo} />
       ))}
-    </ul>
+    </ConnectorsView>
   );
 }

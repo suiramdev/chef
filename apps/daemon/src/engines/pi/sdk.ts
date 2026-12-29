@@ -6,6 +6,7 @@ import type {
   AgentSession,
   ExtensionFactory,
   ToolDefinition,
+  ToolResultEvent,
 } from "@earendil-works/pi-coding-agent";
 import { Effect } from "effect";
 import { satisfies } from "semver";
@@ -25,6 +26,8 @@ export type PiAgentSession = AgentSession;
 export type PiExtension = ExtensionFactory;
 
 export type PiTool = ToolDefinition;
+
+export type PiToolResult = ToolResultEvent;
 
 const minimumNode = "22.19.0";
 

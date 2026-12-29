@@ -3,16 +3,16 @@ import type {
   AgentAccountLoginPrompt,
   AgentAccountProviderLogin,
 } from "@chef/domain";
-import { Button } from "@chef/ui/components/button";
-import { Input } from "@chef/ui/components/input";
-import { InputCopy } from "@chef/ui/components/input-copy";
-import { Label } from "@chef/ui/components/label";
-import { RadioGroup, RadioGroupItem } from "@chef/ui/components/radio-group";
-import { LoadingText, Spinner } from "@chef/ui/components/spinner";
-import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { useEnvironmentStore, type AgentAccountLoginLoad } from "../../../shared/model";
+import {
+  CancelSignIn,
+  ProviderLoginLink,
+  ProviderLoginOption,
+  ProviderLoginPrompt,
+  ProviderLoginView,
+} from "./ProviderLoginView";
 
 export function ProviderLoginPanel({
   agentAccountId,
@@ -51,113 +51,51 @@ export function ProviderLoginPanel({
   }, [agentAccountId, cancelLogin, pending]);
 
   const cancel = (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
+    <CancelSignIn
       autoFocus={!flow.prompt}
-      disabled={pending !== null}
-      onClick={() => cancelLogin(agentAccountId)}
-    >
-      {pending === "cancel" && <Spinner />}Cancel sign-in
-    </Button>
+      busy={pending !== null}
+      cancelling={pending === "cancel"}
+      onCancel={() => cancelLogin(agentAccountId)}
+    />
   );
 
   return (
-    <div ref={panel} className="space-y-3 rounded-md border p-3">
-      {flow.prompt ? (
-        <PromptForm
-          key={flow.prompt.id}
-          prompt={flow.prompt}
-          pending={pending}
-          onAnswer={(promptId, value) => answerLoginPrompt(agentAccountId, promptId, value)}
-          cancel={cancel}
-        />
-      ) : (
-        !login.url &&
-        !deviceCode &&
-        !flow.progress && (
-          <p role="status" className="text-sm">
-            <LoadingText>
-              {pending === "answer" ? "Checking…" : `Connecting to ${flow.providerName}…`}
-            </LoadingText>
-          </p>
-        )
-      )}
-      {login.url && (
-        <div className="space-y-1">
-          <Button
-            variant="outline"
-            size="sm"
-            nativeButton={false}
-            render={<a href={login.url} target="_blank" rel="noreferrer" />}
-          >
-            Open sign-in page
-            <IconArrowUpRight data-icon="inline-end" aria-hidden="true" />
-          </Button>
-          {flow.instructions && (
-            <p className="text-xs text-muted-foreground">{flow.instructions}</p>
-          )}
-        </div>
-      )}
-      {deviceCode && (
-        <div className="space-y-2">
-          <p className="text-sm">Enter this code on the verification page:</p>
-          <InputCopy
-            variant="button"
-            label="Verification code"
-            value={deviceCode.userCode}
-            className="max-w-64"
+    <ProviderLoginView
+      ref={panel}
+      prompt={
+        flow.prompt && (
+          <PromptForm
+            key={flow.prompt.id}
+            prompt={flow.prompt}
+            pending={pending}
+            onAnswer={(promptId, value) => answerLoginPrompt(agentAccountId, promptId, value)}
+            cancel={cancel}
           />
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              nativeButton={false}
-              render={<a href={deviceCode.verificationUri} target="_blank" rel="noreferrer" />}
-            >
-              Open verification page
-              <IconArrowUpRight data-icon="inline-end" aria-hidden="true" />
-            </Button>
-          </div>
-        </div>
-      )}
-      {flow.progress && (
-        <p role="status" className="text-sm">
-          {flow.progress}
-        </p>
-      )}
-      {flow.links.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {flow.links.map((link) => (
-            <Button
-              key={link.url}
-              variant="link"
-              size="sm"
-              nativeButton={false}
-              render={<a href={link.url} target="_blank" rel="noreferrer" />}
-            >
-              {link.label ?? link.url}
-            </Button>
-          ))}
-        </div>
-      )}
-      {error && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="min-w-0 flex-1">{error}</span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={pending !== null}
-            onClick={onRetry}
-          >
-            Try again
-          </Button>
-        </div>
-      )}
-      {!flow.prompt && cancel}
-    </div>
+        )
+      }
+      waiting={
+        login.url || deviceCode || flow.progress
+          ? null
+          : pending === "answer"
+            ? "Checking…"
+            : `Connecting to ${flow.providerName}…`
+      }
+      url={login.url}
+      instructions={flow.instructions}
+      userCode={deviceCode?.userCode ?? null}
+      verificationUrl={deviceCode?.verificationUri ?? null}
+      progress={flow.progress}
+      links={
+        flow.links.length > 0 &&
+        flow.links.map((link) => (
+          <ProviderLoginLink key={link.url} url={link.url} label={link.label} />
+        ))
+      }
+      error={error}
+      busy={pending !== null}
+      cancel={cancel}
+      onRetry={onRetry}
+    />
   );
 }
 
@@ -172,7 +110,6 @@ function PromptForm({
   onAnswer: (promptId: string, value: string) => void;
   cancel: ReactNode;
 }) {
-  const id = useId();
   const [value, setValue] = useState("");
   const firstOption = useRef<HTMLButtonElement>(null);
   const ready = prompt.kind === "text" || value.trim() !== "";
@@ -182,78 +119,31 @@ function PromptForm({
   }, [prompt.kind]);
 
   return (
-    <form
-      className="space-y-3"
-      onSubmit={(event) => {
-        event.preventDefault();
-
-        if (!ready || pending !== null) return;
+    <ProviderLoginPrompt
+      kind={prompt.kind}
+      message={prompt.message}
+      placeholder={prompt.kind === "select" ? undefined : (prompt.placeholder ?? undefined)}
+      value={value}
+      ready={ready}
+      busy={pending !== null}
+      answering={pending === "answer"}
+      cancel={cancel}
+      onValueChange={setValue}
+      onSubmit={() => {
         onAnswer(prompt.id, value);
         setValue("");
       }}
     >
-      {prompt.kind === "select" ? (
-        <>
-          <p id={`${id}-label`} className="text-sm font-medium">
-            {prompt.message}
-          </p>
-          <RadioGroup
-            aria-labelledby={`${id}-label`}
-            value={value}
-            disabled={pending !== null}
-            onValueChange={(next) => setValue(String(next))}
-          >
-            {prompt.options.map((option, index) => (
-              <div key={option.id} className="flex items-center gap-3 rounded-lg border p-3">
-                <RadioGroupItem
-                  ref={index === 0 ? firstOption : undefined}
-                  id={`${id}-option-${index}`}
-                  value={option.id}
-                  aria-labelledby={`${id}-option-${index}-name`}
-                  aria-describedby={option.description ? `${id}-option-${index}-help` : undefined}
-                />
-                <Label htmlFor={`${id}-option-${index}`} className="flex-1">
-                  <span>
-                    <span id={`${id}-option-${index}-name`} className="block">
-                      {option.label}
-                    </span>
-                    {option.description && (
-                      <span
-                        id={`${id}-option-${index}-help`}
-                        className="mt-1 block text-xs font-normal text-muted-foreground"
-                      >
-                        {option.description}
-                      </span>
-                    )}
-                  </span>
-                </Label>
-              </div>
-            ))}
-          </RadioGroup>
-        </>
-      ) : (
-        <div className="space-y-2">
-          <Label htmlFor={`${id}-answer`}>{prompt.message}</Label>
-          <Input
-            autoFocus
-            id={`${id}-answer`}
-            type={prompt.kind === "secret" ? "password" : "text"}
-            autoComplete="off"
-            spellCheck={false}
-            maxLength={65_536}
-            placeholder={prompt.placeholder ?? undefined}
-            value={value}
-            disabled={pending !== null}
-            onChange={(event) => setValue(event.target.value)}
+      {prompt.kind === "select" &&
+        prompt.options.map((option, index) => (
+          <ProviderLoginOption
+            key={option.id}
+            ref={index === 0 ? firstOption : undefined}
+            value={option.id}
+            label={option.label}
+            description={option.description}
           />
-        </div>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="sm" disabled={!ready || pending !== null}>
-          {pending === "answer" && <Spinner />}Continue
-        </Button>
-        {cancel}
-      </div>
-    </form>
+        ))}
+    </ProviderLoginPrompt>
   );
 }

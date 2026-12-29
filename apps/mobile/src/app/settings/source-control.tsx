@@ -2,11 +2,9 @@ import type { ForgeProvider } from "@chef/domain";
 import { useCallback } from "react";
 
 import { useRemote } from "../../model/remote";
+import { ForgeView, SourceControlView } from "../../screens/settings/source-control-view";
 import { SwitchRow, useSave } from "../../settings/parts";
 import { type ServerPage, ServerPageScreen } from "../../settings/server-page";
-import { Button } from "../../ui/controls";
-import { Problem } from "../../ui/feedback";
-import { Group, Note, Row, SectionHeader } from "../../ui/list";
 
 const forges = [
   { provider: "github", label: "GitHub", cli: "gh", command: "gh auth login" },
@@ -36,52 +34,41 @@ function Forge({
   const refresh = useCallback(() => void remote.refresh(), [remote]);
 
   return (
-    <>
-      <SectionHeader
-        title={label}
-        action={
-          <Button label="Refresh" size="sm" tone="ghost" busy={remote.loading} onPress={refresh} />
-        }
-      />
-      {remote.error ? (
-        <Problem message={remote.error} onRetry={refresh} />
-      ) : (
-        <Group>
-          {!status ? (
-            <Row title="Checking…" tone="dim" />
-          ) : status.cli !== "installed" ? (
-            <Row
-              icon="terminal"
-              title={`${cli} isn’t installed`}
-              detail={`Install it on ${environment.label} to use ${label}.`}
-            />
-          ) : status.signIns.length === 0 ? (
-            <Row
-              icon="lock"
-              title="Not signed in"
-              detail={`Run ${command} on ${environment.label}.`}
-            />
-          ) : (
-            status.signIns.map(({ hostname, login }) => (
-              <SwitchRow
-                key={hostname}
-                title={hostname}
-                detail={login ? `Signed in as ${login}` : "Signed in"}
-                value={
-                  !snapshot.disabledForgeHosts.some(
-                    (host) => host.provider === provider && host.hostname === hostname,
-                  )
-                }
-                disabled={!editable}
-                onChange={(enabled) =>
-                  save({ type: "set-forge-host-enabled", host: { provider, hostname }, enabled })
-                }
-              />
-            ))
-          )}
-        </Group>
-      )}
-    </>
+    <ForgeView
+      label={label}
+      cli={cli}
+      command={command}
+      server={environment.label}
+      state={
+        !status
+          ? "checking"
+          : status.cli !== "installed"
+            ? "missing"
+            : status.signIns.length === 0
+              ? "signed-out"
+              : "signed-in"
+      }
+      problem={remote.error}
+      refreshing={remote.loading}
+      onRefresh={refresh}
+    >
+      {status?.signIns.map(({ hostname, login }) => (
+        <SwitchRow
+          key={hostname}
+          title={hostname}
+          detail={login ? `Signed in as ${login}` : "Signed in"}
+          value={
+            !snapshot.disabledForgeHosts.some(
+              (host) => host.provider === provider && host.hostname === hostname,
+            )
+          }
+          disabled={!editable}
+          onChange={(enabled) =>
+            save({ type: "set-forge-host-enabled", host: { provider, hostname }, enabled })
+          }
+        />
+      ))}
+    </ForgeView>
   );
 }
 
@@ -90,27 +77,17 @@ function SourceControl(page: ServerPage) {
   const git = tools.value?.tools.find((tool) => tool.id === "git");
 
   return (
-    <>
-      <SectionHeader title="Git" />
-      <Group>
-        <Row
-          icon="git-branch"
-          title="git"
-          detail={
-            git?.status === "missing"
-              ? "Not installed"
-              : (git?.version ?? (tools.loading ? "Checking…" : null))
-          }
-        />
-      </Group>
+    <SourceControlView
+      git={
+        git?.status === "missing"
+          ? "Not installed"
+          : (git?.version ?? (tools.loading ? "Checking…" : null))
+      }
+    >
       {forges.map((forge) => (
         <Forge key={forge.provider} forge={forge} {...page} />
       ))}
-      <Note>
-        Chef reuses the accounts these command-line tools are signed in to on the server. You can
-        run the sign-in from a mission’s terminal.
-      </Note>
-    </>
+    </SourceControlView>
   );
 }
 

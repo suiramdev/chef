@@ -28,124 +28,121 @@ import {
 import { IconPdf } from "@pixilui/icons/react/pdf";
 import { IconSendTo } from "@pixilui/icons/react/send-to";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { useState, type ComponentProps } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
-
-type Entry =
-  | { id: string; kind: "day"; label: string }
-  | {
-      id: string;
-      kind: "message";
-      from: "Alex" | "You";
-      text: string;
-      time: string;
-      file?: { name: string; size: string };
-    };
 
 const firstText = "Hi! Did you get a chance to look at the venue options?";
 const lastText = "Perfect, I'll send the invitations this afternoon.";
 
-const history: Entry[] = [
-  { id: "day-1", kind: "day", label: "Monday, September 14" },
-  { id: "m1", kind: "message", from: "Alex", time: "9:12 AM", text: firstText },
-  { id: "m2", kind: "message", from: "You", time: "9:15 AM", text: "Yes, I shortlisted three." },
-  {
-    id: "m3",
-    kind: "message",
-    from: "You",
-    time: "9:16 AM",
-    text: "Here's the comparison with prices and capacity.",
-    file: { name: "venue-comparison.pdf", size: "PDF · 1.8 MB" },
-  },
-  {
-    id: "m4",
-    kind: "message",
-    from: "Alex",
-    time: "9:30 AM",
-    text: "The riverside one looks great. Does it have a projector?",
-  },
-  {
-    id: "m5",
-    kind: "message",
-    from: "You",
-    time: "9:34 AM",
-    text: "It does, and the room seats up to forty people.",
-  },
-  { id: "m6", kind: "message", from: "Alex", time: "9:41 AM", text: "Let's book it for Thursday." },
-  { id: "day-2", kind: "day", label: "Tuesday, September 15" },
-  {
-    id: "m7",
-    kind: "message",
-    from: "You",
-    time: "8:58 AM",
-    text: "Booking confirmed for Thursday.",
-  },
-  { id: "m8", kind: "message", from: "Alex", time: "9:05 AM", text: "Great. What about lunch?" },
-  {
-    id: "m9",
-    kind: "message",
-    from: "You",
-    time: "9:07 AM",
-    text: "The venue offers catering. I asked for a vegetarian option too.",
-  },
-  {
-    id: "m10",
-    kind: "message",
-    from: "Alex",
-    time: "9:20 AM",
-    text: "Can we start at ten instead of nine?",
-  },
-  { id: "m11", kind: "message", from: "You", time: "9:24 AM", text: "Sure, I updated the agenda." },
-  {
-    id: "m12",
-    kind: "message",
-    from: "Alex",
-    time: "9:31 AM",
-    text: "Who is presenting the roadmap?",
-  },
-  { id: "m13", kind: "message", from: "You", time: "9:33 AM", text: "Jordan volunteered." },
-  { id: "m14", kind: "message", from: "Alex", time: "9:40 AM", text: lastText },
-];
-
-function ThreadEntry({ entry }: { entry: Entry }) {
-  if (entry.kind === "day") {
-    return (
-      <Marker variant="separator">
-        <MarkerContent>{entry.label}</MarkerContent>
-      </Marker>
-    );
-  }
-
-  const mine = entry.from === "You";
-
+function Day({ name, children }: { name: string; children: string }) {
   return (
-    <Message align={mine ? "end" : "start"}>
-      {mine ? null : (
-        <MessageAvatar>
-          <Avatar size="sm">
-            <AvatarFallback>AL</AvatarFallback>
-          </Avatar>
-        </MessageAvatar>
-      )}
-      <MessageContent>
-        <MessageHeader>{mine ? "You" : "Alex Lee"}</MessageHeader>
-        <Bubble variant={mine ? "default" : "muted"}>
-          <BubbleContent>{entry.text}</BubbleContent>
-        </Bubble>
-        {entry.file ? (
+    <MessageScrollerItem messageId={name}>
+      <Marker variant="separator">
+        <MarkerContent>{children}</MarkerContent>
+      </Marker>
+    </MessageScrollerItem>
+  );
+}
+
+function Turn({
+  name,
+  mine = false,
+  time,
+  file,
+  children,
+}: {
+  name: string;
+  mine?: boolean;
+  time: string;
+  file?: ReactNode;
+  children: string;
+}) {
+  return (
+    <MessageScrollerItem messageId={name} scrollAnchor={mine}>
+      <Message align={mine ? "end" : "start"}>
+        {mine ? null : (
+          <MessageAvatar>
+            <Avatar size="sm">
+              <AvatarFallback>AL</AvatarFallback>
+            </Avatar>
+          </MessageAvatar>
+        )}
+        <MessageContent>
+          <MessageHeader>{mine ? "You" : "Alex Lee"}</MessageHeader>
+          <Bubble variant={mine ? "default" : "muted"}>
+            <BubbleContent>{children}</BubbleContent>
+          </Bubble>
+          {file}
+          <MessageFooter>{time}</MessageFooter>
+        </MessageContent>
+      </Message>
+    </MessageScrollerItem>
+  );
+}
+
+function History() {
+  return (
+    <>
+      <Day name="day-1">Monday, September 14</Day>
+      <Turn name="m1" time="9:12 AM">
+        {firstText}
+      </Turn>
+      <Turn name="m2" mine time="9:15 AM">
+        Yes, I shortlisted three.
+      </Turn>
+      <Turn
+        name="m3"
+        mine
+        time="9:16 AM"
+        file={
           <Attachment size="sm">
             <AttachmentMedia>
               <IconPdf />
             </AttachmentMedia>
             <AttachmentContent>
-              <AttachmentTitle>{entry.file.name}</AttachmentTitle>
-              <AttachmentDescription>{entry.file.size}</AttachmentDescription>
+              <AttachmentTitle>venue-comparison.pdf</AttachmentTitle>
+              <AttachmentDescription>PDF · 1.8 MB</AttachmentDescription>
             </AttachmentContent>
           </Attachment>
-        ) : null}
-        <MessageFooter>{entry.time}</MessageFooter>
-      </MessageContent>
-    </Message>
+        }
+      >
+        Here&apos;s the comparison with prices and capacity.
+      </Turn>
+      <Turn name="m4" time="9:30 AM">
+        The riverside one looks great. Does it have a projector?
+      </Turn>
+      <Turn name="m5" mine time="9:34 AM">
+        It does, and the room seats up to forty people.
+      </Turn>
+      <Turn name="m6" time="9:41 AM">
+        Let&apos;s book it for Thursday.
+      </Turn>
+      <Day name="day-2">Tuesday, September 15</Day>
+      <Turn name="m7" mine time="8:58 AM">
+        Booking confirmed for Thursday.
+      </Turn>
+      <Turn name="m8" time="9:05 AM">
+        Great. What about lunch?
+      </Turn>
+      <Turn name="m9" mine time="9:07 AM">
+        The venue offers catering. I asked for a vegetarian option too.
+      </Turn>
+      <Turn name="m10" time="9:20 AM">
+        Can we start at ten instead of nine?
+      </Turn>
+      <Turn name="m11" mine time="9:24 AM">
+        Sure, I updated the agenda.
+      </Turn>
+      <Turn name="m12" time="9:31 AM">
+        Who is presenting the roadmap?
+      </Turn>
+      <Turn name="m13" mine time="9:33 AM">
+        Jordan volunteered.
+      </Turn>
+      <Turn name="m14" time="9:40 AM">
+        {lastText}
+      </Turn>
+    </>
   );
 }
 
@@ -155,7 +152,7 @@ type ProviderProps = Pick<
 >;
 
 function Thread({ autoScroll, defaultScrollPosition }: ProviderProps) {
-  const [entries, setEntries] = useState(history);
+  const [sent, setSent] = useState<string[]>([]);
   const [draft, setDraft] = useState("");
 
   return (
@@ -164,14 +161,11 @@ function Thread({ autoScroll, defaultScrollPosition }: ProviderProps) {
         <MessageScroller className="min-h-0 flex-1">
           <MessageScrollerViewport aria-label="Thread">
             <MessageScrollerContent className="mx-2">
-              {entries.map((entry) => (
-                <MessageScrollerItem
-                  key={entry.id}
-                  messageId={entry.id}
-                  scrollAnchor={entry.kind === "message" && entry.from === "You"}
-                >
-                  <ThreadEntry entry={entry} />
-                </MessageScrollerItem>
+              <History />
+              {sent.map((text, index) => (
+                <Turn key={`sent-${index}`} name={`sent-${index}`} mine time="9:45 AM">
+                  {text}
+                </Turn>
               ))}
             </MessageScrollerContent>
           </MessageScrollerViewport>
@@ -185,11 +179,7 @@ function Thread({ autoScroll, defaultScrollPosition }: ProviderProps) {
 
             if (!text) return;
 
-            setEntries((current) => [
-              ...current,
-              { id: `sent-${current.length}`, kind: "message", from: "You", time: "9:45 AM", text },
-            ]);
-
+            setSent((current) => [...current, text]);
             setDraft("");
           }}
         >

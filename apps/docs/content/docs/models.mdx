@@ -34,3 +34,7 @@ These switches decide **what happens when a quota runs out**. All three are on b
 ## Auto effort
 
 With **Auto**, a classifier model reads each request and decides how much thinking it needs. It is available on the first model in your order, once one of your providers has a classifier model. **Auto effort limit** sets the highest level it can choose.
+
+## Exploration model
+
+Agents can start sub-agents that only read, to explore code before they change it. They run on the agent's own model until you choose an **Exploration model** in **Settings > Models**. A faster model can answer sooner and use less of your plan. If the model you chose becomes unavailable, they go back to the agent's model. Sub-agents that can edit files always run on the agent's model.

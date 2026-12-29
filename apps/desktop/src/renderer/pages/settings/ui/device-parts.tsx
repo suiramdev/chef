@@ -7,7 +7,7 @@ import { IconTablet } from "@pixilui/icons/react/tablet";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { type Device, deviceKind } from "../model/devices";
+import type { DeviceKind } from "../model/devices";
 
 export type StatusTone = "online" | "offline" | "warning" | "blocked";
 
@@ -112,36 +112,38 @@ export function CommandLine({ label, command }: { label: string; command: string
   );
 }
 
-export function Summary({
-  rows,
+export function Summary({ children }: { children: ReactNode }) {
+  return <dl className="divide-y rounded-lg border text-sm">{children}</dl>;
+}
+
+export function SummaryRow({
+  label,
+  value,
+  mono,
+  copy,
+  testId,
 }: {
-  rows: ReadonlyArray<{
-    label: string;
-    value: string;
-    mono?: boolean;
-    copy?: boolean;
-    testId?: string;
-  }>;
+  label: string;
+  value: string;
+  mono?: boolean;
+  copy?: boolean;
+  testId?: string;
 }) {
   return (
-    <dl className="divide-y rounded-lg border text-sm">
-      {rows.map(({ label, value, mono, copy, testId }) => (
-        <div key={label} className="flex min-h-10 items-center gap-4 py-1 pr-1.5 pl-3">
-          <dt className="shrink-0 text-muted-foreground">{label}</dt>
-          <dd
-            className={`flex min-w-0 flex-1 items-center justify-end gap-1 text-right ${copy ? "" : "pr-1.5"}`}
-          >
-            <span
-              data-testid={testId}
-              className={`min-w-0 break-words ${mono ? "font-mono text-xs break-all" : ""}`}
-            >
-              {value}
-            </span>
-            {copy && <CopyButton label={label.toLowerCase()} value={value} />}
-          </dd>
-        </div>
-      ))}
-    </dl>
+    <div className="flex min-h-10 items-center gap-4 py-1 pr-1.5 pl-3">
+      <dt className="shrink-0 text-muted-foreground">{label}</dt>
+      <dd
+        className={`flex min-w-0 flex-1 items-center justify-end gap-1 text-right ${copy ? "" : "pr-1.5"}`}
+      >
+        <span
+          data-testid={testId}
+          className={`min-w-0 break-words ${mono ? "font-mono text-xs break-all" : ""}`}
+        >
+          {value}
+        </span>
+        {copy && <CopyButton label={label.toLowerCase()} value={value} />}
+      </dd>
+    </div>
   );
 }
 
@@ -149,9 +151,7 @@ export function Mono({ children }: { children: ReactNode }) {
   return <span className="font-mono text-xs text-foreground">{children}</span>;
 }
 
-export function DeviceIcon({ device }: { device: Device }) {
-  const kind = deviceKind(device);
-
+export function DeviceIcon({ kind }: { kind: DeviceKind }) {
   if (kind === "tablet") return <IconTablet />;
 
   return kind === "phone" ? <IconSmartphone /> : <IconLaptop />;

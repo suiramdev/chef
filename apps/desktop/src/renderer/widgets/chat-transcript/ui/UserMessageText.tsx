@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 
 import { SentAttachment } from "./MessageAttachments";
 import { AgentMention, SentMention } from "./SentMention";
+import { UserMessageTextView } from "./UserMessageTextView";
 
 type MentionedTextProps = {
   missionId?: string | null;
@@ -56,7 +57,5 @@ export function mentionedText({
 }
 
 export function UserMessageText(props: MentionedTextProps & { missionId: string | null }) {
-  return (
-    <p className="text-sm leading-6 whitespace-pre-wrap break-words">{mentionedText(props)}</p>
-  );
+  return <UserMessageTextView>{mentionedText(props)}</UserMessageTextView>;
 }

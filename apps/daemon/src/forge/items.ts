@@ -18,6 +18,7 @@ import {
 import type { OpenPullRequestCommand } from "@chef/protocol";
 import { Effect, Match, Option } from "effect";
 
+import { runOperation } from "../plugins/operations";
 import { RepositoryError } from "../projects/repositories";
 import { runPromise } from "../shared/errors";
 import type { ForgeAdapter, ItemList } from "./adapter";
@@ -350,11 +351,34 @@ export async function compareForgeBranches(
   return { ...comparison, missionId: null, unpublished: false };
 }
 
+type Opened = {
+  readonly item: ForgeItemTarget;
+  readonly url: string | null;
+  readonly problems: ReadonlyArray<string>;
+};
+
 export async function openPullRequest(
   store: ForgeStore,
   command: OpenPullRequestCommand,
   signal: AbortSignal,
-): Promise<{ item: ForgeItemTarget; problems: ReadonlyArray<string> }> {
+): Promise<Omit<Opened, "url">> {
+  const { type: _type, ...asked } = command;
+
+  const { item, problems } = await runOperation(
+    "pull-request.open",
+    { from: "branch", ...asked },
+    (input) => openNow(store, { ...command, ...input }, signal),
+    (opened) => ({ number: opened.item.number, url: opened.url }),
+  );
+
+  return { item, problems };
+}
+
+async function openNow(
+  store: ForgeStore,
+  command: OpenPullRequestCommand,
+  signal: AbortSignal,
+): Promise<Opened> {
   const { repository, base, head } = command;
   const adapter = adapterFor(repository);
 
@@ -374,7 +398,11 @@ export async function openPullRequest(
     adapter.open(command),
   );
 
-  return { item: { ...target, number: opened.number }, problems: opened.problems };
+  return {
+    item: { ...target, number: opened.number },
+    url: opened.url,
+    problems: opened.problems,
+  };
 }
 
 const itemFileLimit = 120_000;

@@ -100,7 +100,7 @@ export const skillMatches = (query: string, entry: SkillEntry) =>
   );
 
 export const pluginMatches = (query: string, plugin: MarketplacePlugin) =>
-  matches(query, plugin.slug, plugin.summary, plugin.description);
+  matches(query, plugin.name ?? "", plugin.slug, plugin.summary, plugin.description);
 
 const fieldNames: Record<MarketplaceAgentField, string> = {
   title: "title",

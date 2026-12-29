@@ -2,6 +2,7 @@ import type { PullRequest, PullRequestMergeMethod, Repository, Mission } from "@
 import { pullRequestDescriptionLimit } from "@chef/protocol";
 import { Effect, Match, Schema } from "effect";
 
+import { runOperation } from "../plugins/operations";
 import { RepositoryError } from "../projects/repositories";
 import { attempt, runPromise } from "../shared/errors";
 import { PooledForgeCalls } from "../shared/processes";
@@ -184,10 +185,32 @@ function actionFailure(
   );
 }
 
-export function createPullRequest(
+type NewPullRequest = { repositoryId: string; title: string; body: string };
+
+export async function createPullRequest(
   mission: Mission,
   repositories: ReadonlyArray<Repository>,
-  command: { repositoryId: string; title: string; body: string },
+  { repositoryId, title, body }: NewPullRequest,
+  signal: AbortSignal,
+): Promise<PullRequest> {
+  return runOperation(
+    "pull-request.open",
+    { from: "mission", missionId: mission.id, repositoryId, title, body },
+    async (input) =>
+      createNow(
+        mission,
+        repositories,
+        { repositoryId, title: input.title, body: input.body },
+        signal,
+      ),
+    ({ number, url }) => ({ number, url }),
+  );
+}
+
+function createNow(
+  mission: Mission,
+  repositories: ReadonlyArray<Repository>,
+  command: NewPullRequest,
   signal: AbortSignal,
 ): Promise<PullRequest> {
   const workspace = missionWorkspace(mission, command.repositoryId);

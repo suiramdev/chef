@@ -447,35 +447,99 @@ function AgentTraceStep({
   )
 }
 
-function AgentTraceLive({
-  open,
-  stepKey,
+function AgentTraceTyping({
+  still = false,
   className,
   children,
   ...props
-}: Omit<React.ComponentProps<typeof AgentFoldPanel>, "children"> & {
-  open: boolean
-  stepKey: React.Key
-  children?: React.ReactNode
-}) {
-  const [initialKey] = React.useState(stepKey)
-  const reduced = useReducedMotion() ?? false
-  const fresh = stepKey !== initialKey
+}: React.ComponentProps<"span"> & { still?: boolean }) {
+  return (
+    <span
+      data-slot="agent-trace-typing"
+      data-still={still || undefined}
+      role="status"
+      className={cn(
+        "flex h-6 w-fit items-center gap-1 text-muted-foreground *:data-dot:size-1.5 *:data-dot:rounded-full *:data-dot:bg-current *:data-dot:opacity-45 not-data-still:*:data-dot:animate-typing-dot",
+        className,
+      )}
+      {...props}
+    >
+      <span data-dot="" aria-hidden="true" />
+      <span data-dot="" aria-hidden="true" className="[animation-delay:150ms]" />
+      <span data-dot="" aria-hidden="true" className="[animation-delay:300ms]" />
+      <span className="sr-only">{children}</span>
+    </span>
+  )
+}
+
+function AgentTraceInset({
+  divided = false,
+  className,
+  children,
+  ...props
+}: React.ComponentProps<typeof AgentFoldPanel> & { divided?: boolean }) {
+  const id = React.useContext(TraceIdContext)
 
   return (
-    <AgentFold open={open}>
-      <AgentFoldPanel data-slot="agent-trace-live-step" className={className} {...props}>
-        <motion.div
-          key={stepKey}
-          className="space-y-1.5 pt-1.5"
-          initial={
-            fresh ? (reduced ? { opacity: 0 } : { opacity: 0, y: 4, filter: "blur(2px)" }) : false
-          }
-          animate={reduced ? { opacity: 1 } : { opacity: 1, y: 0, filter: "blur(0px)" }}
-          transition={spring.moderate}
+    <AgentFoldPanel
+      data-slot="agent-trace-inset"
+      role="region"
+      aria-labelledby={id && `${id}-trigger`}
+      className={cn("w-full min-w-0", className)}
+      {...props}
+    >
+      <div className={cn("flex min-w-0 flex-col gap-2.5 pt-0.5 pb-2", divided && "pb-3")}>
+        {children}
+      </div>
+      {divided ? <div aria-hidden="true" className="mb-2.5 h-px bg-border" /> : null}
+    </AgentFoldPanel>
+  )
+}
+
+function AgentTraceGroup({
+  icon,
+  title,
+  summary,
+  failed = 0,
+  live = false,
+  className,
+  children,
+  ...props
+}: Omit<React.ComponentProps<typeof AgentFold>, "title"> & {
+  icon: React.ReactNode
+  title: React.ReactNode
+  summary?: React.ReactNode
+  failed?: number
+  live?: boolean
+}) {
+  return (
+    <AgentFold data-slot="agent-trace-group" className={cn("min-w-0", className)} {...props}>
+      <AgentFoldTrigger className="group/group-trigger flex min-h-5 max-w-full min-w-0 cursor-pointer items-center gap-x-2 rounded-sm text-left text-body text-muted-foreground outline-none transition-colors duration-80 hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring aria-expanded:text-foreground">
+        <span
+          aria-hidden="true"
+          data-working={live || undefined}
+          className="me-0.5 grid size-5 shrink-0 place-items-center [&_svg]:size-3.5"
         >
-          {children}
-        </motion.div>
+          {icon}
+        </span>
+        <span
+          className={cn(
+            "max-w-full shrink-0 truncate font-medium",
+            live && "shimmer-text motion-reduce:animate-none",
+          )}
+        >
+          {title}
+        </span>
+        {summary != null ? (
+          <span className="min-w-0 truncate font-mono text-caption">{summary}</span>
+        ) : null}
+        {failed > 0 ? (
+          <span className="shrink-0 text-caption text-destructive">{`${failed} failed`}</span>
+        ) : null}
+        <IconForward className="size-4 shrink-0" />
+      </AgentFoldTrigger>
+      <AgentFoldPanel>
+        <div className="ps-7.5 pt-2.5">{children}</div>
       </AgentFoldPanel>
     </AgentFold>
   )
@@ -517,25 +581,6 @@ function AgentTraceCodes({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="agent-trace-codes"
       className={cn("flex flex-wrap gap-1", className)}
-      {...props}
-    />
-  )
-}
-
-function AgentTraceKinds({ className, ...props }: React.ComponentProps<"span">) {
-  const [ready, setReady] = React.useState(false)
-
-  React.useEffect(() => setReady(true), [])
-
-  return (
-    <span
-      data-slot="agent-trace-kinds"
-      data-ready={ready || undefined}
-      className={cn(
-        "inline-flex min-w-0 flex-wrap items-center gap-1.5 text-muted-foreground [&_svg]:size-3.5 [&_svg]:shrink-0",
-        "*:inline-flex *:transition-[opacity,scale] *:duration-200 *:ease-[cubic-bezier(0.23,1,0.32,1)] data-ready:*:starting:opacity-0 data-ready:motion-safe:*:starting:scale-90",
-        className,
-      )}
       {...props}
     />
   )
@@ -650,8 +695,8 @@ export {
   AgentTraceDetail,
   AgentTraceDetails,
   AgentTraceField,
-  AgentTraceKinds,
-  AgentTraceLive,
+  AgentTraceGroup,
+  AgentTraceInset,
   AgentTraceMessage,
   AgentTraceOutput,
   AgentTraceOutcome,
@@ -661,5 +706,6 @@ export {
   AgentTraceSwap,
   AgentTraceThought,
   AgentTraceTrigger,
+  AgentTraceTyping,
   type AgentTraceStepStatus,
 }

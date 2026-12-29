@@ -1,0 +1,131 @@
+---
+title: Build a plug-in
+description: Create your first plug-in, with an agent or by hand.
+---
+
+A Chef plug-in is a small TypeScript or JavaScript package. Its interface is written in React.
+
+<Callout title="The plug-in API is new">
+  It is at version 0.1 and can change until 1.0. The complete reference is [Chef
+  plug-ins](https://github.com/suiramdev/chef/blob/main/docs/plugins.md).
+</Callout>
+
+## Let an agent build it
+
+1. In **Marketplace > Plug-ins**, click **Create a plug-in**.
+2. Pick an idea to start from. Chef writes the request in a new mission.
+3. Change the request to say what you want, then send it.
+4. When the agent is done, it gives you a folder. Click **Add plug-in** and enter its path.
+
+Only you turn a plug-in on: agents have no tool for it, and are told not to. This isn't a lock, because an agent that runs commands has your permissions. Choose the **Ask** approval mode to see each command first.
+
+## Write it yourself
+
+You need Node.js 22.15 or later.
+
+<Steps>
+<Step>
+
+### Get the command
+
+`chef-plugin` creates, builds and checks plug-ins. It comes with Chef, in the `plugin-sdk` folder of the app. On macOS:
+
+```bash
+alias chef-plugin='node /Applications/Chef.app/Contents/Resources/plugin-sdk/bin/chef-plugin.js'
+```
+
+On Windows and Linux, run `node` with `resources/plugin-sdk/bin/chef-plugin.js` in Chef's folder. In the steps below, use that instead of `chef-plugin`.
+
+</Step>
+<Step>
+
+### Create the plug-in
+
+```bash
+chef-plugin new hello
+cd hello
+npm install
+npm run dev
+```
+
+`npm run dev` builds the plug-in again each time you save. Leave it running.
+
+</Step>
+<Step>
+
+### Add it to Chef
+
+In **Marketplace > Plug-ins**, click **Add plug-in** and enter the full path of the `hello` folder. **Hello** appears in the sidebar and opens a page that counts your missions.
+
+</Step>
+<Step>
+
+### Change it
+
+Replace `src/app.tsx` with this:
+
+```tsx title="src/app.tsx"
+import { definePlugin } from "@usechef/plugin-sdk/app";
+
+export default definePlugin((chef) => {
+  function Waiting() {
+    const missions = chef.useMissions().filter((mission) => mission.status === "waiting");
+
+    if (missions.length === 0) return <p className="waiting">No mission needs you.</p>;
+
+    return (
+      <ul className="waiting">
+        {missions.map((mission) => (
+          <li key={mission.id}>
+            <a href={chef.href({ type: "mission", missionId: mission.id })}>{mission.name}</a>
+          </li>
+        ))}
+      </ul>
+    );
+  }
+
+  chef.page({ id: "home", title: "Needs me", sidebar: true, component: Waiting });
+
+  chef.styles(".waiting { padding: 24px; color: var(--muted-foreground); }");
+});
+```
+
+Save it. Chef loads the new version within a second or two, and the page lists the missions that wait for you. If a version doesn't start, the previous one keeps running and Chef says why.
+
+</Step>
+</Steps>
+
+## The parts of a plug-in
+
+A plug-in has one or more of these parts:
+
+| Part                                | What it's for                                                          | File            |
+| ----------------------------------- | ---------------------------------------------------------------------- | --------------- |
+| [Interface](./plugin-interface.mdx) | Pages, tabs, buttons, sections, colors, and changes to what Chef shows | `src/app.tsx`   |
+| [Daemon](./plugin-daemon.mdx)       | Rules, background work and saved data                                  | `src/daemon.ts` |
+| [Pi extension](./plugin-agents.mdx) | Tools, commands, models and skills for agents                          | `src/pi.ts`     |
+
+The daemon is the background program that runs your missions. `chef-plugin new hello --part app --part daemon` creates the first two parts.
+
+The `chef` section of `package.json` describes the plug-in:
+
+```json title="package.json"
+{
+  "chef": {
+    "id": "hello",
+    "name": "Hello",
+    "sdk": "^0.1.7",
+    "app": "dist/app.js"
+  }
+}
+```
+
+- `id` is its permanent name: lowercase letters, digits and `-`. What the plug-in saves belongs to it.
+- `name` is what Chef shows.
+- `sdk` is the version of the plug-in SDK it needs.
+- `app` and `daemon` are the built files. Leave out the part you don't have.
+
+## Learn from an example
+
+- **Short ones**, one file each: a page, a mission tab, buttons, pinned missions, replaced areas, a confirmation, a theme and a rule. They are in the `examples` folder of `plugin-sdk`, and [on GitHub](https://github.com/suiramdev/chef/tree/main/packages/plugin-sdk/examples).
+- **Whole plug-ins**: a [mission board](https://github.com/suiramdev/chef-catalog/tree/main/examples/chef-mission-board), [house rules](https://github.com/suiramdev/chef-catalog/tree/main/examples/chef-house-rules) and a [decision log](https://github.com/suiramdev/chef-catalog/tree/main/examples/chef-decision-log).

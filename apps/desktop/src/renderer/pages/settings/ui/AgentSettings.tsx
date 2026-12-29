@@ -7,16 +7,7 @@ import {
   type AgentAvatarId,
   type Bot,
 } from "@chef/domain";
-import { Button } from "@chef/ui/components/button";
-import { FieldGroup } from "@chef/ui/components/field";
-import { Skeleton } from "@chef/ui/components/skeleton";
-import { Switch } from "@chef/ui/components/switch";
-import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
-import { IconBack } from "@pixilui/icons/react/back";
-import { IconConnector } from "@pixilui/icons/react/connector";
-import { IconDelete } from "@pixilui/icons/react/delete";
-import { IconGuardrail } from "@pixilui/icons/react/guardrail";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -42,7 +33,17 @@ import {
   type TextField,
 } from "../../../widgets/agent-form";
 import { AgentMemorySection } from "./AgentMemory";
-import { SettingsPage, SettingsRow, SettingsSection, SettingsCard } from "./SettingsLayout";
+import {
+  AgentNotFound,
+  AgentSettingsView,
+  ApprovalsSectionView,
+  AvailabilitySectionView,
+  ConnectorsSectionView,
+  InstructionsSectionView,
+  ModelSectionView,
+  ProfileSectionView,
+  SkillsSectionView,
+} from "./AgentSettingsView";
 
 const draftOf = (agent: Bot): AgentDraft => ({
   name: agent.name,
@@ -230,32 +231,13 @@ function AgentHeaderIcon({ avatar }: { avatar: AgentAvatarId }) {
   return <AgentAvatarBadge avatar={avatar} mood="idle" className="size-10 shrink-0" />;
 }
 
-const backToAgents = (
-  <Button
-    variant="ghost"
-    size="sm"
-    render={<Link to="/settings/agents" aria-label="Back to agents" />}
-    className="text-muted-foreground"
-  >
-    <IconBack aria-hidden="true" />
-    Agents
-  </Button>
-);
-
 export function AgentSettings({ agentId }: { agentId: string }) {
   const { view } = useDesktopState();
 
   if (view.status !== "ready") return null;
   const agent = view.snapshot.bots.find((bot) => bot.id === agentId && bot.archivedAt === null);
 
-  if (!agent)
-    return (
-      <SettingsPage back={backToAgents} title="Agent not found">
-        <p role="alert" className="text-sm text-muted-foreground">
-          This agent was deleted or never existed. Find your agents in the list.
-        </p>
-      </SettingsPage>
-    );
+  if (!agent) return <AgentNotFound />;
 
   return <EditAgent key={agent.id} agent={agent} />;
 }
@@ -266,65 +248,24 @@ function EditAgent({ agent }: { agent: Bot }) {
   const [deleting, setDeleting] = useState(false);
 
   return (
-    <SettingsPage
-      back={backToAgents}
-      eyebrow="Agents"
-      title={agent.name}
-      description={
-        <>
-          {agent.title}
-          <span role="status" className="block text-xs">
-            {saveStatusText[editor.status]}
-          </span>
-        </>
-      }
-      icon={<AgentHeaderIcon avatar={editor.value.avatar} />}
-      actions={
-        <Button
-          variant="outline"
-          size="sm"
-          render={<Link to="/agents/$agentId" params={{ agentId: agent.id }} />}
-        >
-          <IconArrowUpRight aria-hidden="true" />
-          Open agent
-        </Button>
-      }
-    >
-      <form
-        noValidate
-        aria-label={`${agent.name} settings`}
-        className="space-y-10"
-        onSubmit={(event) => event.preventDefault()}
-      >
-        <AgentFields editor={editor} agentId={agent.id} />
-      </form>
-      <AgentMemorySection agent={agent} />
-      <SettingsSection title="Delete agent">
-        <SettingsCard>
-          <SettingsRow
-            icon={<IconDelete />}
-            title={`Delete ${agent.name}`}
-            description="It can no longer be mentioned or asked for help. Its replies stay in your missions."
-          >
-            <Button
-              type="button"
-              variant="destructive"
-              size="sm"
-              className="shrink-0"
-              onClick={() => setDeleting(true)}
-            >
-              Delete agent
-            </Button>
-          </SettingsRow>
-        </SettingsCard>
+    <AgentSettingsView
+      agentId={agent.id}
+      name={agent.name}
+      title={agent.title}
+      saveStatus={saveStatusText[editor.status]}
+      avatar={<AgentHeaderIcon avatar={editor.value.avatar} />}
+      fields={<AgentFields editor={editor} agentId={agent.id} />}
+      memory={<AgentMemorySection agent={agent} />}
+      deleteDialog={
         <DeleteAgentDialog
           agent={agent}
           open={deleting}
           onOpenChange={setDeleting}
           onDeleted={() => void navigate({ to: "/settings/agents", replace: true })}
         />
-      </SettingsSection>
-    </SettingsPage>
+      }
+      onDelete={() => setDeleting(true)}
+    />
   );
 }
 
@@ -346,56 +287,47 @@ function ProfileSection({ editor, agentId }: { editor: AgentEditor; agentId?: st
   const taken = useTakenAvatars(agentId);
 
   return (
-    <SettingsSection
-      title="Profile"
-      description="How the agent shows up in missions and to the other agents."
+    <ProfileSectionView
+      avatarPicker={
+        <AvatarPicker
+          value={editor.value.avatar}
+          taken={taken}
+          disabled={editor.disabled}
+          onValueChange={(avatar) => editor.change({ avatar })}
+        />
+      }
     >
-      <SettingsCard className="p-4">
-        <div className="space-y-6">
-          <AvatarPicker
-            value={editor.value.avatar}
-            taken={taken}
-            disabled={editor.disabled}
-            onValueChange={(avatar) => editor.change({ avatar })}
-          />
-          <FieldGroup>
-            <TextInput
-              editor={editor}
-              field="name"
-              label="Name"
-              hint="What you type after @ to address it. Each agent has its own name."
-              maxLength={botNameLimit}
-              placeholder="For example, Dev"
-            />
-            <TextInput
-              editor={editor}
-              field="title"
-              label="Title"
-              maxLength={botTitleLimit}
-              placeholder="For example, Software developer"
-            />
-            <TextInput
-              editor={editor}
-              field="description"
-              label="Description"
-              hint="Other agents read it to decide when to ask this one for help."
-              multiline={{ rows: 2 }}
-              maxLength={botDescriptionLimit}
-              placeholder="For example, Implements features and fixes bugs across the codebase."
-            />
-          </FieldGroup>
-        </div>
-      </SettingsCard>
-    </SettingsSection>
+      <TextInput
+        editor={editor}
+        field="name"
+        label="Name"
+        hint="What you type after @ to address it. Each agent has its own name."
+        maxLength={botNameLimit}
+        placeholder="For example, Dev"
+      />
+      <TextInput
+        editor={editor}
+        field="title"
+        label="Title"
+        maxLength={botTitleLimit}
+        placeholder="For example, Software developer"
+      />
+      <TextInput
+        editor={editor}
+        field="description"
+        label="Description"
+        hint="Other agents read it to decide when to ask this one for help."
+        multiline={{ rows: 2 }}
+        maxLength={botDescriptionLimit}
+        placeholder="For example, Implements features and fixes bugs across the codebase."
+      />
+    </ProfileSectionView>
   );
 }
 
 function InstructionsSection({ editor }: { editor: AgentEditor }) {
   return (
-    <SettingsSection
-      title="Instructions"
-      description="Added to the agent’s system prompt for every message it answers."
-    >
+    <InstructionsSectionView>
       <TextInput
         editor={editor}
         field="instructions"
@@ -405,68 +337,35 @@ function InstructionsSection({ editor }: { editor: AgentEditor }) {
         maxLength={botInstructionsLimit}
         placeholder="How it works, what it should always or never do."
       />
-    </SettingsSection>
+    </InstructionsSectionView>
   );
 }
 
 function ModelSection({ editor }: { editor: AgentEditor }) {
   return (
-    <SettingsSection
-      title="Model"
-      description="Default follows Pi’s default model and effort, set in Settings › Models."
-    >
-      <SettingsCard>
-        <ModelRows editor={editor} />
-      </SettingsCard>
-    </SettingsSection>
+    <ModelSectionView>
+      <ModelRows editor={editor} />
+    </ModelSectionView>
   );
 }
 
 function ApprovalsSection({ editor }: { editor: AgentEditor }) {
   return (
-    <SettingsSection title="Approvals">
-      <SettingsCard>
-        <SettingsRow
-          icon={<IconGuardrail />}
-          title={<label htmlFor="agent-always-ask">Always ask before acting</label>}
-          description={
-            <span id="agent-always-ask-hint">
-              Asks you before every command, file edit or agent change, even when the mission
-              approves automatically.
-            </span>
-          }
-        >
-          <Switch
-            id="agent-always-ask"
-            checked={editor.value.approvalMode === "ask"}
-            disabled={editor.disabled}
-            aria-describedby="agent-always-ask-hint"
-            onCheckedChange={(checked) => editor.change({ approvalMode: checked ? "ask" : "auto" })}
-          />
-        </SettingsRow>
-      </SettingsCard>
-    </SettingsSection>
+    <ApprovalsSectionView
+      alwaysAsk={editor.value.approvalMode === "ask"}
+      disabled={editor.disabled}
+      onAlwaysAskChange={(alwaysAsk) => editor.change({ approvalMode: alwaysAsk ? "ask" : "auto" })}
+    />
   );
 }
-
-const note = "text-sm text-muted-foreground";
 
 function AvailabilitySection({ editor }: { editor: AgentEditor }) {
   const choices = useProjectChoices(editor);
 
   return (
-    <SettingsSection
-      title="Where it works"
-      description="The projects whose missions can mention this agent. With every project checked, it also works in projects you add later and in missions outside projects. With none checked, it works only outside projects."
-    >
-      {choices.items.length === 0 ? (
-        <p className={note}>No projects yet. Add one in Settings › Projects.</p>
-      ) : (
-        <SettingsCard>
-          <CheckList label="Projects" choices={choices} disabled={editor.disabled} />
-        </SettingsCard>
-      )}
-    </SettingsSection>
+    <AvailabilitySectionView empty={choices.items.length === 0}>
+      <CheckList label="Projects" choices={choices} disabled={editor.disabled} />
+    </AvailabilitySectionView>
   );
 }
 
@@ -474,31 +373,19 @@ function SkillsSection({ editor }: { editor: AgentEditor }) {
   const { load, refresh } = useInstalledSkills();
   const choices = useSkillChoices(editor, load);
 
-  return (
-    <SettingsSection
-      title="Skills"
-      description="Instructions the agent loads when a task needs them. With every skill checked, the agent also gets ones you add later."
-      action={
-        <Button variant="ghost" size="sm" render={<Link to="/marketplace/skills" />}>
-          Browse skills
-        </Button>
-      }
-    >
-      {load.status === "loading" ? (
-        <SettingsCard aria-busy="true" aria-label="Loading skills" className="p-4">
-          <Skeleton className="h-4 w-40" />
-          <Skeleton className="mt-3 h-4 w-56" />
-        </SettingsCard>
-      ) : load.status === "error" ? (
+  if (load.status === "loading") return <SkillsSectionView state="loading" />;
+
+  if (load.status === "error")
+    return (
+      <SkillsSectionView state="error">
         <SkillsError message={load.message} onRetry={() => void refresh()} />
-      ) : choices.items.length === 0 ? (
-        <p className={note}>No skills yet. Add one from the Marketplace.</p>
-      ) : (
-        <SettingsCard>
-          <CheckList label="Skills" choices={choices} disabled={editor.disabled} />
-        </SettingsCard>
-      )}
-    </SettingsSection>
+      </SkillsSectionView>
+    );
+
+  return (
+    <SkillsSectionView state={choices.items.length === 0 ? "empty" : "ready"}>
+      <CheckList label="Skills" choices={choices} disabled={editor.disabled} />
+    </SkillsSectionView>
   );
 }
 
@@ -506,21 +393,8 @@ function McpSection({ editor }: { editor: AgentEditor }) {
   const choices = useConnectorChoices(editor);
 
   return (
-    <SettingsSection
-      title="Connectors"
-      description="The connectors whose tools this agent can use. Pi itself uses every connector that’s turned on."
-    >
-      <SettingsCard>
-        {choices.items.length === 0 ? (
-          <SettingsRow
-            icon={<IconConnector />}
-            title="No connectors yet"
-            description="Add one in Marketplace › Connectors to give agents tools like a browser or an issue tracker."
-          />
-        ) : (
-          <CheckList label="Connectors" choices={choices} disabled={editor.disabled} />
-        )}
-      </SettingsCard>
-    </SettingsSection>
+    <ConnectorsSectionView empty={choices.items.length === 0}>
+      <CheckList label="Connectors" choices={choices} disabled={editor.disabled} />
+    </ConnectorsSectionView>
   );
 }

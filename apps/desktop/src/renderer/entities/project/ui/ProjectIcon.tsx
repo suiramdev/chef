@@ -1,6 +1,8 @@
 import type { Project } from "@chef/domain";
 import type { ReactNode } from "react";
 
+import { ProjectIconView } from "./ProjectIconView";
+
 export function ProjectIcon({
   project,
   children,
@@ -8,7 +10,5 @@ export function ProjectIcon({
   project: Pick<Project, "image">;
   children: ReactNode;
 }) {
-  if (!project.image) return children;
-
-  return <img src={project.image} alt="" className="size-5 shrink-0 rounded-sm object-cover" />;
+  return <ProjectIconView image={project.image}>{children}</ProjectIconView>;
 }

@@ -1,18 +1,26 @@
 import { cloneFolderName, remoteKey, type ForgeHost, type ForgeProvider } from "@chef/domain";
 import type { ForgePage } from "@chef/protocol";
-import { Button } from "@chef/ui/components/button";
-import { Input } from "@chef/ui/components/input";
-import { Item, ItemGroup } from "@chef/ui/components/item";
-import { ScrollArea } from "@chef/ui/components/scroll-area";
-import { ToggleGroup, ToggleGroupItem } from "@chef/ui/components/toggle-group";
-import { IconCheck } from "@pixilui/icons/react/check";
-import { IconFolderOpen } from "@pixilui/icons/react/folder-open";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { ToggleGroupItem } from "@chef/ui/components/toggle-group";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { RepositoryIcon } from "../../../entities/repository";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { forgeProviders, useEnvironmentStore } from "../../../shared/model";
 import type { RepositoryDraft } from "../model/draft";
+import {
+  ForgeNoticeView,
+  ForgeRepositoriesView,
+  HostErrorView,
+  HostRepositoriesView,
+  LoadingRepositoriesView,
+  LocalRepositoryView,
+  MissingCliView,
+  RepositoryListView,
+  RepositoryPickerView,
+  RepositoryRowView,
+  SignInCommandView,
+  UrlRepositoryView,
+} from "./RepositoryPickerView";
 
 type Tab = ForgeProvider | "local" | "url";
 
@@ -44,12 +52,9 @@ const forgeCli: Record<ForgeProvider, string> = {
   forgejo: "fj",
 };
 
-const allHosts = "*";
-
 const namesLocalPath = (source: string) => /^(?:[/\\~.]|file:|[a-z]:[/\\])/i.test(source);
 
 const noDisabledHosts: ReadonlyArray<ForgeHost> = [];
-const skeletonWidths = ["w-2/5", "w-3/5", "w-1/2", "w-2/3", "w-1/3", "w-3/4"];
 
 export function RepositoryPicker({
   selected,
@@ -107,9 +112,9 @@ export function RepositoryPicker({
   const cliMissing = provider !== undefined && status?.cli === "missing";
   const cliLabel = provider ? forgeCli[provider] : "";
   const signIn = (
-    <code className="rounded bg-muted px-1 font-mono text-xs">
+    <SignInCommandView>
       {provider === "gitea" ? "tea login add" : `${cliLabel} auth login`}
-    </code>
+    </SignInCommandView>
   );
 
   const signIns = status?.cli === "installed" ? status.signIns : undefined;
@@ -250,239 +255,114 @@ export function RepositoryPicker({
     }
   }
 
-  const onEnter = (add: () => void) => (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key !== "Enter") return;
-    event.preventDefault();
-    add();
-  };
-
   const query = filter.trim().toLowerCase();
 
+  const switchToUrl = () => setTab("url");
+  const host = hostScope && hostnames.includes(hostScope) ? hostScope : undefined;
+
   return (
-    <div className="space-y-3">
-      <ToggleGroup
-        variant="outline"
-        size="sm"
-        wrap
-        aria-label="Repository source"
-        value={tab === undefined ? [] : [tab]}
-        onValueChange={([chosen]) => {
-          const next = sources.find((item) => item.id === chosen);
+    <RepositoryPickerView
+      source={tab}
+      onSourceChange={(chosen) => {
+        const next = sources.find((item) => item.id === chosen);
 
-          if (!next) return;
-          setTab(next.id);
-          setInputError(undefined);
-        }}
-      >
-        {sources.map((item) => (
-          <ToggleGroupItem key={item.id} value={item.id}>
-            {item.label}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
+        if (!next) return;
+        setTab(next.id);
+        setInputError(undefined);
+      }}
+      sources={sources.map((item) => (
+        <ToggleGroupItem key={item.id} value={item.id}>
+          {item.label}
+        </ToggleGroupItem>
+      ))}
+      error={inputError}
+    >
+      {provider && cliMissing && (
+        <MissingCliView
+          cli={cliLabel}
+          serverName={server?.name}
+          signIn={signIn}
+          onUseUrl={switchToUrl}
+        />
+      )}
 
-      <div className="min-h-64">
-        {provider && cliMissing && (
-          <div className="space-y-3 rounded-lg border border-dashed p-4 text-sm leading-6">
-            <p>
-              Install {cliLabel}
-              {server ? ` on ${server.name}` : ""} and sign in with {signIn} to browse your
-              repositories. Chef reuses the CLI’s authentication and never stores a token.
-            </p>
-            <Button type="button" variant="outline" size="sm" onClick={() => setTab("url")}>
-              Add by URL instead
-            </Button>
-          </div>
+      {provider && !cliMissing && status && status.cli !== "installed" && (
+        <ForgeNoticeView onRetry={() => refreshForge(provider)} onUseUrl={switchToUrl}>
+          {status.cli === "failed"
+            ? `Couldn’t check your ${cliLabel} sign-ins. ${status.message}`
+            : `Chef couldn’t read your ${cliLabel} sign-ins. Check your CLI configuration or update ${cliLabel}, then try again.`}
+        </ForgeNoticeView>
+      )}
+
+      {provider && !cliMissing && signIns?.length === 0 && (
+        <ForgeNoticeView onRetry={() => refreshForge(provider)} onUseUrl={switchToUrl}>
+          Sign in{server ? ` on ${server.name}` : ""} with {signIn} to browse your{" "}
+          {forgeNames[provider]} repositories, then try again.
+        </ForgeNoticeView>
+      )}
+
+      {provider &&
+        !cliMissing &&
+        signIns !== undefined &&
+        signIns.length > 0 &&
+        hostnames.length === 0 && (
+          <ForgeNoticeView onUseUrl={switchToUrl}>
+            Every {forgeNames[provider]} host is turned off in Settings › Source Control.
+          </ForgeNoticeView>
         )}
 
-        {provider && !cliMissing && status && status.cli !== "installed" && (
-          <ForgeNotice onRetry={() => refreshForge(provider)} onUseUrl={() => setTab("url")}>
-            {status.cli === "failed"
-              ? `Couldn’t check your ${cliLabel} sign-ins. ${status.message}`
-              : `Chef couldn’t read your ${cliLabel} sign-ins. Check your CLI configuration or update ${cliLabel}, then try again.`}
-          </ForgeNotice>
-        )}
-
-        {provider && !cliMissing && signIns?.length === 0 && (
-          <ForgeNotice onRetry={() => refreshForge(provider)} onUseUrl={() => setTab("url")}>
-            Sign in{server ? ` on ${server.name}` : ""} with {signIn} to browse your{" "}
-            {forgeNames[provider]} repositories, then try again.
-          </ForgeNotice>
-        )}
-
-        {provider &&
-          !cliMissing &&
-          signIns !== undefined &&
-          signIns.length > 0 &&
-          hostnames.length === 0 && (
-            <ForgeNotice onUseUrl={() => setTab("url")}>
-              Every {forgeNames[provider]} host is turned off in Settings › Source Control.
-            </ForgeNotice>
+      {provider && !cliMissing && (status === undefined || hostnames.length > 0) && (
+        <ForgeRepositoriesView
+          forge={forgeNames[provider]}
+          filter={filter}
+          onFilterChange={setFilter}
+          hostnames={hostnames}
+          host={host}
+          onHostChange={setHostScope}
+        >
+          {status === undefined && (
+            <LoadingRepositoriesView label={`Checking your ${cliLabel} sign-ins…`} />
           )}
-
-        {provider && !cliMissing && (status === undefined || hostnames.length > 0) && (
-          <div className="space-y-2">
-            <Input
-              type="search"
-              aria-label={`Filter ${forgeNames[provider]} repositories`}
-              placeholder="Filter repositories"
-              value={filter}
-              onChange={(event) => setFilter(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") event.preventDefault();
-              }}
+          {(host ? [host] : hostnames).map((hostname) => (
+            <HostRepositories
+              key={hostname}
+              provider={provider}
+              hostname={hostname}
+              grouped={hostnames.length > 1}
+              listing={listings[`${provider}@${hostname}`]}
+              query={query}
+              selected={selected}
+              attached={attached}
+              onToggle={onToggle}
+              onLoad={(page) => void load(provider, hostname, page)}
+              onUseUrl={switchToUrl}
             />
-            {hostnames.length > 1 && (
-              <ToggleGroup
-                size="sm"
-                wrap
-                aria-label={`${forgeNames[provider]} hosts`}
-                value={[hostScope && hostnames.includes(hostScope) ? hostScope : allHosts]}
-                onValueChange={([chosen]) => {
-                  if (chosen) setHostScope(chosen === allHosts ? undefined : chosen);
-                }}
-              >
-                {[allHosts, ...hostnames].map((hostname) => (
-                  <ToggleGroupItem key={hostname} value={hostname}>
-                    {hostname === allHosts ? "All hosts" : hostname}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-            )}
-            <div className="overflow-hidden rounded-lg border">
-              <ScrollArea className="flex max-h-72 flex-col">
-                <div className="p-1">
-                  {status === undefined && (
-                    <div role="status">
-                      <span className="sr-only">Checking your {cliLabel} sign-ins…</span>
-                      {skeletonWidths.map((width) => (
-                        <div key={width} className="flex h-9 items-center gap-2.5 px-2.5">
-                          <div className="size-5 animate-pulse rounded-sm bg-muted" />
-                          <div className={`h-3 animate-pulse rounded bg-muted ${width}`} />
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  {(hostScope && hostnames.includes(hostScope) ? [hostScope] : hostnames).map(
-                    (hostname) => (
-                      <HostRepositories
-                        key={hostname}
-                        provider={provider}
-                        hostname={hostname}
-                        grouped={hostnames.length > 1}
-                        listing={listings[`${provider}@${hostname}`]}
-                        query={query}
-                        selected={selected}
-                        attached={attached}
-                        onToggle={onToggle}
-                        onLoad={(page) => void load(provider, hostname, page)}
-                        onUseUrl={() => setTab("url")}
-                      />
-                    ),
-                  )}
-                </div>
-              </ScrollArea>
-            </div>
-          </div>
-        )}
+          ))}
+        </ForgeRepositoriesView>
+      )}
 
-        {tab === "local" && (
-          <div className="space-y-3">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => void browse()}
-              className="w-full"
-            >
-              <IconFolderOpen aria-hidden="true" />
-              Choose a repository folder…
-            </Button>
-            <div className="flex gap-2">
-              <Input
-                aria-label="Repository path"
-                aria-describedby="local-help"
-                value={path}
-                onChange={(event) => setPath(event.target.value)}
-                onKeyDown={onEnter(() => addLocal(path))}
-                placeholder="/path/to/repository"
-                className="min-w-0"
-              />
-              <Button
-                type="button"
-                variant="outline"
-                disabled={!path.trim()}
-                onClick={() => addLocal(path)}
-              >
-                Add
-              </Button>
-            </div>
-            <p id="local-help" className="text-xs leading-5 text-muted-foreground">
-              Existing checkouts stay where they are; Chef only references them.
-            </p>
-          </div>
-        )}
+      {tab === "local" && (
+        <LocalRepositoryView
+          path={path}
+          onPathChange={setPath}
+          onBrowse={() => void browse()}
+          onAdd={() => addLocal(path)}
+        />
+      )}
 
-        {tab === "url" && (
-          <div className="space-y-3">
-            <div className="flex gap-2">
-              <Input
-                aria-label="Git URL"
-                aria-describedby={inputError ? "picker-error" : "url-help"}
-                aria-invalid={Boolean(inputError)}
-                value={url}
-                onChange={(event) => {
-                  setUrl(event.target.value);
-                  setInputError(undefined);
-                }}
-                onKeyDown={onEnter(addUrl)}
-                placeholder="git@github.com:team/api.git"
-                className="min-w-0"
-              />
-              <Button type="button" variant="outline" disabled={!url.trim()} onClick={addUrl}>
-                Add
-              </Button>
-            </div>
-            <p id="url-help" className="text-xs leading-5 text-muted-foreground">
-              {server
-                ? `HTTPS or SSH. ${server.name} clones it with its own Git authentication; never put a token in the URL.`
-                : "HTTPS, SSH or a local path. Your usual Git authentication applies; never put a token in the URL."}
-            </p>
-          </div>
-        )}
-
-        {inputError && (
-          <p id="picker-error" role="alert" className="mt-2 text-sm text-destructive">
-            {inputError}
-          </p>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function ForgeNotice({
-  children,
-  onRetry,
-  onUseUrl,
-}: {
-  children: ReactNode;
-  onRetry?(): void;
-  onUseUrl(): void;
-}) {
-  return (
-    <div className="space-y-3 rounded-lg border border-dashed p-4 text-sm leading-6">
-      <p>{children}</p>
-      <div className="flex gap-2">
-        {onRetry && (
-          <Button type="button" variant="outline" size="sm" onClick={onRetry}>
-            Try again
-          </Button>
-        )}
-        <Button type="button" variant={onRetry ? "ghost" : "outline"} size="sm" onClick={onUseUrl}>
-          Add by URL instead
-        </Button>
-      </div>
-    </div>
+      {tab === "url" && (
+        <UrlRepositoryView
+          url={url}
+          invalid={Boolean(inputError)}
+          serverName={server?.name}
+          onUrlChange={(next) => {
+            setUrl(next);
+            setInputError(undefined);
+          }}
+          onAdd={addUrl}
+        />
+      )}
+    </RepositoryPickerView>
   );
 }
 
@@ -518,116 +398,63 @@ function HostRepositories({
       : [];
 
   return (
-    <div className="not-first:mt-1">
-      {grouped && (
-        <h3 className="flex min-w-0 items-baseline gap-1 px-2.5 pt-2 pb-1 text-xs text-muted-foreground">
-          <span className="shrink-0 font-medium text-foreground">{hostname}</span>
-          {listing?.status === "ready" && (
-            <span className="truncate">· {listing.page.account}</span>
-          )}
-        </h3>
-      )}
-
+    <HostRepositoriesView
+      hostname={hostname}
+      grouped={grouped}
+      account={listing?.status === "ready" ? listing.page.account : undefined}
+    >
       {(listing === undefined || listing.status === "loading") && (
-        <div role="status">
-          <span className="sr-only">Loading repositories from {hostname}…</span>
-          {skeletonWidths.slice(0, grouped ? 3 : 6).map((width) => (
-            <div key={width} className="flex h-9 items-center gap-2.5 px-2.5">
-              <div className="size-5 animate-pulse rounded-sm bg-muted" />
-              <div className={`h-3 animate-pulse rounded bg-muted ${width}`} />
-            </div>
-          ))}
-        </div>
+        <LoadingRepositoriesView
+          label={`Loading repositories from ${hostname}…`}
+          rows={grouped ? 3 : 6}
+        />
       )}
 
       {listing?.status === "error" && (
-        <div className="space-y-2 px-2.5 py-2">
-          <p role="alert" className="text-sm leading-6 text-destructive">
-            {listing.message}
-          </p>
-          <div className="flex gap-2">
-            <Button type="button" variant="outline" size="sm" onClick={() => onLoad(1)}>
-              Retry
-            </Button>
-            <Button type="button" variant="ghost" size="sm" onClick={onUseUrl}>
-              Add by URL instead
-            </Button>
-          </div>
-        </div>
+        <HostErrorView message={listing.message} onRetry={() => onLoad(1)} onUseUrl={onUseUrl} />
       )}
 
       {listing?.status === "ready" && (
-        <>
-          {repositories.length === 0 ? (
-            <p className="px-2.5 py-2 text-sm text-muted-foreground">
-              {query
+        <RepositoryListView
+          label={label}
+          empty={
+            repositories.length > 0
+              ? undefined
+              : query
                 ? `No loaded repository matches “${query}”.`
-                : `No repositories on ${hostname} for this account.`}
-            </p>
-          ) : (
-            <ItemGroup aria-label={label}>
-              {repositories.map((repository) => {
-                const key = remoteKey(repository.url);
-                const inProject = attached.has(key);
-                const picked = selected.has(key);
+                : `No repositories on ${hostname} for this account.`
+          }
+          hasMore={listing.page.nextPage !== null}
+          loadingMore={listing.loadingMore}
+          moreError={listing.moreError}
+          onLoadMore={() => onLoad(listing.page.nextPage ?? 1)}
+        >
+          {repositories.map((repository) => {
+            const key = remoteKey(repository.url);
 
-                return (
-                  <div key={repository.url} role="listitem">
-                    <Item
-                      size="xs"
-                      render={
-                        <button
-                          type="button"
-                          aria-pressed={inProject || picked}
-                          disabled={inProject}
-                          onClick={() =>
-                            onToggle({
-                              key,
-                              label: repository.fullName,
-                              source: { type: "clone", provider, url: repository.url },
-                              provider,
-                              avatarUrl: repository.avatarUrl,
-                            })
-                          }
-                        />
-                      }
-                    >
-                      <RepositoryIcon repository={{ provider, avatarUrl: repository.avatarUrl }} />
-                      <span className="min-w-0 flex-1 truncate text-start">
-                        <span className="text-muted-foreground">{repository.owner}/</span>
-                        {repository.name}
-                      </span>
-                      {inProject ? (
-                        <span className="text-xs text-muted-foreground">In project</span>
-                      ) : (
-                        picked && <IconCheck aria-hidden="true" className="size-4" />
-                      )}
-                    </Item>
-                  </div>
-                );
-              })}
-            </ItemGroup>
-          )}
-
-          {listing.page.nextPage !== null && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={listing.loadingMore}
-              onClick={() => onLoad(listing.page.nextPage ?? 1)}
-              className="w-full"
-            >
-              {listing.loadingMore ? "Loading…" : "Load more repositories"}
-            </Button>
-          )}
-          {listing.moreError && (
-            <p role="alert" className="px-2.5 py-1 text-sm text-destructive">
-              {listing.moreError}
-            </p>
-          )}
-        </>
+            return (
+              <RepositoryRowView
+                key={repository.url}
+                icon={<RepositoryIcon repository={{ provider, avatarUrl: repository.avatarUrl }} />}
+                owner={repository.owner}
+                name={repository.name}
+                state={
+                  attached.has(key) ? "in-project" : selected.has(key) ? "picked" : "available"
+                }
+                onToggle={() =>
+                  onToggle({
+                    key,
+                    label: repository.fullName,
+                    source: { type: "clone", provider, url: repository.url },
+                    provider,
+                    avatarUrl: repository.avatarUrl,
+                  })
+                }
+              />
+            );
+          })}
+        </RepositoryListView>
       )}
-    </div>
+    </HostRepositoriesView>
   );
 }

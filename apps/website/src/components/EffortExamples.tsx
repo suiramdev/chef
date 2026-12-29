@@ -1,7 +1,4 @@
-import shared from "../styles/shared.module.css";
-import styles from "./EffortExamples.module.css";
-
-const bars = [10, 15, 21, 26, 32];
+import { EffortExamplesView, EffortExampleView } from "./EffortExamplesView";
 
 const examples = [
   { request: "Rename this button to “Servings”", effort: "Low", level: 1 },
@@ -12,26 +9,10 @@ const examples = [
 
 export function EffortExamples() {
   return (
-    <ul className={`${shared.pane} ${styles.examples}`}>
+    <EffortExamplesView>
       {examples.map(({ request, effort, level }) => (
-        <li key={effort} className={styles.example}>
-          <p className={styles.request}>{request}</p>
-          <svg className={styles.bars} viewBox="0 0 70 32" aria-hidden="true">
-            {bars.map((height, index) => (
-              <rect
-                key={height}
-                className={index < level ? styles.on : styles.off}
-                x={index * 15}
-                y={32 - height}
-                width="10"
-                height={height}
-                rx="3"
-              />
-            ))}
-          </svg>
-          <p className={styles.effort}>{effort}</p>
-        </li>
+        <EffortExampleView key={effort} request={request} effort={effort} level={level} />
       ))}
-    </ul>
+    </EffortExamplesView>
   );
 }

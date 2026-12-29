@@ -6,32 +6,23 @@ import {
   outdated,
 } from "@chef/client-runtime/marketplace-entries";
 import { type Bot, botAvatar, type MarketplaceAgent, type MarketplaceCatalog } from "@chef/domain";
-import { Badge } from "@chef/ui/components/badge";
-import { Button } from "@chef/ui/components/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@chef/ui/components/dropdown-menu";
-import { IconAdd } from "@pixilui/icons/react/add";
-import { IconArrowUpCircle } from "@pixilui/icons/react/arrow-up-circle";
-import { IconChat } from "@pixilui/icons/react/chat";
-import { IconDelete } from "@pixilui/icons/react/delete";
-import { IconMore } from "@pixilui/icons/react/more";
-import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { DeleteAgentDialog } from "../../../features/manage-agent";
 import { useDesktopState } from "../../../shared/api";
-import { AgentAvatarBadge } from "../../../shared/ui/agent-avatar";
 import { addAgent } from "../../../widgets/agent-form";
 import type { SectionSearch } from "../lib/search";
 import { ready, useMarketplaceStore } from "../model/store";
 import { AgentEntry } from "./AgentEntry";
+import {
+  AgentMenuView,
+  AgentUpdateNoticeView,
+  DesignerBannerView,
+  InstalledAgentView,
+  NewAgentButton,
+} from "./AgentsSectionView";
 import { CategorizedEntries } from "./CategoryFilter";
-import { EntryAvatar, EntryRow, EntrySection, UpdateNotice } from "./MarketplaceLayout";
+import { EntrySection, NothingInstalled, UpdateNotices } from "./MarketplaceLayout";
 import { MarketplacePage, NothingFound } from "./MarketplacePage";
 import { RemoveAgentDialog } from "./RemoveAgentDialog";
 import { useAgentUpdate } from "./use-agent-update";
@@ -48,12 +39,7 @@ export function MarketplaceAgents({ search }: { search: SectionSearch }) {
       section="agents"
       search={search}
       installedCount={agents.length}
-      add={
-        <Button type="button" variant="outline" onClick={addAgent}>
-          <IconAdd data-icon="inline-start" aria-hidden="true" />
-          New agent
-        </Button>
-      }
+      add={<NewAgentButton onAdd={addAgent} />}
       browse={(catalog) => (
         <>
           {!search.category && <DesignerBanner catalog={catalog} slug={designer} />}
@@ -79,30 +65,12 @@ function DesignerBanner({ catalog, slug }: { catalog: MarketplaceCatalog; slug: 
   if (!agent) return null;
 
   return (
-    <section
-      aria-label={agent.name}
-      className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-xl bg-muted px-6 py-5"
-    >
-      <AgentAvatarBadge avatar={agent.avatar} mood="idle" large className="size-16" />
-      <div className="min-w-56 flex-1">
-        <h2 className="text-base font-semibold">Need an agent that isn’t here?</h2>
-        <p className="text-sm text-muted-foreground">
-          Tell {agent.name} the job. It asks a few questions, then builds the agent for you.
-        </p>
-      </div>
-      {install?.kind === "agent" ? (
-        <Button render={<Link to="/agents/$agentId" params={{ agentId: install.botId }} />}>
-          Message {agent.name}
-        </Button>
-      ) : (
-        <Button
-          variant="outline"
-          render={<Link to="/marketplace/agents/$slug" params={{ slug: agent.slug }} />}
-        >
-          View {agent.name}
-        </Button>
-      )}
-    </section>
+    <DesignerBannerView
+      slug={agent.slug}
+      name={agent.name}
+      avatar={agent.avatar}
+      agentId={install?.kind === "agent" ? install.botId : undefined}
+    />
   );
 }
 
@@ -116,22 +84,17 @@ function AgentUpdateNotice({
   install: AgentInstall;
 }) {
   const { update, dialog } = useAgentUpdate(catalog, agent);
-  const edited = install.edited.length > 0;
 
   return (
-    <UpdateNotice
-      title={`${agent.name} ${agent.version} is available`}
-      action={
-        <Button type="button" variant="outline" size="sm" onClick={update}>
-          {edited ? "Review update" : "Update"}
-        </Button>
-      }
+    <AgentUpdateNoticeView
+      name={agent.name}
+      version={agent.version}
+      installedVersion={install.version}
+      edited={install.edited.length > 0 ? editedText(install.edited) : undefined}
+      onUpdate={update}
     >
-      {edited
-        ? `You changed its ${editedText(install.edited)}. They stay unless you replace them.`
-        : `You have ${install.version}.`}
       {dialog}
-    </UpdateNotice>
+    </AgentUpdateNoticeView>
   );
 }
 
@@ -178,16 +141,16 @@ function InstalledAgents({ agents, query }: { agents: ReadonlyArray<Bot>; query:
   return (
     <>
       {catalog && !query && (
-        <div className="space-y-2 empty:hidden">
+        <UpdateNotices>
           {catalog.agents.map((agent) => (
             <AgentUpdate key={agent.slug} catalog={catalog} agent={agent} />
           ))}
-        </div>
+        </UpdateNotices>
       )}
       {agents.length === 0 && (
-        <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+        <NothingInstalled>
           No agents yet. Install one from Browse, or make your own.
-        </p>
+        </NothingInstalled>
       )}
       {groups.map(
         (group) =>
@@ -221,37 +184,19 @@ function InstalledAgent({
   catalog: MarketplaceCatalog | undefined;
 }) {
   return (
-    <EntryRow
-      layout="list"
-      media={<EntryAvatar avatar={botAvatar(bot)} />}
+    <InstalledAgentView
+      agentId={bot.id}
+      slug={entry?.slug}
+      avatar={botAvatar(bot)}
       name={bot.name}
-      badges={
-        <>
-          {install && install.edited.length > 0 && <Badge variant="outline">Edited</Badge>}
-          {outdated(entry, install) && <Badge variant="secondary">Update available</Badge>}
-          {install && isRetired(catalog, entry) && <Badge variant="outline">Retired</Badge>}
-        </>
-      }
-      description={install ? `${bot.title} · ${install.version}` : bot.title}
-      link={
-        entry &&
-        ((children, className) => (
-          <Link to="/marketplace/agents/$slug" params={{ slug: entry.slug }} className={className}>
-            {children}
-          </Link>
-        ))
-      }
+      title={bot.title}
+      version={install?.version}
+      edited={install !== undefined && install.edited.length > 0}
+      outdated={outdated(entry, install)}
+      retired={install !== undefined && isRetired(catalog, entry)}
     >
-      <Button
-        variant="ghost"
-        size="sm"
-        aria-label={`Edit ${bot.name}`}
-        render={<Link to="/settings/agents/$agentId" params={{ agentId: bot.id }} />}
-      >
-        Edit
-      </Button>
       <AgentMenu bot={bot} install={install} catalog={catalog} />
-    </EntryRow>
+    </InstalledAgentView>
   );
 }
 
@@ -272,37 +217,12 @@ export function AgentMenu({
 
   return (
     <>
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={`More actions for ${bot.name}`}
-            />
-          }
-        >
-          <IconMore aria-hidden="true" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-48">
-          {update && (
-            <DropdownMenuItem onClick={update}>
-              <IconArrowUpCircle aria-hidden="true" />
-              Update
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuItem render={<Link to="/agents/$agentId" params={{ agentId: bot.id }} />}>
-            <IconChat aria-hidden="true" />
-            Message
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem variant="destructive" onClick={() => setRemoving(true)}>
-            <IconDelete aria-hidden="true" />
-            Remove…
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <AgentMenuView
+        agentId={bot.id}
+        name={bot.name}
+        onUpdate={update}
+        onRemove={() => setRemoving(true)}
+      />
       {install && catalog
         ? removing && (
             <RemoveAgentDialog

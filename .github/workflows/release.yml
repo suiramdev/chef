@@ -232,6 +232,10 @@ jobs:
             (cd .. && 7z a -tzip -bso0 "$RUNNER_TEMP/assets/Chef-$TARGET.zip" "Chef-$TARGET")
           else
             tar -czf "$RUNNER_TEMP/assets/Chef-$TARGET.tar.gz" -C .. "Chef-$TARGET"
+            # `chef-plugin check` compares a plug-in with a release through this list.
+            cp resources/plugin-sdk/override-points.json "$RUNNER_TEMP/assets/"
+            jq -e --arg version "$VERSION" '.chef == $version and (.app | length > 0) and (.daemon | length > 0)' \
+              "$RUNNER_TEMP/assets/override-points.json"
           fi
 
       # Stands in for the Developer ID signature, which pull requests can't make:

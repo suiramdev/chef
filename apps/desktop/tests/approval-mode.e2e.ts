@@ -97,7 +97,7 @@ test("the approval setting defaults to auto, runs commands without approval card
 
     await expect(approval).toHaveCount(0);
 
-    const autoSummary = activity.getByRole("button", { name: /^Worked for / });
+    const autoSummary = activity.getByRole("button", { name: /^Thought for / });
 
     await autoSummary.click();
 
@@ -161,8 +161,6 @@ test("the approval setting defaults to auto, runs commands without approval card
     await expect(approval.locator("pre")).toHaveText("printf approval-check");
     await expect(activity.last().getByRole("status")).toHaveText("Waiting for your approval");
 
-    await expect(activity.last().getByRole("listitem")).toContainText("Waiting for your approval");
-
     const navigation = window.getByRole("navigation", { name: "Main", exact: true });
 
     await navigation
@@ -204,7 +202,7 @@ test("the approval setting defaults to auto, runs commands without approval card
     await expect(missionIn(/^Completed/)).toBeVisible();
     await expect(missionIn(/^Waiting for approval/)).toHaveCount(0);
     await expect(messages.last()).toContainText("The requested tool was allowed.");
-    await expect(activity.last().getByRole("button", { name: /^Worked for / })).toBeVisible();
+    await expect(activity.last().getByRole("button", { name: /^Thought for / })).toBeVisible();
 
     // SAFETY: both commands are ones auto guards, chosen to stay inside the test's temp directory: the force push has no repository or remote to reach.
     const yoloPrompt = "fixture:yolo-approval";

@@ -1,17 +1,14 @@
 import { effortLabels } from "@chef/client-runtime/agent-models";
 import type { Delegation } from "@chef/client-runtime/thread-projection";
 import { useLocalSearchParams } from "expo-router";
-import { StyleSheet, View } from "react-native";
 
 import { workOf } from "../../../../../mission/activity";
 import { useEnvironment } from "../../../../../model/use-environments";
 import { useThread } from "../../../../../model/use-thread";
-import { Banner, Empty, Loading } from "../../../../../ui/feedback";
-import { Group, Row, SectionHeader } from "../../../../../ui/list";
-import { Markdown } from "../../../../../ui/markdown";
-import { NavBar, Screen } from "../../../../../ui/screen";
-import { Txt } from "../../../../../ui/text";
-import { RunState } from "../../../../../ui/transcript";
+import {
+  MissingRunView,
+  RunView,
+} from "../../../../../screens/env/environmentId/mission/missionId/run-view";
 
 const count = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 
@@ -30,69 +27,26 @@ export default function RunScreen() {
   const { subagents, delegated } = workOf(thread);
   const run = [...subagents, ...delegated].find((entry) => entry.id === params.runId);
 
-  if (!run)
-    return (
-      <Screen header={<NavBar title="Sub-agent" />}>
-        {thread.loading ? (
-          <Loading label="Loading" />
-        ) : (
-          <Empty icon="subagent" title="This run isn’t in the conversation any more" />
-        )}
-      </Screen>
-    );
+  if (!run) return <MissingRunView loading={thread.loading} />;
 
   const effort = run.efforts.at(-1);
+  const operation = run.latestTool?.operation;
 
   return (
-    <Screen
-      header={
-        <NavBar
-          title={run.subagent ? "Sub-agent" : "Delegated mission"}
-          detail={<RunState status={run.status} />}
-        />
+    <RunView
+      kind={run.subagent ? "subagent" : "mission"}
+      status={run.status}
+      live={isLive(run)}
+      task={run.mission}
+      tool={run.latestTool?.toolName}
+      toolDetail={
+        operation?.command ?? operation?.path ?? operation?.pattern ?? run.latestTool?.toolName
       }
-    >
-      <SectionHeader title={run.subagent ? "Task" : "Mission"} />
-      <Txt selectable style={styles.words}>
-        {run.mission}
-      </Txt>
-      <SectionHeader title="Progress" />
-      <Group>
-        {run.latestTool ? (
-          <Row
-            icon="tool"
-            title={isLive(run) ? `Using ${run.latestTool.toolName}` : "Last tool"}
-            detail={
-              run.latestTool.operation.command ??
-              run.latestTool.operation.path ??
-              run.latestTool.operation.pattern ??
-              run.latestTool.toolName
-            }
-            detailLines={2}
-          />
-        ) : null}
-        <Row title="Tools used" value={String(run.toolCalls)} />
-        {run.tokens === null ? null : <Row title="Tokens" value={count.format(run.tokens)} />}
-        {effort ? <Row title="Effort" value={effortLabels[effort.effort]} /> : null}
-      </Group>
-      {run.statusMessage && run.status === "failed" ? (
-        <View style={styles.banner}>
-          <Banner tone="bad" icon="warning" title="It failed" detail={run.statusMessage} />
-        </View>
-      ) : null}
-      {run.text ? (
-        <>
-          <SectionHeader title={isLive(run) ? "Answering" : "Answer"} />
-          <View style={styles.words}>
-            <Markdown text={run.text} />
-          </View>
-        </>
-      ) : null}
-    </Screen>
+      toolCalls={run.toolCalls}
+      tokens={run.tokens === null ? undefined : count.format(run.tokens)}
+      effort={effort && effortLabels[effort.effort]}
+      failure={run.status === "failed" ? run.statusMessage : null}
+      answer={run.text}
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  words: { paddingHorizontal: 16 },
-  banner: { padding: 16 },
-});

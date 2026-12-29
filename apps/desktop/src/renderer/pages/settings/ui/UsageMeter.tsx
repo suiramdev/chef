@@ -1,8 +1,17 @@
 import { clockTime } from "@chef/client-runtime/model-accounts";
-import type { ProviderUsageWindow } from "@chef/domain";
 
-export function UsageMeter({ window, now }: { window: ProviderUsageWindow; now: number }) {
-  const used = Math.min(100, Math.max(0, window.usedPercent));
+export function UsageMeter({
+  label,
+  usedPercent,
+  resetsAt,
+  now,
+}: {
+  label: string;
+  usedPercent: number;
+  resetsAt: number | null;
+  now: number;
+}) {
+  const used = Math.min(100, Math.max(0, usedPercent));
   const tone =
     used >= 100
       ? "text-destructive"
@@ -13,16 +22,16 @@ export function UsageMeter({ window, now }: { window: ProviderUsageWindow; now: 
   return (
     <div
       role="meter"
-      aria-label={`${window.label} quota`}
+      aria-label={`${label} quota`}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={used}
-      aria-valuetext={`${used}% used${window.resetsAt === null ? "" : `, resets ${clockTime(window.resetsAt, now)}`}`}
-      title={window.resetsAt === null ? undefined : `Resets ${clockTime(window.resetsAt, now)}`}
+      aria-valuetext={`${used}% used${resetsAt === null ? "" : `, resets ${clockTime(resetsAt, now)}`}`}
+      title={resetsAt === null ? undefined : `Resets ${clockTime(resetsAt, now)}`}
       className="w-31 text-xs"
     >
       <div className="flex justify-between gap-1.5 whitespace-nowrap">
-        <span className="text-muted-foreground">{window.label}</span>
+        <span className="text-muted-foreground">{label}</span>
         <span className={`tabular-nums ${used >= 100 ? "text-destructive" : ""}`}>
           {used}% used
         </span>

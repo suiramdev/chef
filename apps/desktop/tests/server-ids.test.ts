@@ -2,7 +2,7 @@
 
 import { expect, test } from "bun:test";
 
-import { qualify, serverOf, unqualify } from "../src/renderer/shared/api/servers";
+import { idHere, idThere, qualify, serverOf, unqualify } from "../src/renderer/shared/api/servers";
 
 const mission = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b";
 const thread = "0a1b2c3d-4e5f-4061-8273-94a5b6c7d8e9";
@@ -48,4 +48,39 @@ test("a request goes to the server its ids name, unwrapped, and never to two ser
   expect(() =>
     unqualify({ missionId: `a1b2c3d4~${mission}`, threadId: `ffffffff~${thread}` }),
   ).toThrow("two servers");
+});
+
+test("what a plug-in says to its daemon part, and hears from it, keeps its ids as they are", () => {
+  const here = `a1b2c3d4~${mission}`;
+  const inputs = [
+    JSON.stringify(here),
+    JSON.stringify({ missionId: here, other: `ffffffff~${thread}` }),
+  ];
+
+  for (const input of inputs) {
+    const command = { type: "call-plugin", id: "pot", method: "stir", input };
+
+    expect(unqualify(command)).toEqual({ serverId: "local", value: command });
+  }
+
+  for (const text of [
+    JSON.stringify(mission),
+    JSON.stringify({ id: mission, threadIds: [thread] }),
+  ]) {
+    const result = { id: "reply-1", type: "plugin-result", output: text };
+    const event = { type: "plugin-event", plugin: "pot", event: "stirred", data: text };
+
+    expect(qualify("a1b2c3d4", result)).toEqual(result);
+    expect(qualify("a1b2c3d4", event)).toEqual(event);
+  }
+});
+
+test("a plug-in translates one id between this computer and a server", () => {
+  const here = idHere("a1b2c3d4", mission);
+
+  expect(here).toBe(`a1b2c3d4~${mission}`);
+  expect(idHere("local", mission)).toBe(mission);
+  expect(idHere("a1b2c3d4", "soup")).toBe("soup");
+  expect(idThere(here)).toBe(mission);
+  expect(idThere(mission)).toBe(mission);
 });

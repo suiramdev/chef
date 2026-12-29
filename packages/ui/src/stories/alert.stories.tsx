@@ -61,34 +61,34 @@ export const TitleOnly: Story = {
   ),
 };
 
-const statuses = [
-  { variant: "info", title: "Sync paused", description: "Changes sync again once you reconnect." },
-  { variant: "success", title: "Workspace ready", description: "Every repository is checked out." },
-  {
-    variant: "warning",
-    title: "Disk almost full",
-    description: "Free up space to keep recording.",
-  },
-  { variant: "destructive", title: "Push rejected", description: "The remote has newer commits." },
-] as const;
-
 export const Statuses: Story = {
   render: (args) => (
     <div className="flex w-96 flex-col gap-3">
-      {statuses.map((status) => (
-        <Alert key={status.variant} {...args} variant={status.variant}>
-          <AlertTitle>{status.title}</AlertTitle>
-          <AlertDescription>{status.description}</AlertDescription>
-        </Alert>
-      ))}
+      <Alert {...args} variant="info">
+        <AlertTitle>Sync paused</AlertTitle>
+        <AlertDescription>Changes sync again once you reconnect.</AlertDescription>
+      </Alert>
+      <Alert {...args} variant="success">
+        <AlertTitle>Workspace ready</AlertTitle>
+        <AlertDescription>Every repository is checked out.</AlertDescription>
+      </Alert>
+      <Alert {...args} variant="warning">
+        <AlertTitle>Disk almost full</AlertTitle>
+        <AlertDescription>Free up space to keep recording.</AlertDescription>
+      </Alert>
+      <Alert {...args} variant="destructive">
+        <AlertTitle>Push rejected</AlertTitle>
+        <AlertDescription>The remote has newer commits.</AlertDescription>
+      </Alert>
     </div>
   ),
   play: async ({ canvas }) => {
     const alerts = canvas.getAllByRole("alert");
-    await expect(alerts).toHaveLength(statuses.length);
+    const titles = ["Sync paused", "Workspace ready", "Disk almost full", "Push rejected"];
+    await expect(alerts).toHaveLength(titles.length);
 
-    for (const [index, status] of statuses.entries()) {
-      await expect(within(alerts[index]!).getByText(status.title)).toBeVisible();
+    for (const [index, title] of titles.entries()) {
+      await expect(within(alerts[index]!).getByText(title)).toBeVisible();
     }
   },
 };

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { openDatabase } from "@chef/database";
-import type { FauxResponseStep } from "@earendil-works/pi-ai";
+import { getSystemMessageText, type FauxResponseStep } from "@earendil-works/pi-ai";
 import Sqlite from "better-sqlite3";
 import { Effect, Schema } from "effect";
 
@@ -63,8 +63,18 @@ function projectIdNullable(filename: string) {
   return column?.notnull === 0;
 }
 
-const lastPrompt: (seen: string[]) => FauxResponseStep = (seen) => (context) => {
-  seen.push(said(context.messages.findLast((message) => message.role === "user")));
+interface Seen {
+  readonly system: string;
+  readonly prompt: string;
+}
+
+const observed: (seen: Seen[]) => FauxResponseStep = (seen) => (context) => {
+  seen.push({
+    system: context.messages
+      .flatMap((message) => (message.role === "system" ? [getSystemMessageText(message)] : []))
+      .join("\n\n"),
+    prompt: said(context.messages.findLast((message) => message.role === "user")),
+  });
 
   return reply("Here is a recipe.");
 };
@@ -119,7 +129,7 @@ await runPromise(
             const pi = scriptedPi();
             const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
             const threads = new Threads(database, dataDirectory, accounts);
-            const prompts: string[] = [];
+            const seen: Seen[] = [];
 
             await assert.rejects(
               threads.manager.start({
@@ -148,7 +158,7 @@ await runPromise(
               (cause: unknown) => cause instanceof ThreadError && cause.field === "context",
             );
 
-            pi.script(lastPrompt(prompts), lastPrompt(prompts));
+            pi.script(observed(seen), observed(seen));
             const unassigned = await threads.start(null, agentAccountId, "auto", "Suggest a soup.");
 
             assert.equal(unassigned.projectId, null);
@@ -169,14 +179,19 @@ await runPromise(
             const followUp = await threads.ended(unassigned.id, after);
 
             assert.equal(followUp.status, "completed", followUp.message ?? undefined);
-            assert.equal(prompts.length, 2);
+            assert.equal(seen.length, 2);
 
-            for (const prompt of prompts) {
-              assert.match(prompt, /isn't attached to any Project, so it has no Repositories/);
-              assert.doesNotMatch(prompt, new RegExp(repository.repositoryPath));
+            for (const { system, prompt } of seen) {
+              assert.equal(
+                system.split("isn't attached to any Project, so it has no Repositories").length,
+                2,
+                "the model is told once that the Mission has no Repositories",
+              );
+
+              assert.doesNotMatch(`${system}\n${prompt}`, new RegExp(repository.repositoryPath));
             }
 
-            assert.match(prompts[1]!, /User prompt:\nMake it vegetarian\.\n/);
+            assert.match(seen[1]!.prompt, /^User prompt:\nMake it vegetarian\.\n/);
 
             const stored = (await database.snapshot()).missions.find(
               (item) => item.id === unassigned.id,

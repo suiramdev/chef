@@ -1,10 +1,10 @@
-import { Button } from "@chef/ui/components/button";
 import type { editor as Monaco } from "monaco-editor/editor/editor.api";
 import { useEffect, useLayoutEffect, useRef } from "react";
 
 import { monaco } from "../lib/monaco";
 import { FileDocument, openDocument, type DiskText } from "../model/file-document";
-import { fileKey, useFileEdits, type FileEdit, type FileTarget } from "../model/file-edits";
+import { fileKey, useFileEdits, type FileTarget } from "../model/file-edits";
+import { CodeViewerView, EditBarView } from "./CodeViewerView";
 
 function hexColor(color: string): string {
   const context = document.createElement("canvas").getContext("2d");
@@ -128,66 +128,17 @@ export function CodeViewer({
   }, [readOnly]);
 
   return (
-    <>
-      <div
-        ref={host}
-        className="min-h-0 min-w-0 flex-1 overflow-hidden bg-background font-mono text-foreground"
-      />
+    <CodeViewerView host={host}>
       {edit && (
-        <EditBar
-          edit={edit}
+        <EditBarView
+          saving={edit.saving}
+          conflict={edit.conflict}
+          error={edit.error}
           readOnly={readOnly}
           onSave={() => void save(edit.conflict !== null)}
           onDiscard={discard}
         />
       )}
-    </>
-  );
-}
-
-function EditBar({
-  edit: { saving, conflict, error },
-  readOnly,
-  onSave,
-  onDiscard,
-}: {
-  edit: FileEdit;
-  readOnly: boolean;
-  onSave(): void;
-  onDiscard(): void;
-}) {
-  const message = error
-    ? error
-    : conflict === "changed"
-      ? "This file changed on disk since you started editing."
-      : conflict === "deleted"
-        ? "This file was deleted on disk."
-        : readOnly
-          ? "Unsaved changes. Unarchive this mission to save them."
-          : "Unsaved changes";
-
-  return (
-    <div className="flex min-h-11 shrink-0 items-center gap-2 border-t pr-2 pl-4">
-      <p
-        role={error || conflict ? "alert" : "status"}
-        className={`min-w-0 flex-1 text-xs ${error ? "text-destructive" : "text-muted-foreground"}`}
-      >
-        {message}
-      </p>
-      <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={onDiscard}>
-        Discard changes
-      </Button>
-      {!readOnly && (
-        <Button type="button" size="sm" disabled={saving} onClick={onSave}>
-          {saving
-            ? "Saving…"
-            : conflict === "changed"
-              ? "Overwrite"
-              : conflict === "deleted"
-                ? "Save anyway"
-                : "Save"}
-        </Button>
-      )}
-    </div>
+    </CodeViewerView>
   );
 }

@@ -6,6 +6,7 @@ import { IconEnhance } from "@pixilui/icons/react/enhance";
 import { IconFolders } from "@pixilui/icons/react/folders";
 import { IconGitBranch } from "@pixilui/icons/react/git-branch";
 import { IconGuardrail } from "@pixilui/icons/react/guardrail";
+import { IconKey } from "@pixilui/icons/react/key";
 import { IconKeyboard } from "@pixilui/icons/react/keyboard";
 import { IconNotify } from "@pixilui/icons/react/notify";
 import { IconResponsive } from "@pixilui/icons/react/responsive";
@@ -41,6 +42,7 @@ export const settingsGroups = [
     items: [
       { to: "/settings/agents", label: "Agents", icon: IconAgent, submenu: "agents" },
       { to: "/settings/behavior", label: "Behavior", icon: IconGuardrail, submenu: null },
+      { to: "/settings/credentials", label: "Credentials", icon: IconKey, submenu: null },
       { to: "/settings/models", label: "Models", icon: IconAiBrain, submenu: null },
       { to: "/settings/rephrase", label: "Rephrase", icon: IconEnhance, submenu: null },
     ],

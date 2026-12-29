@@ -49,7 +49,11 @@ export const updateEntry = (
       report(`Couldn’t update ${name}`),
     );
 
-export const installPlugin = ({ slug, source }: MarketplacePlugin) =>
+export const installPlugin = ({
+  slug,
+  source,
+  name = slug,
+}: Pick<MarketplacePlugin, "slug" | "source" | "name">) =>
   useMarketplaceStore
     .getState()
     .track(entryKey("plugin", slug), () =>
@@ -59,9 +63,9 @@ export const installPlugin = ({ slug, source }: MarketplacePlugin) =>
     )
     .then(
       () => {
-        toast.success(`Installed ${slug}`);
+        toast.success(`Installed ${name}`);
       },
-      report(`Couldn’t install ${slug}`),
+      report(`Couldn’t install ${name}`),
     );
 
 const signIn = (name: string) => desktop.mcpServer({ type: "sign-in-mcp-server", name });
@@ -129,6 +133,42 @@ export const updatePlugins = (sources: ReadonlyArray<string>, label: string) =>
       },
       report(`Couldn’t update ${label}`),
     );
+
+export const toggleInterfacePlugin = (id: string, name: string, enabled: boolean) =>
+  useMarketplaceStore
+    .getState()
+    .track("plugins:toggle", () =>
+      useMarketplaceStore.getState().changePlugins(async () => {
+        await desktop.setPluginEnabled(id, enabled);
+
+        return desktop.piExtensionCatalog();
+      }),
+    )
+    .catch(report(`Couldn’t turn ${enabled ? "on" : "off"} ${name}`));
+
+export const orderPlugins = (ids: ReadonlyArray<string>) =>
+  useMarketplaceStore
+    .getState()
+    .track("plugins:toggle", () =>
+      useMarketplaceStore.getState().changePlugins(async () => {
+        await desktop.setPluginOrder(ids);
+
+        return desktop.piExtensionCatalog();
+      }),
+    )
+    .catch(report("Couldn’t change the order of plug-ins"));
+
+export const startDaemonParts = () =>
+  useMarketplaceStore
+    .getState()
+    .track("plugins:toggle", () =>
+      useMarketplaceStore.getState().changePlugins(async () => {
+        await desktop.startDaemonParts();
+
+        return desktop.piExtensionCatalog();
+      }),
+    )
+    .catch(report("Couldn’t turn plug-ins back on"));
 
 export const togglePlugin = (path: string, name: string, enabled: boolean) =>
   useMarketplaceStore

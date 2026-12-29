@@ -57,7 +57,7 @@ export const workspaceCommand: Handler<CommandOf<(typeof types)[number]>> = (
       if (command.type === "workspace-changes" || command.type === "workspace-git") {
         const changes = yield* attempt(() =>
           command.type === "workspace-git"
-            ? runWorkspaceGit(workspace, command.action, shutdown)
+            ? runWorkspaceGit(command.missionId, workspace, command.action, shutdown)
             : readWorkspaceChanges(workspace, shutdown),
         );
 

@@ -1,7 +1,7 @@
 import { forgeCopy } from "@chef/client-runtime/forge-copy";
 import { forgeItemReference } from "@chef/client-runtime/forge-item-id";
 import { formatCompactRelativeTime, formatFullDate } from "@chef/client-runtime/relative-time";
-import type { ForgeItem, ForgeItemTarget, ForgeLabel } from "@chef/domain";
+import type { ForgeItem, ForgeItemTarget } from "@chef/domain";
 import { Avatar, AvatarFallback } from "@chef/ui/components/avatar";
 import { Badge } from "@chef/ui/components/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
@@ -39,21 +39,20 @@ const itemState = ({ state, draft }: Pick<ItemLook, "state" | "draft">): ItemSta
   state === "open" && draft ? "draft" : state;
 
 export function ItemStateIcon({
-  item,
+  kind,
+  state,
+  draft,
   className = "size-4",
-}: {
-  item: Pick<ItemLook, "kind" | "state" | "draft">;
-  className?: string;
-}) {
-  if (item.kind === "issue")
+}: Pick<ItemLook, "kind" | "state" | "draft"> & { className?: string }) {
+  if (kind === "issue")
     return (
       <IconIssue
         aria-hidden="true"
-        className={`shrink-0 ${className} ${item.state === "open" ? "text-diff-added-foreground" : "text-muted-foreground"}`}
+        className={`shrink-0 ${className} ${state === "open" ? "text-diff-added-foreground" : "text-muted-foreground"}`}
       />
     );
 
-  const { Icon, color } = requestIcons[itemState(item)];
+  const { Icon, color } = requestIcons[itemState({ state, draft })];
 
   return <Icon aria-hidden="true" className={`shrink-0 ${className} ${color}`} />;
 }
@@ -66,16 +65,16 @@ export function stateLabel(item: ItemLook): string {
   return `${stateLabels[itemState(item)]} ${itemNoun(item)}`;
 }
 
-export function ItemStateBadge({ item }: { item: ItemLook }) {
-  const state = itemState(item);
+export function ItemStateBadge({ kind, state, draft }: Pick<ItemLook, "kind" | "state" | "draft">) {
+  const shown = itemState({ state, draft });
 
   return (
     <Badge
       variant="solid"
-      color={item.kind === "issue" && state === "closed" ? "gray" : badgeColors[state]}
+      color={kind === "issue" && shown === "closed" ? "gray" : badgeColors[shown]}
     >
-      <ItemStateIcon item={item} className="size-3.5" />
-      {stateLabels[state]}
+      <ItemStateIcon kind={kind} state={state} draft={draft} className="size-3.5" />
+      {stateLabels[shown]}
     </Badge>
   );
 }
@@ -88,11 +87,11 @@ export function ForgeLogo({ provider }: Pick<ForgeItemTarget, "provider">) {
   return <RepositoryIcon repository={{ provider, avatarUrl: null }} />;
 }
 
-export function LabelBadge({ label }: { label: ForgeLabel }) {
+export function LabelBadge({ name, color }: { name: string; color: string }) {
   return (
     <Badge variant="outline">
-      <LabelDot color={label.color} />
-      {label.name}
+      <LabelDot color={color} />
+      {name}
     </Badge>
   );
 }

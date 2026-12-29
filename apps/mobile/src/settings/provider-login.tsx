@@ -8,18 +8,22 @@ import type {
 } from "@chef/domain";
 import * as Clipboard from "expo-clipboard";
 import { useEffect, useState } from "react";
-import { Linking, StyleSheet, View } from "react-native";
+import { Linking } from "react-native";
 
 import { environments } from "../model/environments";
 import { messageOf } from "../model/remote";
-import { Button, Segmented, Spinner } from "../ui/controls";
-import { Banner } from "../ui/feedback";
-import { Field, SearchField } from "../ui/field";
-import { Group, PlainRows, Row } from "../ui/list";
+import { Row } from "../ui/list";
 import { ProviderLogo } from "../ui/provider-logo";
-import { Sheet } from "../ui/sheet";
-import { Txt } from "../ui/text";
 import { toast } from "../ui/toast";
+import {
+  LoginAnswerView,
+  LoginChoiceView,
+  LoginProgressView,
+  NewAccountView,
+  ProviderLoginView,
+  ProviderSearchView,
+  SignInAgainView,
+} from "./provider-login-view";
 
 export type LoginTarget =
   | { readonly kind: "add" }
@@ -38,51 +42,29 @@ function Prompt({
   readonly busy: boolean;
   readonly onAnswer: (value: string) => void;
 }) {
-  const [value, setValue] = useState("");
-
   if (prompt.kind === "select")
     return (
-      <>
-        <Txt variant="label" style={styles.words}>
-          {prompt.message}
-        </Txt>
-        <Group>
-          {prompt.options.map((option) => (
-            <Row
-              key={option.id}
-              title={option.label}
-              detail={option.description}
-              trail="forward"
-              onPress={busy ? undefined : () => onAnswer(option.id)}
-            />
-          ))}
-        </Group>
-      </>
+      <LoginChoiceView message={prompt.message}>
+        {prompt.options.map((option) => (
+          <Row
+            key={option.id}
+            title={option.label}
+            detail={option.description}
+            trail="forward"
+            onPress={busy ? undefined : () => onAnswer(option.id)}
+          />
+        ))}
+      </LoginChoiceView>
     );
 
   return (
-    <View style={styles.form}>
-      <Field
-        label={prompt.message}
-        value={value}
-        onChangeText={setValue}
-        placeholder={prompt.placeholder ?? undefined}
-        secureTextEntry={prompt.kind === "secret"}
-        autoCapitalize="none"
-        autoCorrect={false}
-        help={
-          prompt.kind === "manual_code"
-            ? "If the page can’t load after you sign in, copy its whole address and paste it here."
-            : undefined
-        }
-      />
-      <Button
-        label="Continue"
-        busy={busy}
-        disabled={prompt.kind !== "text" && !value.trim()}
-        onPress={() => onAnswer(value)}
-      />
-    </View>
+    <LoginAnswerView
+      message={prompt.message}
+      kind={prompt.kind}
+      placeholder={prompt.placeholder}
+      busy={busy}
+      onAnswer={onAnswer}
+    />
   );
 }
 
@@ -195,8 +177,7 @@ export function ProviderLoginSheet({
   );
 
   return (
-    <Sheet
-      open
+    <ProviderLoginView
       title={
         target.kind === "sign-in"
           ? `Sign in to ${target.account.name}`
@@ -204,125 +185,66 @@ export function ProviderLoginSheet({
             ? `Connect to ${provider.name}`
             : "Add an account"
       }
+      failure={failure}
+      action={method === "api_key" ? "Enter API key" : "Sign in"}
+      busy={busy}
+      onStart={provider && !flow ? start : undefined}
       onClose={close}
-      footer={
-        provider && !flow ? (
-          <Button
-            label={failure ? "Try again" : method === "api_key" ? "Enter API key" : "Sign in"}
-            busy={busy}
-            onPress={start}
-          />
-        ) : undefined
-      }
     >
-      {failure ? (
-        <View style={styles.form}>
-          <Banner tone="bad" icon="warning" title="Couldn’t connect" detail={failure} />
-        </View>
-      ) : null}
       {!provider ? (
-        <>
-          <SearchField value={query} onChangeText={setQuery} placeholder="Search providers" />
-          <PlainRows>
-            {listed.map((entry) => (
-              <Row
-                key={entry.id}
-                media={<ProviderLogo provider={entry.id} />}
-                title={entry.name}
-                detail={
-                  entry.accounts?.length ? plural(entry.accounts.length, "account") : undefined
-                }
-                trail="forward"
-                onPress={() => setProvider(entry)}
-              />
-            ))}
-          </PlainRows>
-        </>
+        <ProviderSearchView query={query} onQuery={setQuery}>
+          {listed.map((entry) => (
+            <Row
+              key={entry.id}
+              media={<ProviderLogo provider={entry.id} />}
+              title={entry.name}
+              detail={entry.accounts?.length ? plural(entry.accounts.length, "account") : undefined}
+              trail="forward"
+              onPress={() => setProvider(entry)}
+            />
+          ))}
+        </ProviderSearchView>
       ) : !flow ? (
         target.kind === "sign-in" ? (
-          <Txt tone="mutedForeground" style={styles.words}>
-            {`${provider.name}. Its name and place in the order stay the same.`}
-          </Txt>
+          <SignInAgainView provider={provider.name} />
         ) : (
-          <>
-            {provider.oauth && provider.apiKey ? (
-              <Segmented
-                value={method}
-                onChange={setChosen}
-                options={[
-                  { id: "oauth", label: "Sign in" },
-                  { id: "api_key", label: "API key" },
-                ]}
-              />
-            ) : null}
-            <View style={styles.form}>
-              <Field
-                label="Name"
-                value={name}
-                onChangeText={setName}
-                maxLength={64}
-                placeholder={`Account ${existing + 1}`}
-                help="It tells this account apart from the others."
-              />
-            </View>
-          </>
+          <NewAccountView
+            method={method}
+            onMethod={provider.oauth && provider.apiKey ? setChosen : undefined}
+            name={name}
+            onName={setName}
+            placeholder={`Account ${existing + 1}`}
+          />
         )
       ) : (
-        <>
-          {login?.url ? (
-            <View style={styles.form}>
-              <Button
-                label="Open sign-in page"
-                icon="arrow-up-right"
-                tone="secondary"
-                onPress={() => login.url && void Linking.openURL(login.url)}
-              />
-              {flow.instructions ? (
-                <Txt variant="small" tone="mutedForeground">
-                  {flow.instructions}
-                </Txt>
-              ) : null}
-            </View>
-          ) : null}
-          {flow.deviceCode ? (
-            <View style={styles.form}>
-              <Txt variant="display" selectable style={styles.code}>
-                {flow.deviceCode.userCode}
-              </Txt>
-              <Button
-                label="Copy code and open page"
-                tone="secondary"
-                onPress={() => {
-                  const { userCode, verificationUri } = flow.deviceCode ?? {};
+        <LoginProgressView
+          instructions={flow.instructions}
+          code={flow.deviceCode?.userCode}
+          progress={
+            flow.progress || (!flow.prompt && !login?.url && !flow.deviceCode)
+              ? (flow.progress ?? `Connecting to ${flow.providerName}`)
+              : null
+          }
+          onOpen={login?.url ? () => login.url && void Linking.openURL(login.url) : undefined}
+          onCopyCode={() => {
+            const { userCode, verificationUri } = flow.deviceCode ?? {};
 
-                  if (userCode && verificationUri)
-                    void Clipboard.setStringAsync(userCode).then(() =>
-                      Linking.openURL(verificationUri),
-                    );
-                }}
-              />
-            </View>
-          ) : null}
-          {flow.progress || (!flow.prompt && !login?.url && !flow.deviceCode) ? (
-            <View style={styles.progress}>
-              <Spinner size={16} />
-              <Txt variant="small" tone="mutedForeground">
-                {flow.progress ?? `Connecting to ${flow.providerName}`}
-              </Txt>
-            </View>
-          ) : null}
-          {flow.links.length > 0 ? (
-            <Group>
-              {flow.links.map((link) => (
-                <Row
-                  key={link.url}
-                  title={link.label ?? link.url}
-                  trail="open"
-                  onPress={() => void Linking.openURL(link.url)}
-                />
-              ))}
-            </Group>
-          ) : null}
+            if (userCode && verificationUri)
+              void Clipboard.setStringAsync(userCode).then(() => Linking.openURL(verificationUri));
+          }}
+          links={
+            flow.links.length > 0
+              ? flow.links.map((link) => (
+                  <Row
+                    key={link.url}
+                    title={link.label ?? link.url}
+                    trail="open"
+                    onPress={() => void Linking.openURL(link.url)}
+                  />
+                ))
+              : null
+          }
+        >
           {flow.prompt ? (
             <Prompt
               key={flow.prompt.id}
@@ -348,15 +270,8 @@ export function ProviderLoginSheet({
               }}
             />
           ) : null}
-        </>
+        </LoginProgressView>
       )}
-    </Sheet>
+    </ProviderLoginView>
   );
 }
-
-const styles = StyleSheet.create({
-  form: { paddingHorizontal: 16, paddingVertical: 8, gap: 12 },
-  words: { paddingHorizontal: 20, paddingBottom: 10 },
-  code: { textAlign: "center" },
-  progress: { flexDirection: "row", gap: 10, paddingHorizontal: 20, paddingVertical: 12 },
-});

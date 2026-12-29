@@ -7,69 +7,10 @@ import type { Locator, Page } from "playwright";
 
 import { openMoreLink } from "./desktop-fixture";
 import { openMissionTool } from "./mission-sidebar";
-import { piFixtureModelId, withPiDesktop } from "./pi-fixture";
-import { remoteProject, type Server, standaloneServer } from "./server-fixture";
+import { withPiDesktop } from "./pi-fixture";
+import { remoteProject, standaloneServer, startRemoteMission } from "./server-fixture";
 
 const screenshots = process.env.CHEF_E2E_SCREENSHOT_DIR;
-
-async function startRemoteMission(
-  server: Server,
-  name: string,
-  prompt: string,
-  projectId: string | null = null,
-) {
-  const snapshot = await server.request({ type: "snapshot" });
-
-  if (snapshot.type !== "snapshot") throw new Error(`Expected a snapshot: ${snapshot.type}`);
-  const account = snapshot.snapshot.agentAccounts.find((item) => item.harnessId === "pi");
-
-  if (!account) throw new Error("Expected the server's Pi account");
-
-  const started = await server.request({
-    type: "start-mission",
-    projectId,
-    agentAccountId: account.id,
-    mode: "worktree",
-    prompt,
-    context: { mentions: [], attachmentIds: [] },
-    model: piFixtureModelId,
-    effort: null,
-    approvalMode: "auto",
-  });
-
-  if (started.type !== "mission-started")
-    throw new Error(`Expected a mission: ${JSON.stringify(started)}`);
-
-  await expect
-    .poll(async () => {
-      const reply = await server.request({ type: "snapshot" });
-
-      return reply.type === "snapshot"
-        ? reply.snapshot.activity.some((entry) => entry.missionId === started.missionId)
-        : true;
-    })
-    .toBe(false);
-
-  await expect
-    .poll(async () => {
-      const reply = await server.request({ type: "snapshot" });
-
-      return reply.type === "snapshot"
-        ? reply.snapshot.missions.find((mission) => mission.id === started.missionId)?.name
-        : undefined;
-    })
-    .toBe("Fixture conversation");
-
-  const renamed = await server.request({
-    type: "rename-mission",
-    missionId: started.missionId,
-    name,
-  });
-
-  expect(renamed.type).toBe("snapshot");
-
-  return started.missionId;
-}
 
 async function localSnapshot(window: Page): Promise<Snapshot> {
   const reply = await window.evaluate(() => globalThis.window.chef.request({ type: "snapshot" }));

@@ -10,22 +10,14 @@ import {
 } from "@chef/client-runtime/mentions";
 import { botAvailableIn, type Mission } from "@chef/domain";
 import { useDeferredValue } from "react";
-import { Platform, ScrollView, StyleSheet, View } from "react-native";
 
-import { themed } from "../lib/theme";
 import type { EnvironmentView } from "../model/environments";
 import type { MentionQuery } from "../model/prompt";
 import { useRemote } from "../model/remote";
 import { liveBots } from "../model/use-environments";
 import { BotAvatar } from "./avatar";
-import { Icon } from "./icon";
-import { PlainRows, Row } from "./list";
-import { Txt } from "./text";
-
-const keepsEditorFocus =
-  Platform.OS === "web"
-    ? { onMouseDown: (event: { preventDefault: () => void }) => event.preventDefault() }
-    : {};
+import { Row } from "./list";
+import { MentionPickerView } from "./mention-picker-view";
 
 const folderOf = (path: string) => path.split("/").slice(0, -1).join("/");
 const nameOf = (path: string) => path.split("/").at(-1) ?? path;
@@ -43,7 +35,6 @@ export function MentionPicker({
   readonly query: MentionQuery;
   readonly onPick: (mention: MentionData) => void;
 }) {
-  const styles = useStyles();
   const { snapshot, key } = environment;
   const text = useDeferredValue(query.query);
   const repositories = snapshot?.projects.flatMap((project) => project.repositories) ?? [];
@@ -184,32 +175,16 @@ export function MentionPicker({
   const problem = files.error ?? items.error ?? skills.error;
 
   return (
-    <View style={styles.panel} {...keepsEditorFocus}>
-      <ScrollView keyboardShouldPersistTaps="always">
-        {rows.length > 0 ? (
-          <PlainRows>{rows}</PlainRows>
-        ) : (
-          <View style={styles.empty}>
-            <Icon icon="search" size={18} tone="mutedForeground" />
-            <Txt variant="small" tone="mutedForeground">
-              {loading ? "Searching…" : (problem ?? "Nothing matches. Keep typing.")}
-            </Txt>
-          </View>
-        )}
-      </ScrollView>
-    </View>
+    <MentionPickerView
+      empty={
+        rows.length > 0
+          ? null
+          : loading
+            ? "Searching…"
+            : (problem ?? "Nothing matches. Keep typing.")
+      }
+    >
+      {rows}
+    </MentionPickerView>
   );
 }
-
-const useStyles = themed((colors) =>
-  StyleSheet.create({
-    panel: {
-      maxHeight: 264,
-      borderTopWidth: 1,
-      borderBottomWidth: 1,
-      borderColor: colors.border,
-      backgroundColor: colors.background,
-    },
-    empty: { flexDirection: "row", alignItems: "center", gap: 8, padding: 16 },
-  }),
-);

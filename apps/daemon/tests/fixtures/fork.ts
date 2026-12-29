@@ -167,6 +167,17 @@ await runPromise(
             assert.equal(copy.model, source.model);
             assert.equal(copy.approvalMode, source.approvalMode);
             assert.equal(copy.ownerBotId, source.ownerBotId);
+            assert.deepEqual(
+              snapshot.threads.find(({ id }) => id === forked.id)?.lastEndedRun?.endedAt,
+              originalEvents.findLast(
+                (event) =>
+                  event.type === "run-status" &&
+                  event.runId === second &&
+                  event.status === "completed",
+              )?.createdAt,
+              "the fork has the result of the last run it copied",
+            );
+
             assert.equal(snapshot.missions.length, 2, "the failed fork left no Mission behind");
 
             const [workspace] = copy.workspaces;

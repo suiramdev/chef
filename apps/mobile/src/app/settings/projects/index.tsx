@@ -1,12 +1,9 @@
-import { plural } from "@chef/client-runtime/plural";
 import type { Project } from "@chef/domain";
 import { router } from "expo-router";
-import { StyleSheet, View } from "react-native";
 
+import { ProjectRowView, ProjectsView } from "../../../screens/settings/projects/index-view";
 import { ServerPageScreen } from "../../../settings/server-page";
 import { IconButton } from "../../../ui/controls";
-import { Empty } from "../../../ui/feedback";
-import { Group, Row, SectionHeader } from "../../../ui/list";
 import { ProjectIcon } from "../../../ui/project-icon";
 
 export default function ProjectsScreen() {
@@ -32,16 +29,12 @@ export default function ProjectsScreen() {
           ).length;
 
           return (
-            <Row
+            <ProjectRowView
               key={project.id}
-              media={<ProjectIcon project={project} />}
-              title={project.name}
-              detail={[
-                project.repositories.map((repository) => repository.name).join(", ") ||
-                  "No repositories",
-                plural(missions, "mission"),
-              ].join(" · ")}
-              trail="forward"
+              icon={<ProjectIcon project={project} />}
+              name={project.name}
+              repositories={project.repositories.map((repository) => repository.name).join(", ")}
+              missions={missions}
               onPress={() =>
                 router.push({
                   pathname: "/settings/projects/[projectId]",
@@ -53,30 +46,15 @@ export default function ProjectsScreen() {
         };
 
         return (
-          <>
-            {live.length === 0 ? (
-              <Empty
-                icon="folder-open"
-                title="No projects yet"
-                detail="A project groups the repositories behind one product."
-              />
-            ) : (
-              <>
-                <View style={styles.gap} />
-                <Group>{live.map(row)}</Group>
-              </>
-            )}
-            {archived.length > 0 ? (
-              <>
-                <SectionHeader title="Archived" count={archived.length} />
-                <Group>{archived.map(row)}</Group>
-              </>
-            ) : null}
-          </>
+          <ProjectsView
+            empty={live.length === 0}
+            archived={archived.map(row)}
+            archivedCount={archived.length}
+          >
+            {live.map(row)}
+          </ProjectsView>
         );
       }}
     </ServerPageScreen>
   );
 }
-
-const styles = StyleSheet.create({ gap: { height: 6 } });

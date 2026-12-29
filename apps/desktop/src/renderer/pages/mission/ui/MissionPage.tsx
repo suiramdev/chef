@@ -5,42 +5,31 @@ import {
   type Project,
   type Session,
 } from "@chef/domain";
-import { Button } from "@chef/ui/components/button";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@chef/ui/components/empty";
-import { LoadingText } from "@chef/ui/components/spinner";
-import { Link } from "@tanstack/react-router";
 import { Effect } from "effect";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
+import { useKeepsTab, useUnsent } from "../../../shared/model";
+import type { FileOpener } from "../../../shared/ui/mention-opener";
 import { ActivityLinkContext, useThread, type ThreadState } from "../../../widgets/chat-transcript";
 import { useFileExplorer } from "../model/file-explorer";
 import { useMissionThreadUsage, type MissionThreadUsage } from "../model/mission-thread-usage";
 import { refreshMissionWorkspaces } from "../model/workspace-refresh";
 import { FileViewer } from "./FileViewer";
-import { MissionHeader } from "./MissionHeader";
-import { missionActivity, MissionSidebar, type MissionSidebarTab } from "./MissionSidebar";
+import { MissionHeaderArea } from "./MissionHeaderArea";
+import {
+  MissionContentView,
+  MissionLoadingView,
+  MissionNotFoundView,
+  MissionScreenView,
+  NoConversationView,
+  RunStatusView,
+} from "./MissionPageView";
+import { missionActivity, MissionSidebar } from "./MissionSidebar";
 import { MissionThread } from "./MissionThread";
 
 const noEntries: ThreadState["entries"] = [];
-
-const statusLabels = {
-  idle: "No active agent Run",
-  preparing: "Preparing project context…",
-  running: "Agent responding…",
-  "awaiting-approval": "Waiting for your approval",
-  completed: "Response complete",
-  failed: "Agent failed",
-  cancelled: "Agent stopped",
-  interrupted: "Agent interrupted",
-};
 
 export function MissionPage({ missionId }: { missionId: string }) {
   const { view } = useDesktopState();
@@ -75,12 +64,7 @@ export function MissionPage({ missionId }: { missionId: string }) {
       .catch(() => toast.error("Couldn't mark this mission as read."));
   }, [missionId, lastActivityAt, unread]);
 
-  if (view.status !== "ready")
-    return (
-      <div role="status" className="flex items-center justify-center p-6">
-        <LoadingText>Loading mission…</LoadingText>
-      </div>
-    );
+  if (view.status !== "ready") return <MissionLoadingView />;
 
   const mission = view.snapshot.missions.find((item) => item.id === missionId);
   const project =
@@ -88,25 +72,7 @@ export function MissionPage({ missionId }: { missionId: string }) {
       ? null
       : view.snapshot.projects.find((item) => item.id === mission?.projectId);
 
-  if (!mission || project === undefined)
-    return (
-      <Empty role="region" aria-labelledby="mission-not-found-title">
-        <EmptyHeader>
-          <EmptyTitle>
-            <h1 id="mission-not-found-title">Mission not found</h1>
-          </EmptyTitle>
-          <EmptyDescription>
-            This Mission is no longer available. Start another Mission or choose a Project.
-          </EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button render={<Link to="/" />}>New mission</Button>
-          <Button variant="outline" render={<Link to="/settings/projects" />}>
-            View Projects
-          </Button>
-        </EmptyContent>
-      </Empty>
-    );
+  if (!mission || project === undefined) return <MissionNotFoundView />;
 
   return (
     <MissionScreen
@@ -139,13 +105,25 @@ function MissionScreen({
 
   const archived = mission.archivedAt !== null;
   const sidebarId = useId();
-  const [sidebar, setSidebar] = useState(false);
-  const [tab, setTab] = useState<MissionSidebarTab>("activity");
+  const [sidebar, setSidebar] = useUnsent(`mission-sidebar:${mission.id}`, false);
+  const [tab, setTab] = useUnsent(`mission-sidebar-tab:${mission.id}`, "activity");
   const [terminal, setTerminal] = useState(false);
   const [handOff, setHandOff] = useState<string | null>(null);
   const usage = useMissionThreadUsage();
   const revision = activity.map((entry) => `${entry.threadId}:${entry.status}`).join();
   const explorer = useFileExplorer(mission, revision);
+  const openFile = explorer.open;
+
+  useKeepsTab("workspace", explorer.opened !== null || terminal || (sidebar && tab !== "activity"));
+
+  const fileOpener = useCallback<FileOpener>(
+    ({ repositoryId, path }) =>
+      mission.workspaces.some((workspace) => workspace.repositoryId === repositoryId)
+        ? () => openFile({ repositoryId, path })
+        : undefined,
+    [mission.workspaces, openFile],
+  );
+
   const changed = useChangedFileCount(mission, `${revision}#${explorer.saves}`);
   const [entries, setEntries] = useState<ThreadState["entries"]>(noEntries);
   const handOffs = missionActivity(entries, mission, snapshot?.missions ?? []);
@@ -160,7 +138,7 @@ function MissionScreen({
       setTab("activity");
       setHandOff(itemId ?? null);
     },
-    [],
+    [setSidebar, setTab],
   );
 
   function closeFile() {
@@ -172,54 +150,19 @@ function MissionScreen({
   }
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      <MissionHeader
-        mission={mission}
-        project={project}
-        usage={usage}
-        sidebarId={sidebarId}
-        sidebarOpen={sidebar}
-        onSidebarOpenChange={setSidebar}
-      />
-      <div className="@container relative flex min-h-0 min-w-0 flex-1">
-        <ActivityLinkContext value={openActivity}>
-          <div className="relative flex min-w-0 flex-1">
-            <div className="flex min-w-0 flex-1" inert={explorer.opened !== null}>
-              {threadId ? (
-                <ConversationPane
-                  key={threadId}
-                  mission={mission}
-                  project={project}
-                  threadId={threadId}
-                  usage={usage}
-                  onEntries={setEntries}
-                />
-              ) : (
-                <Empty className="min-w-0 flex-1">
-                  <EmptyHeader>
-                    <EmptyTitle>No conversation</EmptyTitle>
-                    <EmptyDescription>
-                      {archived
-                        ? "This mission only holds terminal Sessions. Unarchive it from the sidebar to open its Terminal."
-                        : "This mission only holds terminal Sessions. Open its Terminal or Changes in the sidebar on the right."}
-                    </EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
-              )}
-            </div>
-            {explorer.opened && (
-              <FileViewer
-                key={`${explorer.opened.repositoryId}:${explorer.opened.path}`}
-                mission={mission}
-                opened={explorer.opened}
-                version={explorer.version}
-                onSaved={explorer.saved}
-                onClose={closeFile}
-              />
-            )}
-          </div>
-        </ActivityLinkContext>
-        {sidebar && (
+    <MissionScreenView
+      header={
+        <MissionHeaderArea
+          mission={mission}
+          project={project}
+          usage={usage}
+          sidebarId={sidebarId}
+          sidebarOpen={sidebar}
+          onSidebarOpenChange={setSidebar}
+        />
+      }
+      sidebar={
+        sidebar && (
           <MissionSidebar
             id={sidebarId}
             mission={mission}
@@ -238,9 +181,41 @@ function MissionScreen({
             threadId={threadId}
             onPromptSent={() => setSidebar(false)}
           />
-        )}
-      </div>
-    </div>
+        )
+      }
+    >
+      <ActivityLinkContext value={openActivity}>
+        <MissionContentView
+          covered={explorer.opened !== null}
+          file={
+            explorer.opened && (
+              <FileViewer
+                key={`${explorer.opened.repositoryId}:${explorer.opened.path}`}
+                mission={mission}
+                opened={explorer.opened}
+                version={explorer.version}
+                onSaved={explorer.saved}
+                onClose={closeFile}
+              />
+            )
+          }
+        >
+          {threadId ? (
+            <ConversationPane
+              key={threadId}
+              mission={mission}
+              project={project}
+              threadId={threadId}
+              usage={usage}
+              onEntries={setEntries}
+              fileOpener={fileOpener}
+            />
+          ) : (
+            <NoConversationView archived={archived} />
+          )}
+        </MissionContentView>
+      </ActivityLinkContext>
+    </MissionScreenView>
   );
 }
 
@@ -293,12 +268,14 @@ function ConversationPane({
   threadId,
   usage,
   onEntries,
+  fileOpener,
 }: {
   mission: Mission;
   project: Project | null;
   threadId: string;
   usage: MissionThreadUsage;
   onEntries(entries: ThreadState["entries"]): void;
+  fileOpener: FileOpener;
 }) {
   const thread = useThread(mission.id, threadId);
   const { connectionLost, view } = useDesktopState();
@@ -385,13 +362,15 @@ function ConversationPane({
 
   return (
     <>
-      <span role="status" className="sr-only">
-        {thread.loading
-          ? "Restoring conversation…"
-          : thread.approvals.length > 0
-            ? statusLabels["awaiting-approval"]
-            : statusLabels[thread.status]}
-      </span>
+      <RunStatusView
+        status={
+          thread.loading
+            ? "restoring"
+            : thread.approvals.length > 0
+              ? "awaiting-approval"
+              : thread.status
+        }
+      />
       <MissionThread
         mission={mission}
         project={project}
@@ -401,6 +380,7 @@ function ConversationPane({
         stopping={stopping}
         stopReason={stopReason}
         stopError={stopError}
+        fileOpener={fileOpener}
       />
     </>
   );

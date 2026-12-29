@@ -15,6 +15,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
 import { Spinner } from "@chef/ui/components/spinner";
@@ -135,6 +136,7 @@ export function MessageActions({
   align,
   rewind,
   fork,
+  pluginItems,
   onReply,
 }: {
   text: string;
@@ -142,6 +144,7 @@ export function MessageActions({
   align: "start" | "end";
   rewind?: MessageRewind;
   fork?: MessageFork;
+  pluginItems?: ReactNode;
   onReply?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
@@ -207,7 +210,7 @@ export function MessageActions({
           <IconReply aria-hidden="true" />
         </Action>
       )}
-      {(rewind || fork) && (
+      {(rewind || fork || pluginItems) && (
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
           <Tooltip>
             <TooltipTrigger
@@ -248,6 +251,8 @@ export function MessageActions({
                 <IconGitFork aria-hidden="true" />
               </MenuAction>
             )}
+            {pluginItems && (rewind || fork) && <DropdownMenuSeparator />}
+            {pluginItems}
           </DropdownMenuContent>
         </DropdownMenu>
       )}

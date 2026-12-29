@@ -1,8 +1,7 @@
 import { type ReactNode, useState } from "react";
 
-import { SearchField } from "./field";
-import { Group, Note, Row } from "./list";
-import { Sheet } from "./sheet";
+import { Row } from "./list";
+import { PickSheetView } from "./pick-sheet-view";
 
 export type PickOption<Value> = {
   readonly value: Value;
@@ -40,38 +39,37 @@ export function PickSheet<Value extends string | null>({
   const shown = options.filter((option) => option.label.toLowerCase().includes(needle));
 
   return (
-    <Sheet open={open} title={title} onClose={onClose}>
-      {search && options.length > 7 ? (
-        <SearchField value={query} onChangeText={setQuery} placeholder={search} />
-      ) : null}
-      {shown.length > 0 ? (
-        <Group>
-          {shown.slice(0, 80).map((option) => (
-            <Row
-              key={option.value ?? "none"}
-              title={option.label}
-              detail={option.detail}
-              media={option.media}
-              tone={option.disabled ? "dim" : "default"}
-              trail={option.value === value ? "check" : undefined}
-              onPress={
-                option.disabled
-                  ? undefined
-                  : () => {
-                      onPick(option.value);
-                      setQuery("");
-                      onClose();
-                    }
-              }
-            />
-          ))}
-        </Group>
-      ) : (
-        <Note>{needle ? "Nothing matches." : empty}</Note>
-      )}
-      {note ? <Note>{note}</Note> : null}
-      {children}
-    </Sheet>
+    <PickSheetView
+      open={open}
+      title={title}
+      search={options.length > 7 ? search : null}
+      query={query}
+      onQuery={setQuery}
+      empty={shown.length > 0 ? null : needle ? "Nothing matches." : empty}
+      note={note}
+      extra={children}
+      onClose={onClose}
+    >
+      {shown.slice(0, 80).map((option) => (
+        <Row
+          key={option.value ?? "none"}
+          title={option.label}
+          detail={option.detail}
+          media={option.media}
+          tone={option.disabled ? "dim" : "default"}
+          trail={option.value === value ? "check" : undefined}
+          onPress={
+            option.disabled
+              ? undefined
+              : () => {
+                  onPick(option.value);
+                  setQuery("");
+                  onClose();
+                }
+          }
+        />
+      ))}
+    </PickSheetView>
   );
 }
 
@@ -99,7 +97,7 @@ export function MultiPickSheet({
   const shown = options.filter((option) => option.label.toLowerCase().includes(needle));
 
   return (
-    <Sheet
+    <PickSheetView
       open={open}
       title={title}
       onClose={() => {
@@ -107,32 +105,27 @@ export function MultiPickSheet({
         setDraft(null);
         setQuery("");
       }}
+      search={options.length > 7 ? search : null}
+      query={query}
+      onQuery={setQuery}
+      empty={shown.length > 0 ? null : needle ? "Nothing matches." : empty}
     >
-      {search && options.length > 7 ? (
-        <SearchField value={query} onChangeText={setQuery} placeholder={search} />
-      ) : null}
-      {shown.length > 0 ? (
-        <Group>
-          {shown.slice(0, 120).map((option) => (
-            <Row
-              key={option.value}
-              title={option.label}
-              detail={option.detail}
-              media={option.media}
-              trail={chosen.includes(option.value) ? "check" : undefined}
-              onPress={() =>
-                setDraft(
-                  chosen.includes(option.value)
-                    ? chosen.filter((value) => value !== option.value)
-                    : [...chosen, option.value],
-                )
-              }
-            />
-          ))}
-        </Group>
-      ) : (
-        <Note>{needle ? "Nothing matches." : empty}</Note>
-      )}
-    </Sheet>
+      {shown.slice(0, 120).map((option) => (
+        <Row
+          key={option.value}
+          title={option.label}
+          detail={option.detail}
+          media={option.media}
+          trail={chosen.includes(option.value) ? "check" : undefined}
+          onPress={() =>
+            setDraft(
+              chosen.includes(option.value)
+                ? chosen.filter((value) => value !== option.value)
+                : [...chosen, option.value],
+            )
+          }
+        />
+      ))}
+    </PickSheetView>
   );
 }

@@ -137,7 +137,7 @@ function replay() {
                 });
 
                 pi.script(
-                  ...Array.from({ length: 43 }, (_, index) =>
+                  ...Array.from({ length: 171 }, (_, index) =>
                     act(bash(`durable-${index}`, `printf tool-${index}`)),
                   ),
                   reply("Inspected."),

@@ -1,23 +1,9 @@
 import { missionOwner } from "@chef/client-runtime/mission-owner";
-import { botAvailableIn, type Bot, type Mission } from "@chef/domain";
-import { IconHandoff } from "@pixilui/icons/react/handoff";
-import type { ComponentType, ReactNode } from "react";
+import { botAvailableIn, botAvatar, type Bot, type Mission } from "@chef/domain";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-import { OwnerIcon } from "./OwnerIcon";
-
-export type HandOffMenuParts = {
-  Sub: ComponentType<{ children?: ReactNode }>;
-  SubTrigger: ComponentType<{ children?: ReactNode }>;
-  SubContent: ComponentType<{ className?: string; children?: ReactNode }>;
-  RadioGroup: ComponentType<{
-    value?: unknown;
-    onValueChange?: (value: string) => void;
-    children?: ReactNode;
-  }>;
-  RadioItem: ComponentType<{ value: string; closeOnClick?: boolean; children?: ReactNode }>;
-};
+import { HandOffOptionView, HandOffSubmenuView, type HandOffMenuParts } from "./HandOffSubmenuView";
 
 type HandOffMission = Pick<Mission, "id" | "name" | "projectId" | "ownerBotId">;
 
@@ -44,7 +30,7 @@ export function MissionsHandOffSubmenu({
   missions,
   bots,
   label,
-  parts: { Sub, SubTrigger, SubContent, RadioGroup, RadioItem },
+  parts,
 }: {
   missions: ReadonlyArray<HandOffMission>;
   bots: ReadonlyArray<Bot>;
@@ -80,24 +66,17 @@ export function MissionsHandOffSubmenu({
   }
 
   return (
-    <Sub>
-      <SubTrigger>
-        <IconHandoff aria-hidden="true" />
-        {label}
-      </SubTrigger>
-      <SubContent className="w-60">
-        <RadioGroup value={commonOwner} onValueChange={handOff}>
-          {options.map((option) => (
-            <RadioItem key={option.id} value={option.id} closeOnClick>
-              <OwnerIcon owner={option} className="size-6" />
-              <span className="flex min-w-0 flex-col">
-                <span className="truncate">{option.name}</span>
-                <span className="truncate text-xs text-muted-foreground">{option.title}</span>
-              </span>
-            </RadioItem>
-          ))}
-        </RadioGroup>
-      </SubContent>
-    </Sub>
+    <HandOffSubmenuView label={label} value={commonOwner} onValueChange={handOff} parts={parts}>
+      {options.map((option) => (
+        <HandOffOptionView
+          key={option.id}
+          value={option.id}
+          name={option.name}
+          title={option.title}
+          avatar={botAvatar(option)}
+          RadioItem={parts.RadioItem}
+        />
+      ))}
+    </HandOffSubmenuView>
   );
 }

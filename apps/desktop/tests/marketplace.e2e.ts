@@ -166,7 +166,7 @@ test("a changed skill is marked as edited, and old Settings links open the Marke
 
     await expect(page.getByRole("heading", { name: "Plug-ins", level: 1 })).toBeVisible();
     await expect(page).toContainText("No plug-ins yet");
-    await expect(page.getByRole("button", { name: "Extension folders" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "More plug-in actions" })).toBeVisible();
 
     await desktop.screenshot(test.info().outputPath("plugins-installed.png"));
 

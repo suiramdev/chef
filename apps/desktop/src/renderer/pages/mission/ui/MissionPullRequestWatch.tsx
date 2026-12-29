@@ -8,31 +8,21 @@ import {
   pullRequestWakeUpLimit,
   threadWatchPullRequests,
 } from "@chef/domain";
-import { Button } from "@chef/ui/components/button";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@chef/ui/components/collapsible";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@chef/ui/components/select";
-import { IconForward } from "@pixilui/icons/react/forward";
 import { Match } from "effect";
 import { useRef, useState } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
+import {
+  MissionPullRequestWatchView,
+  WatchStatusView,
+  type WatchChoice,
+} from "./MissionPullRequestWatchView";
 
-type Choice = "default" | "on" | "off";
-
-const choiceOf = (watch: Mission["watchPullRequests"]): Choice =>
+const choiceOf = (watch: Mission["watchPullRequests"]): WatchChoice =>
   watch === undefined || watch === null ? "default" : watch ? "on" : "off";
 
-const watchOf = (choice: Choice): boolean | null => (choice === "default" ? null : choice === "on");
+const watchOf = (choice: WatchChoice): boolean | null =>
+  choice === "default" ? null : choice === "on";
 
 function statusText(watch: PullRequestWatch): string {
   const reference = watch.pullRequest ? `#${watch.pullRequest.number}` : "The pull request";
@@ -79,13 +69,7 @@ export function MissionPullRequestWatch({
     (watch) => watch.missionId === mission.id,
   );
 
-  const items = [
-    { value: "default", label: `Default (${fallback ? "On" : "Off"})` },
-    { value: "on", label: "On" },
-    { value: "off", label: "Off" },
-  ] as const;
-
-  function choose(next: Choice) {
+  function choose(next: WatchChoice) {
     if (next === choice || saving.current) return;
     saving.current = true;
     setError(undefined);
@@ -111,72 +95,29 @@ export function MissionPullRequestWatch({
   }
 
   return (
-    <Collapsible render={<section aria-label="Watch pull requests" />}>
-      <CollapsibleTrigger render={<Button type="button" variant="ghost" size="sm" />}>
-        Watch pull requests · {watching ? "On" : "Off"}
-        <IconForward aria-hidden="true" />
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <div className="mx-3 mt-1 mb-2 space-y-2">
-          <Select
-            items={items}
-            value={choice}
-            disabled={mission.archivedAt !== null}
-            onValueChange={(value) => {
-              const next = items.find((item) => item.value === value)?.value;
+    <MissionPullRequestWatchView
+      choice={choice}
+      defaultOn={fallback}
+      watching={watching}
+      archived={mission.archivedAt !== null}
+      answerer={answerer}
+      error={error}
+      announcement={announcement}
+      onChoose={choose}
+    >
+      {watches.length > 0 &&
+        watches.map((watch) => {
+          const name = project?.repositories.find(
+            (repository) => repository.id === watch.repositoryId,
+          )?.name;
 
-              if (next) choose(next);
-            }}
-          >
-            <SelectTrigger className="w-36 shrink-0" aria-label="Watch pull requests">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {items.map((item) => (
-                <SelectItem key={item.value} value={item.value}>
-                  {item.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <p className="text-xs text-muted-foreground">
-            {watching
-              ? `Chef checks this mission's GitHub pull requests every 2 minutes and wakes ${answerer} when a check fails, a reviewer comments or the branch conflicts.`
-              : mission.archivedAt === null
-                ? "Chef doesn't check this mission's pull requests."
-                : "Chef doesn't watch the pull requests of archived missions."}
-          </p>
-          {watching && watches.length > 0 && (
-            <ul aria-label="Pull request watch status" className="space-y-1 text-xs">
-              {watches.map((watch) => {
-                const name = project?.repositories.find(
-                  (repository) => repository.id === watch.repositoryId,
-                )?.name;
-
-                return (
-                  <li
-                    key={watch.repositoryId}
-                    className={
-                      watch.status === "unavailable" ? "text-destructive" : "text-muted-foreground"
-                    }
-                  >
-                    {watches.length > 1 && name ? `${name}: ` : ""}
-                    {statusText(watch)}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-        </div>
-      </CollapsibleContent>
-      <p role="status" className="sr-only">
-        {announcement}
-      </p>
-    </Collapsible>
+          return (
+            <WatchStatusView key={watch.repositoryId} unavailable={watch.status === "unavailable"}>
+              {watches.length > 1 && name ? `${name}: ` : ""}
+              {statusText(watch)}
+            </WatchStatusView>
+          );
+        })}
+    </MissionPullRequestWatchView>
   );
 }

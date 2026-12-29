@@ -123,6 +123,17 @@ await Effect.runPromise(
 
             assert.equal(hello.machine.name, "Studio", "the name survives a restart");
             client.close();
+
+            yield* Effect.promise(() => rm(path.join(dataDir, "daemon.lock")));
+            yield* daemon.exited.pipe(
+              Effect.timeoutOrElse({
+                duration: "25 seconds",
+                orElse: () =>
+                  Effect.die(
+                    new Error("a daemon whose data directory was cleaned up kept running"),
+                  ),
+              }),
+            );
           }),
         );
       }),

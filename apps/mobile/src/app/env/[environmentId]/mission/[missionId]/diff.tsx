@@ -1,16 +1,16 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useMemo, useState } from "react";
-import { StyleSheet, View } from "react-native";
 
 import { diffLines } from "../../../../../model/diff";
 import { useRemote, useSend } from "../../../../../model/remote";
 import { allows, useMission } from "../../../../../model/use-environments";
-import { Button, IconButton } from "../../../../../ui/controls";
-import { DiffLines, LineCount } from "../../../../../ui/diff-lines";
-import { Empty, Loading, Problem } from "../../../../../ui/feedback";
-import { goBack, NavBar, Screen } from "../../../../../ui/screen";
-import { Sheet } from "../../../../../ui/sheet";
-import { Txt } from "../../../../../ui/text";
+import {
+  DiffScreenView,
+  DiffStatusView,
+  DiscardFileView,
+} from "../../../../../screens/env/environmentId/mission/missionId/diff-view";
+import { DiffLines } from "../../../../../ui/diff-lines";
+import { goBack } from "../../../../../ui/screen";
 import { toast } from "../../../../../ui/toast";
 
 export default function DiffScreen() {
@@ -78,116 +78,57 @@ export default function DiffScreen() {
   const name = path.split("/").at(-1) ?? path;
 
   return (
-    <Screen
-      header={
-        <NavBar
-          title={name}
-          detail={
-            <View style={styles.sub}>
-              <Txt variant="caption" tone="mutedForeground" numberOfLines={1} style={styles.shrink}>
-                {path.split("/").slice(0, -1).join("/") || "Repository root"}
-              </Txt>
-              {file?.lineChanges ? <LineCount {...file.lineChanges} /> : null}
-            </View>
-          }
-          actions={
-            files.length > 1 ? (
-              <>
-                <IconButton
-                  icon="chevron-up"
-                  label="Previous file"
-                  disabled={at <= 0}
-                  onPress={() => show(at - 1)}
-                />
-                <IconButton
-                  icon="disclosure"
-                  label="Next file"
-                  disabled={at === -1 || at >= files.length - 1}
-                  onPress={() => show(at + 1)}
-                />
-              </>
-            ) : null
-          }
-        />
+    <DiffScreenView
+      path={path}
+      additions={file?.lineChanges?.additions}
+      deletions={file?.lineChanges?.deletions}
+      steps={files.length > 1}
+      stage={staged ? "Unstage" : file?.status === "conflicted" ? "Mark resolved" : "Stage"}
+      staging={pending === "stage" || pending === "unstage"}
+      busy={busy}
+      onPrevious={at <= 0 ? undefined : () => show(at - 1)}
+      onNext={at === -1 || at >= files.length - 1 ? undefined : () => show(at + 1)}
+      onStage={writes ? () => void act(staged ? "unstage" : "stage") : undefined}
+      onOpen={
+        file?.status === "deleted" || !allows(environment, "operate")
+          ? undefined
+          : () =>
+              router.push({
+                pathname: "/env/[environmentId]/mission/[missionId]/file",
+                params: { environmentId: params.environmentId, missionId, repositoryId, path },
+              })
       }
-      footer={
-        <View style={styles.actions}>
-          {writes ? (
-            <Button
-              label={staged ? "Unstage" : file?.status === "conflicted" ? "Mark resolved" : "Stage"}
-              tone="secondary"
-              busy={pending === "stage" || pending === "unstage"}
-              disabled={busy}
-              style={styles.fill}
-              onPress={() => void act(staged ? "unstage" : "stage")}
-            />
-          ) : null}
-          {file?.status === "deleted" || !allows(environment, "operate") ? null : (
-            <Button
-              label="Open file"
-              tone="secondary"
-              style={styles.fill}
-              onPress={() =>
-                router.push({
-                  pathname: "/env/[environmentId]/mission/[missionId]/file",
-                  params: { environmentId: params.environmentId, missionId, repositoryId, path },
-                })
-              }
-            />
-          )}
-          {writes && !staged && file?.status !== "conflicted" ? (
-            <Button
-              label="Discard"
-              tone="destructive"
-              disabled={busy}
-              style={styles.fill}
-              onPress={() => setDiscarding(true)}
-            />
-          ) : null}
-        </View>
+      onDiscard={
+        writes && !staged && file?.status !== "conflicted" ? () => setDiscarding(true) : undefined
+      }
+      sheet={
+        <DiscardFileView
+          open={discarding}
+          name={name}
+          untracked={file?.status === "untracked"}
+          busy={pending === "discard"}
+          onDiscard={() => void act("discard")}
+          onClose={() => setDiscarding(false)}
+        />
       }
     >
-      {diff.error ? (
-        <Problem message={diff.error} onRetry={() => void diff.refresh()} />
-      ) : !value ? (
-        <Loading label="Reading the diff" />
-      ) : lines.length > 0 ? (
+      {!diff.error && lines.length > 0 ? (
         <DiffLines lines={lines} />
       ) : (
-        <Empty
-          icon="diff"
-          title={
-            value.original === null && value.modified === null
-              ? "Not a text file"
-              : "No text changes"
+        <DiffStatusView
+          state={
+            diff.error
+              ? "failed"
+              : !value
+                ? "loading"
+                : value.original === null && value.modified === null
+                  ? "not-text"
+                  : "unchanged"
           }
+          error={diff.error}
+          onRetry={() => void diff.refresh()}
         />
       )}
-      <Sheet
-        open={discarding}
-        title={`Discard ${name}?`}
-        onClose={() => setDiscarding(false)}
-        footer={
-          <Button
-            label={file?.status === "untracked" ? "Delete file" : "Discard changes"}
-            tone="destructive"
-            busy={pending === "discard"}
-            onPress={() => void act("discard")}
-          />
-        }
-      >
-        <Txt tone="mutedForeground" style={styles.words}>
-          This can’t be undone.
-        </Txt>
-      </Sheet>
-    </Screen>
+    </DiffScreenView>
   );
 }
-
-const styles = StyleSheet.create({
-  fill: { flex: 1 },
-  shrink: { flexShrink: 1 },
-  sub: { flexDirection: "row", gap: 8 },
-  actions: { flexDirection: "row", gap: 10 },
-  words: { paddingHorizontal: 20, paddingBottom: 8 },
-});

@@ -150,11 +150,27 @@ export const Profile: Story = {
 
 export const Horizontal: Story = { args: { orientation: "horizontal" } };
 
-const THEMES = [
-  { value: "light", title: "Light", description: "Bright surfaces for daytime work." },
-  { value: "dark", title: "Dark", description: "Dim surfaces that are easy on the eyes." },
-  { value: "system", title: "System", description: "Follow your device setting." },
-];
+function ThemeChoice({
+  value,
+  title,
+  children,
+}: {
+  value: string;
+  title: string;
+  children: string;
+}) {
+  return (
+    <FieldLabel htmlFor={`field-theme-${value}`}>
+      <Field orientation="horizontal">
+        <FieldContent>
+          <FieldTitle>{title}</FieldTitle>
+          <FieldDescription>{children}</FieldDescription>
+        </FieldContent>
+        <RadioGroupItem id={`field-theme-${value}`} value={value} />
+      </Field>
+    </FieldLabel>
+  );
+}
 
 export const ChoiceCards: Story = {
   render: () => (
@@ -162,17 +178,15 @@ export const ChoiceCards: Story = {
       <FieldLegend variant="label">Theme</FieldLegend>
       <FieldDescription>Choose how the interface looks.</FieldDescription>
       <RadioGroup aria-label="Theme" defaultValue="system">
-        {THEMES.map((theme) => (
-          <FieldLabel key={theme.value} htmlFor={`field-theme-${theme.value}`}>
-            <Field orientation="horizontal">
-              <FieldContent>
-                <FieldTitle>{theme.title}</FieldTitle>
-                <FieldDescription>{theme.description}</FieldDescription>
-              </FieldContent>
-              <RadioGroupItem id={`field-theme-${theme.value}`} value={theme.value} />
-            </Field>
-          </FieldLabel>
-        ))}
+        <ThemeChoice value="light" title="Light">
+          Bright surfaces for daytime work.
+        </ThemeChoice>
+        <ThemeChoice value="dark" title="Dark">
+          Dim surfaces that are easy on the eyes.
+        </ThemeChoice>
+        <ThemeChoice value="system" title="System">
+          Follow your device setting.
+        </ThemeChoice>
       </RadioGroup>
     </FieldSet>
   ),
@@ -180,22 +194,20 @@ export const ChoiceCards: Story = {
 
 function LinkedField() {
   const [email, setEmail] = useState("");
-  const errors = email.includes("@")
-    ? []
-    : [{ message: "Enter an email address." }, { message: "Enter an email address." }];
+  const invalid = !email.includes("@");
 
   return (
     <FieldGroup className="w-80">
-      <Field data-invalid={errors.length > 0}>
+      <Field data-invalid={invalid}>
         <FieldLabel htmlFor="field-linked-email">Work email</FieldLabel>
         <Input
           id="field-linked-email"
-          aria-invalid={errors.length > 0}
+          aria-invalid={invalid}
           value={email}
           onChange={(event) => setEmail(event.target.value)}
         />
         <FieldDescription>We send receipts here.</FieldDescription>
-        <FieldError errors={errors} />
+        {invalid ? <FieldError>Enter an email address.</FieldError> : null}
       </Field>
     </FieldGroup>
   );

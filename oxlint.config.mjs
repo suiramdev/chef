@@ -11,6 +11,7 @@ export default defineConfig({
   jsPlugins: [
     "@shadcn/lint",
     { name: "chef-safety", specifier: "./tooling/lint/safety-comments.mjs" },
+    { name: "chef-stories", specifier: "./tooling/lint/story-mocks.mjs" },
   ],
   extends: [oxslop({ rules: { "no-comments": ["error", { allowJsdoc: false }] } })],
   rules: {
@@ -45,6 +46,26 @@ export default defineConfig({
   ],
   overrides: [
     {
+      files: ["**/*.stories.{ts,tsx,js,jsx}", "**/stories/**", "**/.storybook/**"],
+      rules: { "chef-stories/no-mocks": "error" },
+    },
+    {
+      files: [
+        "packages/plugin-sdk/**",
+        "apps/desktop/src/renderer/shared/plugins/**",
+        "apps/daemon/src/plugins/**",
+      ],
+      rules: {
+        "oxslop/no-in-operator": "off",
+        "oxslop/no-object-parameters": "off",
+        "oxslop/no-reflect-apply": "off",
+        "oxslop/no-reflect-get": "off",
+        "oxslop/no-runtime-typeof": "off",
+        "oxslop/no-unknown-parameters": "off",
+        "oxslop/no-unknown-returns": "off",
+      },
+    },
+    {
       files: ["apps/mobile/**"],
       rules: {
         "shadcn/no-restyle": "off",
@@ -53,6 +74,10 @@ export default defineConfig({
         "shadcn/no-inline-styles": "off",
         "shadcn/no-unknown-classes": "off",
       },
+    },
+    {
+      files: ["packages/plugin-analytics/**", "packages/plugin-sdk/examples/**"],
+      rules: { "shadcn/no-restyle": "off", "shadcn/no-unknown-classes": "off" },
     },
     {
       files: ["apps/desktop/src/renderer/**/index.ts"],

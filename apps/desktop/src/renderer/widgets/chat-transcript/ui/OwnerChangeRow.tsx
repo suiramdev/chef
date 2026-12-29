@@ -1,12 +1,10 @@
 import type { OwnerChange } from "@chef/client-runtime/thread-projection";
 import { defaultAgentName } from "@chef/domain";
-import { Marker, MarkerContent, MarkerIcon } from "@chef/ui/components/marker";
-import { IconHandoff } from "@pixilui/icons/react/handoff";
-import { Link } from "@tanstack/react-router";
 import { Match } from "effect";
-import { memo, type ReactNode } from "react";
+import { memo } from "react";
 
 import { useDesktopState } from "../../../shared/api";
+import { OwnerChangeRowView } from "./OwnerChangeRowView";
 
 export function ownerChangeParts(change: OwnerChange): { lead: string; trail: string } {
   const who = Match.value(change.author).pipe(
@@ -36,26 +34,15 @@ export const OwnerChangeRow = memo(function OwnerChangeRow({
       ? undefined
       : view.snapshot.missions.find((item) => item.id === change.missionId);
 
-  const name = inMission ? "this mission" : (mission?.name ?? "a deleted mission");
   const { lead, trail } = ownerChangeParts(change);
-  const target: ReactNode = mission ? (
-    <Link to="/missions/$missionId" params={{ missionId: mission.id }}>
-      {mission.name}
-    </Link>
-  ) : (
-    name
-  );
 
   return (
-    <Marker role="note">
-      <MarkerIcon>
-        <IconHandoff />
-      </MarkerIcon>
-      <MarkerContent className="whitespace-pre-wrap">
-        {lead} {target}
-        {trail}
-        {change.note ? `: ${change.note}` : null}
-      </MarkerContent>
-    </Marker>
+    <OwnerChangeRowView
+      lead={lead}
+      name={inMission ? "this mission" : (mission?.name ?? "a deleted mission")}
+      missionId={mission?.id}
+      trail={trail}
+      note={change.note}
+    />
   );
 });

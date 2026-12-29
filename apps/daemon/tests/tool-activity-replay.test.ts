@@ -103,18 +103,18 @@ const activityLifecycle = ({
 });
 
 describe("durable tool activity at the database and protocol boundary", () => {
-  test("replays complete per-Run lifecycles across restart and a 128-event boundary beside old transcript events", async () => {
+  test("replays complete per-Run lifecycles across restart and a 512-event boundary beside old transcript events", async () => {
     const { mission, oldRunId, parentRunId, childRunId, pages, cursor, watermark, empty } =
       await readNodeReplay();
 
-    expect(pages.map((page) => page.length)).toEqual([128, 18]);
-    expect(cursor).toBe(146);
-    expect(watermark).toBe(146);
+    expect(pages.map((page) => page.length)).toEqual([512, 18]);
+    expect(cursor).toBe(530);
+    expect(watermark).toBe(530);
 
     const events = pages.flat();
 
     expect(events.map((event) => event.sequence)).toEqual(
-      Array.from({ length: 146 }, (_, index) => index + 1),
+      Array.from({ length: 530 }, (_, index) => index + 1),
     );
 
     expect(events.slice(0, 5).map((event) => event.type)).toEqual([
@@ -132,9 +132,9 @@ describe("durable tool activity at the database and protocol boundary", () => {
 
     const activities = events.filter((event) => event.type === "tool-activity");
 
-    expect(activities).toHaveLength(132);
+    expect(activities).toHaveLength(516);
 
-    for (let index = 0; index < 43; index++) {
+    for (let index = 0; index < 171; index++) {
       expect(activities.slice(index * 3, index * 3 + 3).map(activityLifecycle)).toEqual([
         {
           missionId: mission.id,
@@ -168,14 +168,14 @@ describe("durable tool activity at the database and protocol boundary", () => {
 
     expect(pages[0]?.at(-1)).toMatchObject({
       type: "tool-activity",
-      callId: "durable-39",
+      callId: "durable-167",
       status: "pending",
-      sequence: 128,
+      sequence: 512,
     });
 
     expect(pages[1]?.slice(0, 2)).toMatchObject([
-      { callId: "durable-39", status: "running", sequence: 129 },
-      { callId: "durable-39", status: "completed", sequence: 130 },
+      { callId: "durable-167", status: "running", sequence: 513 },
+      { callId: "durable-167", status: "completed", sequence: 514 },
     ]);
 
     expect(activities.slice(-3).map(activityLifecycle)).toEqual([
@@ -208,7 +208,7 @@ describe("durable tool activity at the database and protocol boundary", () => {
       },
     ]);
 
-    expect(empty).toEqual({ events: [], cursor: 146, watermark: 146 });
+    expect(empty).toEqual({ events: [], cursor: 530, watermark: 530 });
   }, 70_000);
 
   for (const row of [

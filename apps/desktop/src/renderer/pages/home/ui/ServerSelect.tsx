@@ -1,9 +1,5 @@
-import { InlineSelectTrigger } from "@chef/ui/components/inline-select";
-import { Select, SelectContent, SelectItem, SelectValue } from "@chef/ui/components/select";
-import { IconMonitor } from "@pixilui/icons/react/monitor";
-import { IconServer } from "@pixilui/icons/react/server";
-
 import { localServerId, serverStatusLabels, type ServerView } from "../../../shared/api";
+import { ServerOption, ServerSelectView } from "./ServerSelectView";
 
 const localServerName = "This computer";
 
@@ -19,39 +15,36 @@ export function ServerSelect({
   onValueChange(serverId: string): void;
 }) {
   return (
-    <Select
-      items={[
-        { value: localServerId, label: localServerName },
-        ...servers.map(({ info }) => ({ value: info.id, label: info.name })),
-      ]}
+    <ServerSelectView
       value={value}
+      name={
+        value === localServerId
+          ? localServerName
+          : servers.find(({ info }) => info.id === value)?.info.name
+      }
       disabled={disabled}
-      onValueChange={(next) => {
-        if (next !== null && next !== value) onValueChange(next);
-      }}
+      onValueChange={onValueChange}
     >
-      <InlineSelectTrigger aria-label="Server">
-        <SelectValue />
-      </InlineSelectTrigger>
-      <SelectContent align="center" alignItemWithTrigger={false} sideOffset={8}>
-        <SelectItem value={localServerId}>
-          <IconMonitor aria-hidden="true" />
-          <span className="truncate">{localServerName}</span>
-          <span className="ml-auto pl-4 text-xs">{serverStatusLabels.connected}</span>
-        </SelectItem>
-        {servers.map(({ info, snapshot }) => {
-          const status =
-            info.status === "connected" && snapshot === null ? "connecting" : info.status;
+      <ServerOption
+        local
+        value={localServerId}
+        name={localServerName}
+        status={serverStatusLabels.connected}
+      />
+      {servers.map(({ info, snapshot }) => {
+        const status =
+          info.status === "connected" && snapshot === null ? "connecting" : info.status;
 
-          return (
-            <SelectItem key={info.id} value={info.id} disabled={status !== "connected"}>
-              <IconServer aria-hidden="true" />
-              <span className="truncate">{info.name}</span>
-              <span className="ml-auto pl-4 text-xs">{serverStatusLabels[status]}</span>
-            </SelectItem>
-          );
-        })}
-      </SelectContent>
-    </Select>
+        return (
+          <ServerOption
+            key={info.id}
+            value={info.id}
+            name={info.name}
+            status={serverStatusLabels[status]}
+            disabled={status !== "connected"}
+          />
+        );
+      })}
+    </ServerSelectView>
   );
 }

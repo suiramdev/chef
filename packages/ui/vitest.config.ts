@@ -9,6 +9,9 @@ import viteConfig from "./vite.config";
 export default mergeConfig(
   viteConfig,
   defineConfig({
+    optimizeDeps: {
+      entries: ["src/stories/**/*.stories.tsx", "tests/**/*.test.tsx", ".storybook/preview.tsx"],
+    },
     test: {
       projects: [
         {
@@ -25,6 +28,21 @@ export default mergeConfig(
               enabled: true,
               headless: true,
               provider: playwright(),
+              instances: [{ browser: "chromium" }],
+            },
+          },
+        },
+        {
+          extends: true,
+          test: {
+            name: "components",
+            include: ["tests/**/*.test.tsx"],
+            browser: {
+              enabled: true,
+              headless: true,
+              provider: playwright(),
+              viewport: { width: 1200, height: 900 },
+              screenshotFailures: false,
               instances: [{ browser: "chromium" }],
             },
           },

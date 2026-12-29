@@ -1,15 +1,15 @@
 import { forgeCopy } from "@chef/client-runtime/forge-copy";
 import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
 
 import { useRemote, useSend } from "../../../../../model/remote";
 import { useMission } from "../../../../../model/use-environments";
-import { Button } from "../../../../../ui/controls";
-import { Loading, Problem } from "../../../../../ui/feedback";
-import { Field } from "../../../../../ui/field";
-import { Group, Row } from "../../../../../ui/list";
-import { goBack, NavBar, Screen } from "../../../../../ui/screen";
+import {
+  MissionPullRequestView,
+  PullRequestFormView,
+  PullRequestStatusView,
+} from "../../../../../screens/env/environmentId/mission/missionId/pull-request-view";
+import { goBack } from "../../../../../ui/screen";
 import { toast } from "../../../../../ui/toast";
 
 export default function MissionPullRequestScreen() {
@@ -49,47 +49,24 @@ export default function MissionPullRequestScreen() {
   };
 
   return (
-    <Screen
-      header={<NavBar title={`New ${copy.request}`} close />}
-      footer={
-        <Button
-          label={`Create ${copy.request}`}
-          busy={busy}
-          disabled={shownTitle.trim() === "" || entry?.result.status !== "none"}
-          onPress={() => void create()}
-        />
-      }
+    <MissionPullRequestView
+      noun={copy.request}
+      busy={busy}
+      disabled={shownTitle.trim() === "" || entry?.result.status !== "none"}
+      onCreate={() => void create()}
     >
-      {remote.error ? (
-        <Problem message={remote.error} onRetry={() => void remote.refresh()} />
-      ) : !entry ? (
-        <Loading label="Reading the branch" />
+      {remote.error || !entry ? (
+        <PullRequestStatusView error={remote.error} onRetry={() => void remote.refresh()} />
       ) : (
-        <>
-          <View style={styles.gap} />
-          <Group>
-            <Row title="From" value={entry.branch ?? "Detached HEAD"} />
-            {entry.result.status === "none" && entry.result.base ? (
-              <Row title="Into" value={entry.result.base.branch} />
-            ) : null}
-          </Group>
-          <View style={styles.form}>
-            <Field label="Title" value={shownTitle} onChangeText={setTitle} />
-            <Field
-              label="Description"
-              area
-              value={body}
-              onChangeText={setBody}
-              help="Markdown works here."
-            />
-          </View>
-        </>
+        <PullRequestFormView
+          from={entry.branch ?? "Detached HEAD"}
+          into={entry.result.status === "none" ? entry.result.base?.branch : undefined}
+          title={shownTitle}
+          body={body}
+          onTitle={setTitle}
+          onBody={setBody}
+        />
       )}
-    </Screen>
+    </MissionPullRequestView>
   );
 }
-
-const styles = StyleSheet.create({
-  gap: { height: 8 },
-  form: { padding: 16, gap: 18 },
-});

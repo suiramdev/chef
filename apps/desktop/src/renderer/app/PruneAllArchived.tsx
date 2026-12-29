@@ -1,24 +1,11 @@
 import { plural } from "@chef/client-runtime/plural";
 import type { Mission } from "@chef/domain";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogMedia,
-  AlertDialogTitle,
-} from "@chef/ui/components/alert-dialog";
-import { Button } from "@chef/ui/components/button";
-import { Spinner } from "@chef/ui/components/spinner";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
-import { IconBroom } from "@pixilui/icons/react/broom";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, serverOf, userMessage } from "../shared/api";
+import { PruneAllArchivedView, PruneAllConfirmationView } from "./PruneAllArchivedView";
 
 export function PruneAllArchived({
   missions,
@@ -31,38 +18,20 @@ export function PruneAllArchived({
   const [pending, setPending] = useState(false);
 
   return (
-    <>
-      {missions.length > 0 && (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                className="absolute top-2.5 right-7"
-                aria-label="Prune all archived missions"
-                onClick={() => setOpen(true)}
-              />
-            }
-          >
-            <IconBroom aria-hidden="true" />
-          </TooltipTrigger>
-          <TooltipContent>Prune all</TooltipContent>
-        </Tooltip>
-      )}
-      <AlertDialog open={open} onOpenChange={(next) => !pending && setOpen(next)}>
-        <AlertDialogContent>
-          <PruneAllConfirmation
-            archived={missions}
-            busy={busy}
-            pending={pending}
-            onPendingChange={setPending}
-            onDone={() => setOpen(false)}
-          />
-        </AlertDialogContent>
-      </AlertDialog>
-    </>
+    <PruneAllArchivedView
+      available={missions.length > 0}
+      open={open}
+      onOpen={() => setOpen(true)}
+      onOpenChange={(next) => !pending && setOpen(next)}
+    >
+      <PruneAllConfirmation
+        archived={missions}
+        busy={busy}
+        pending={pending}
+        onPendingChange={setPending}
+        onDone={() => setOpen(false)}
+      />
+    </PruneAllArchivedView>
   );
 }
 
@@ -124,36 +93,12 @@ function PruneAllConfirmation({
   }
 
   return (
-    <>
-      <AlertDialogHeader>
-        <AlertDialogMedia>
-          <IconBroom />
-        </AlertDialogMedia>
-        <AlertDialogTitle>Prune all archived missions?</AlertDialogTitle>
-        <AlertDialogDescription>
-          {deletable.length === 0
-            ? "Every archived mission is still running. Stop them first."
-            : `Permanently deletes ${plural(deletable.length, "mission")} and their conversations${
-                worktrees > 0
-                  ? `, plus uncommitted changes in ${plural(worktrees, "worktree")}`
-                  : ""
-              }. Branches and your repository checkouts stay on disk. This can’t be undone.${
-                running > 0 ? ` ${plural(running, "running mission")} will be kept.` : ""
-              }`}
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-      <AlertDialogFooter>
-        <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-        <Button
-          type="button"
-          variant="destructive"
-          disabled={deletable.length === 0 || pending}
-          onClick={() => void prune()}
-        >
-          {pending && <Spinner aria-hidden />}
-          Prune all
-        </Button>
-      </AlertDialogFooter>
-    </>
+    <PruneAllConfirmationView
+      deletable={deletable.length}
+      worktrees={worktrees}
+      running={running}
+      pending={pending}
+      onPrune={() => void prune()}
+    />
   );
 }

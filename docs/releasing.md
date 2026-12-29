@@ -84,11 +84,35 @@ A pull request that changes the packaging runs the same builds and publishes not
 | `chef-daemon-{linux-x64,linux-arm64,darwin-arm64}.tar.gz` | [Daemon](../apps/daemon/README.md)            |
 | `install.sh`                                              | Installs or updates the daemon                |
 | `thumbnail.png`                                           | The picture at the top of the release         |
+| `override-points.json`                                    | What plug-ins can override in this version    |
 | `SHA256SUMS`                                              | Checksums of the files above                  |
 | `release.json`                                            | Tells installed apps about the release        |
 | `ghcr.io/suiramdev/chef-daemon`                           | Daemon image, `linux/amd64` and `linux/arm64` |
 
 The newest stable release gets the image tags `X.Y.Z`, `X.Y`, `X` and `latest`. A pre-release, or a patch to an older version, gets only its own.
+
+`override-points.json` lists every address a plug-in can override, in the interface and the daemon, each with its fingerprint. The Linux desktop build makes it, and ships the same file in the app. `chef-plugin check` downloads it to say [what a release breaks](plugins.md#check-it).
+
+## Publish the plug-in SDK
+
+`@usechef/plugin-sdk` isn't on npm yet: the `@chef` scope belongs to someone else, so ours is `@usechef`. No workflow publishes it: a maintainer in the `usechef` organization does, from the commit of a Chef release. First reserve the package name `chef-plugin`: without the SDK installed, `npx chef-plugin` runs whatever package has that name.
+
+Plug-in authors choose their own license: the package carries the [plug-in exception](../PLUGIN-EXCEPTION.md) next to Chef's `LICENSE`.
+
+For each version of the SDK:
+
+```bash
+git switch --detach v0.4.0
+bun install --frozen-lockfile
+bun run --cwd packages/plugin-sdk package
+cd packages/plugin-sdk/out/package
+npm pack --dry-run                                  # read the list of files
+npm publish
+```
+
+Raise `version` in `packages/plugin-sdk/package.json` and `src/version.ts` together, in the pull request that changes the API. Don't pass `--chef`: a published SDK has no list of its own, so `chef-plugin check` uses the latest release.
+
+After the first publication, update "Get the command" in [the plug-in guide](plugins.md), and replace `types/chef.d.ts` in Kitchen with the package.
 
 ## How installed apps update
 

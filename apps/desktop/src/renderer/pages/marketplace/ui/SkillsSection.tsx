@@ -11,41 +11,34 @@ import {
 } from "@chef/client-runtime/marketplace-entries";
 import { plural } from "@chef/client-runtime/plural";
 import type { InstalledSkill, MarketplaceCatalog, SkillCatalog } from "@chef/domain";
-import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
-import { Badge } from "@chef/ui/components/badge";
-import { Button } from "@chef/ui/components/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@chef/ui/components/dropdown-menu";
-import { Spinner } from "@chef/ui/components/spinner";
-import { IconAdd } from "@pixilui/icons/react/add";
-import { IconCloudDownload } from "@pixilui/icons/react/cloud-download";
-import { IconDelete } from "@pixilui/icons/react/delete";
-import { IconEdit } from "@pixilui/icons/react/edit";
-import { IconFolderOpen } from "@pixilui/icons/react/folder-open";
-import { IconMore } from "@pixilui/icons/react/more";
-import { IconRegenerate } from "@pixilui/icons/react/regenerate";
-import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-import { packIcon, skillIcon } from "../config/icons";
 import type { SectionSearch } from "../lib/search";
 import { entryKey } from "../model/actions";
 import { ready, useMarketplaceStore } from "../model/store";
-import { AddSkillDialog, type SkillOrigin } from "./AddSkillDialog";
+import { AddSkillDialog } from "./AddSkillDialog";
+import type { SkillOrigin } from "./AddSkillDialogView";
 import { CategorizedEntries } from "./CategoryFilter";
-import { EntryIcon, EntryRow, EntrySection, Loaded, UpdateNotice } from "./MarketplaceLayout";
+import { EntrySection, Loaded, UpdateNotices } from "./MarketplaceLayout";
 import { MarketplacePage, NothingFound } from "./MarketplacePage";
 import { RemoveEntryDialog } from "./RemoveEntryDialog";
 import { RemoveSkillDialog } from "./RemoveSkillDialog";
 import { SkillEditorDialog } from "./SkillEditorDialog";
 import { SkillEntryRow } from "./SkillEntryRow";
+import {
+  AddSkillMenuView,
+  BuiltInSkillView,
+  FoundSkillView,
+  InstalledEntryMenuView,
+  InstalledEntryView,
+  OwnSkillView,
+  PackBannerView,
+  SkillsCliMissing,
+  SkillsUpdateView,
+  UpdateAllButton,
+} from "./SkillsSectionView";
 import { SkillSwitch } from "./SkillSwitch";
 import { useEntryUpdate } from "./UpdateEntryDialog";
 
@@ -95,30 +88,7 @@ function AddSkillMenu({ skillsCli }: { skillsCli: SkillCatalog["skillsCli"] | un
 
   return (
     <>
-      <DropdownMenu>
-        <DropdownMenuTrigger render={<Button type="button" variant="outline" />}>
-          <IconAdd data-icon="inline-start" aria-hidden="true" />
-          Add skill
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-60">
-          <DropdownMenuItem
-            disabled={skillsCli !== "available"}
-            onClick={() => setAdding("source")}
-          >
-            <IconCloudDownload aria-hidden="true" />
-            From skills.sh or Git
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => setAdding("folder")}>
-            <IconFolderOpen aria-hidden="true" />
-            From a folder
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={() => setAdding("write")}>
-            <IconEdit aria-hidden="true" />
-            Write a skill
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <AddSkillMenuView skillsCli={skillsCli === "available"} onAdd={setAdding} />
       {adding === "write" ? (
         <SkillEditorDialog change={changeSkills} onClose={() => setAdding(undefined)} />
       ) : (
@@ -139,27 +109,7 @@ function PackBanner({ catalog }: { catalog: MarketplaceCatalog }) {
 
   if (!pack) return null;
 
-  return (
-    <section
-      aria-label={pack.slug}
-      className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-xl bg-muted px-6 py-5"
-    >
-      <EntryIcon icon={packIcon} large />
-      <div className="min-w-56 flex-1">
-        <h2 className="text-base font-semibold">{pack.slug}</h2>
-        <p className="text-sm text-muted-foreground">
-          {plural(pack.skills.length, "skill")} for planning, writing less code and checking the
-          work. Comes with Chef.
-        </p>
-      </div>
-      <Button
-        variant="outline"
-        render={<Link to="/marketplace/skills/$name" params={{ name: pack.slug }} />}
-      >
-        View pack
-      </Button>
-    </section>
-  );
+  return <PackBannerView slug={pack.slug} skills={pack.skills.length} />;
 }
 
 export function SkillsUpdate({
@@ -175,38 +125,26 @@ export function SkillsUpdate({
 
   if (!install || !outdated(entry, install)) return null;
 
-  const edited = install.edited.length > 0;
-
   return (
-    <UpdateNotice
-      title={`${entry.slug} ${entry.version} is available`}
-      action={
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={busy}
-          onClick={() =>
-            start({
-              kind: entry.kind,
-              slug: entry.slug,
-              name: entry.slug,
-              version: entry.version,
-              edited: install.edited,
-            })
-          }
-        >
-          {busy && <Spinner data-icon="inline-start" aria-hidden />}
-          {busy ? "Updating…" : edited ? "Review update" : "Update"}
-        </Button>
+    <SkillsUpdateView
+      slug={entry.slug}
+      version={entry.version}
+      installedVersion={install.version}
+      edited={install.edited.length > 0}
+      packSkills={entry.kind === "pack" ? entry.skills.length : undefined}
+      busy={busy}
+      onUpdate={() =>
+        start({
+          kind: entry.kind,
+          slug: entry.slug,
+          name: entry.slug,
+          version: entry.version,
+          edited: install.edited,
+        })
       }
     >
-      You have {install.version}.
-      {edited
-        ? " You changed its files, so review the update first."
-        : entry.kind === "pack" && ` All ${plural(entry.skills.length, "skill")} update together.`}
       {dialog}
-    </UpdateNotice>
+    </SkillsUpdateView>
   );
 }
 
@@ -255,20 +193,13 @@ function InstalledList({
   return (
     <>
       {catalog && !query && (
-        <div className="space-y-2 empty:hidden">
+        <UpdateNotices>
           {entries.map((entry) => (
             <SkillsUpdate key={entry.slug} catalog={catalog} entry={entry} />
           ))}
-        </div>
+        </UpdateNotices>
       )}
-      {skills.skillsCli === "missing" && (
-        <Alert role="status">
-          <AlertTitle>Can’t add from skills.sh</AlertTitle>
-          <AlertDescription>
-            It needs npx, which comes with Node.js. Install Node.js, then reopen this page.
-          </AlertDescription>
-        </Alert>
-      )}
+      {skills.skillsCli === "missing" && <SkillsCliMissing />}
       {catalog && installs.length > 0 && (
         <EntrySection title="From the Marketplace" layout="list">
           {installs.map((install) => (
@@ -325,16 +256,9 @@ function InstalledList({
       {builtin.length > 0 && (
         <EntrySection title="Built into Chef" layout="list">
           {builtin.map((skill) => (
-            <EntryRow
-              key={skill.name}
-              layout="list"
-              media={<EntryIcon icon={skillIcon()} />}
-              name={skill.name}
-              badges={<Badge variant="secondary">Built-in</Badge>}
-              description={skill.description}
-            >
+            <BuiltInSkillView key={skill.name} name={skill.name} description={skill.description}>
               <SkillSwitch skill={skill} />
-            </EntryRow>
+            </BuiltInSkillView>
           ))}
         </EntrySection>
       )}
@@ -344,26 +268,14 @@ function InstalledList({
 
 function FoundSkill({ skill }: { skill: InstalledSkill }) {
   return (
-    <EntryRow
-      layout="list"
-      media={<EntryIcon icon={IconFolderOpen} />}
+    <FoundSkillView
       name={skill.name}
-      badges={
-        skill.source.type === "project" && (
-          <Badge variant="secondary" className="max-w-56">
-            <span className="truncate">{skill.source.projectName}</span>
-          </Badge>
-        )
-      }
-      description={
-        <>
-          {skill.description || "No description"}
-          <span className="block truncate font-mono">{skill.directory}</span>
-        </>
-      }
+      project={skill.source.type === "project" ? skill.source.projectName : undefined}
+      description={skill.description}
+      directory={skill.directory}
     >
       <SkillSwitch skill={skill} />
-    </EntryRow>
+    </FoundSkillView>
   );
 }
 
@@ -395,22 +307,7 @@ function UpdateAll({
     }
   }
 
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="sm"
-      disabled={disabled || updating}
-      onClick={() => void update()}
-    >
-      {updating ? (
-        <Spinner data-icon="inline-start" aria-hidden />
-      ) : (
-        <IconRegenerate data-icon="inline-start" aria-hidden="true" />
-      )}
-      {updating ? "Updating…" : "Update all from skills.sh"}
-    </Button>
-  );
+  return <UpdateAllButton disabled={disabled} updating={updating} onUpdate={() => void update()} />;
 }
 
 function InstalledEntry({
@@ -430,40 +327,24 @@ function InstalledEntry({
   const own = skills.find((skill) => skill.name === install.slug);
 
   return (
-    <EntryRow
-      layout="list"
-      media={<EntryIcon icon={install.kind === "pack" ? packIcon : skillIcon(entry?.category)} />}
-      name={install.slug}
-      badges={
-        <>
-          {install.kind === "pack" && <Badge variant="secondary">Pack</Badge>}
-          {install.edited.length > 0 && <Badge variant="outline">Edited</Badge>}
-          {outdated(entry, install) && <Badge variant="secondary">Update available</Badge>}
-          {retired && <Badge variant="outline">Retired</Badge>}
-        </>
-      }
+    <InstalledEntryView
+      slug={install.slug}
+      kind={install.kind}
+      category={entry?.category}
+      edited={install.edited.length > 0}
+      outdated={outdated(entry, install)}
+      retired={retired}
       description={[
         entry?.summary ?? own?.description,
         users.length > 0 && `Used by ${listNames(users.map((bot) => bot.name))}`,
       ]
         .filter(Boolean)
         .join(" · ")}
-      link={
-        entry &&
-        ((children, className) => (
-          <Link
-            to="/marketplace/skills/$name"
-            params={{ name: install.slug }}
-            className={className}
-          >
-            {children}
-          </Link>
-        ))
-      }
+      listed={entry !== undefined}
     >
       <InstalledEntryMenu install={install} />
       {install.kind === "skill" && own && <SkillSwitch skill={own} />}
-    </EntryRow>
+    </InstalledEntryView>
   );
 }
 
@@ -484,39 +365,19 @@ export function InstalledEntryMenu({
 
   return (
     <>
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={`More actions for ${install.slug}`}
-            />
-          }
-        >
-          <IconMore aria-hidden="true" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-48">
-          {folder && (
-            <DropdownMenuItem
-              onClick={() =>
+      <InstalledEntryMenuView
+        slug={install.slug}
+        folderLabel={desktop.folderLabel()}
+        onShowFolder={
+          folder
+            ? () =>
                 void desktop
                   .showInFolder(folder)
                   .catch((cause: unknown) => toast.error(userMessage(cause)))
-              }
-            >
-              <IconFolderOpen aria-hidden="true" />
-              {desktop.folderLabel()}
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem variant="destructive" onClick={() => setRemoving(true)}>
-            <IconDelete aria-hidden="true" />
-            Remove…
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+            : undefined
+        }
+        onRemove={() => setRemoving(true)}
+      />
       {removing && (
         <RemoveEntryDialog
           kind={install.kind}
@@ -545,7 +406,6 @@ function OwnSkill({ skill, cliMissing }: { skill: InstalledSkill; cliMissing: bo
   const [removing, setRemoving] = useState(false);
   const [updating, setUpdating] = useState(false);
   const { changeSkills } = useMarketplaceStore.getState();
-  const fromSkillsSh = skill.source.type === "skills.sh";
 
   async function update() {
     setUpdating(true);
@@ -561,65 +421,16 @@ function OwnSkill({ skill, cliMissing }: { skill: InstalledSkill; cliMissing: bo
   }
 
   return (
-    <EntryRow
-      layout="list"
-      media={<EntryIcon icon={IconEdit} />}
+    <OwnSkillView
       name={skill.name}
-      badges={
-        skill.source.type === "skills.sh" ? (
-          <Badge variant="secondary" className="max-w-56">
-            <span className="truncate">skills.sh · {skill.source.origin}</span>
-          </Badge>
-        ) : (
-          <Badge variant="outline">Local</Badge>
-        )
-      }
-      description={skill.description || "No description"}
+      description={skill.description}
+      origin={skill.source.type === "skills.sh" ? skill.source.origin : undefined}
+      cliMissing={cliMissing}
+      updating={updating}
+      onUpdate={() => void update()}
+      onEdit={() => setEditing(true)}
+      onRemove={() => setRemoving(true)}
     >
-      {fromSkillsSh ? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={cliMissing || updating}
-          aria-label={updating ? `Updating ${skill.name}` : `Update ${skill.name}`}
-          onClick={() => void update()}
-        >
-          {updating && <Spinner data-icon="inline-start" aria-hidden />}
-          {updating ? "Updating…" : "Update"}
-        </Button>
-      ) : (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          aria-label={`Edit ${skill.name}`}
-          onClick={() => setEditing(true)}
-        >
-          Edit
-        </Button>
-      )}
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              disabled={fromSkillsSh && cliMissing}
-              aria-label={`More actions for ${skill.name}`}
-            />
-          }
-        >
-          <IconMore aria-hidden="true" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-44">
-          <DropdownMenuItem variant="destructive" onClick={() => setRemoving(true)}>
-            <IconDelete aria-hidden="true" />
-            {fromSkillsSh ? "Remove…" : "Delete…"}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
       <SkillSwitch skill={skill} />
       {editing && (
         <SkillEditorDialog change={changeSkills} skill={skill} onClose={() => setEditing(false)} />
@@ -631,6 +442,6 @@ function OwnSkill({ skill, cliMissing }: { skill: InstalledSkill; cliMissing: bo
         skill={skill}
         change={changeSkills}
       />
-    </EntryRow>
+    </OwnSkillView>
   );
 }

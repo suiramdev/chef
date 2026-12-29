@@ -105,7 +105,8 @@
     "preview:storybook": "vite preview --outDir storybook-static --port 6006",
     "typecheck": "tsc --noEmit",
     "test:storybook": "vitest run --project=storybook",
-    "test:storybook:watch": "vitest --project=storybook"
+    "test:storybook:watch": "vitest --project=storybook",
+    "test:components": "vitest run --project=components"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",

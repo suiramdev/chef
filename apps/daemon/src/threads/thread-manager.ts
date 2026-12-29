@@ -35,6 +35,7 @@ import type {
   SendMessageCommand,
   StartMissionCommand,
 } from "@chef/protocol";
+import type { MessageSend } from "@usechef/plugin-sdk/daemon";
 
 import {
   AgentAccountError,
@@ -42,6 +43,7 @@ import {
   type ResolvedAgentAccount,
 } from "../agents/accounts";
 import { sameName } from "../agents/agent-manager";
+import type { CredentialAnswer, CredentialVault } from "../agents/credentials";
 import {
   deleteMemory,
   listMemory,
@@ -58,6 +60,7 @@ import { readForgeItem } from "../forge/items";
 import { makeGenerate } from "../generation/generation";
 import { assertBranchAvailable, type BranchChoice } from "../missions/branches";
 import { forkWorkspaces } from "../missions/fork";
+import { type CheckedInput, runOperation } from "../plugins/operations";
 import { type AgentChat, agentChatDirectory } from "./agent-chat-run";
 import { AgentMessenger } from "./agent-messages";
 import { authorOf, botReference } from "./agent-service";
@@ -66,6 +69,7 @@ import { AttachmentService } from "./attachment-service";
 import { ThreadError } from "./errors";
 import type { Coalescing } from "./event-projector";
 import { decodeHeldRequest, encodeHeldRequest, type MessageCommand } from "./held-request";
+import { keptMentions } from "./kept-mentions";
 import type { LiveRun, ThreadCallbacks } from "./live-run";
 import { chosenModel, type MissionModel } from "./mission-model";
 import {
@@ -159,6 +163,12 @@ function availableTo(bot: Bot, mission: Mission): Bot {
   return bot;
 }
 
+type StartOrigin = {
+  readonly parentMissionId?: string | null;
+  readonly author?: Author;
+  readonly startedFrom?: MissionOrigin | null;
+};
+
 const emptyChat = { threadId: null, events: [], cursor: 0, watermark: 0, more: false } as const;
 
 function assertWritable(mission: Pick<Mission, "archivedAt">): void {
@@ -183,6 +193,7 @@ export class ThreadManager {
     options: {
       readonly coalescing?: Coalescing;
       readonly sessions?: LiveSessions;
+      readonly credentials?: CredentialVault;
       readonly reportTiming?: ReportTiming;
     } = {},
   ) {
@@ -212,6 +223,7 @@ export class ThreadManager {
       prompts: this.prompts,
       runTurn: runEngineTurn,
       sessions: options.sessions,
+      credentials: options.credentials,
       coalescing: options.coalescing,
       settled: (threadId, status, runId) => this.settled(threadId, status, runId),
       waiting: {
@@ -225,17 +237,33 @@ export class ThreadManager {
     });
   }
 
-  async start(
-    command: StartMissionCommand,
-    {
-      parentMissionId = null,
-      author,
-      startedFrom = null,
-    }: {
-      parentMissionId?: string | null;
-      author?: Author;
-      startedFrom?: MissionOrigin | null;
-    } = {},
+  async start(command: StartMissionCommand, origin: StartOrigin = {}): Promise<Mission> {
+    const { type: _type, draftId: _draftId, ...requested } = command;
+    let started = false;
+
+    try {
+      return await runOperation(
+        "mission.start",
+        { ...requested, startedBy: origin.startedFrom ?? { type: "user" } },
+        async (input) => {
+          const mission = await this.startNow(input, origin);
+
+          started = true;
+
+          return mission;
+        },
+        ({ id, projectId, name }) => ({ id, projectId, name }),
+      );
+    } catch (cause) {
+      if (started) await this.callbacks.snapshotChanged();
+
+      throw cause;
+    }
+  }
+
+  private async startNow(
+    command: CheckedInput<"mission.start">,
+    { parentMissionId = null, author, startedFrom = null }: StartOrigin,
   ): Promise<Mission> {
     const snapshot = await this.database.snapshot();
     const project =
@@ -628,6 +656,52 @@ export class ThreadManager {
   }
 
   async send(command: SendMessageCommand, author?: Author): Promise<MessageDelivery> {
+    return this.sending(
+      { type: "mission", missionId: command.missionId },
+      command,
+      author,
+      (changed) => this.sendNow(changed, author),
+    );
+  }
+
+  async sendToAgent(
+    command: SendAgentMessageCommand,
+    author?: Author,
+  ): Promise<{ threadId: string; delivery: MessageDelivery }> {
+    return this.sending({ type: "agent", agentId: command.botId }, command, author, (changed) =>
+      this.sendToAgentNow(changed, author),
+    );
+  }
+
+  private sending<Message extends MessageCommand, Sent>(
+    to: MessageSend["to"],
+    command: Message,
+    author: Author | undefined,
+    send: (command: Message) => Promise<Sent>,
+  ): Promise<Sent> {
+    const { prompt, context } = command;
+
+    return runOperation(
+      "message.send",
+      {
+        to,
+        sentBy:
+          author?.type === "bot"
+            ? { type: "agent", agentId: author.botId, missionId: null }
+            : { type: "user" },
+        text: prompt,
+      },
+      ({ text }) =>
+        send({
+          ...command,
+          prompt: text,
+          context: { ...context, mentions: keptMentions(context.mentions, prompt, text) },
+        }),
+      () => undefined,
+    );
+  }
+
+  private async sendNow(command: SendMessageCommand, author?: Author): Promise<MessageDelivery> {
     const mission = (await this.database.snapshot()).missions.find(
       (item) => item.id === command.missionId,
     );
@@ -648,7 +722,7 @@ export class ThreadManager {
     );
   }
 
-  async sendToAgent(
+  private async sendToAgentNow(
     command: SendAgentMessageCommand,
     author?: Author,
   ): Promise<{ threadId: string; delivery: MessageDelivery }> {
@@ -1382,8 +1456,9 @@ export class ThreadManager {
     decision: "allow" | "deny",
     answers?: Readonly<Record<string, string>>,
     scope: "once" | "always" = "once",
+    credentials?: CredentialAnswer,
   ): Promise<void> {
-    return this.runs.respond(threadId, approvalId, decision, answers, scope);
+    return this.runs.respond(threadId, approvalId, decision, answers, scope, credentials);
   }
 
   async stageAttachment(input: {

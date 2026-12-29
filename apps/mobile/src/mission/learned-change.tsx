@@ -4,11 +4,8 @@ import { diffLines } from "../model/diff";
 import type { EnvironmentView } from "../model/environments";
 import { useRemote, useSend } from "../model/remote";
 import { allows } from "../model/use-environments";
-import { Button } from "../ui/controls";
 import { DiffLines } from "../ui/diff-lines";
-import { Loading, Problem } from "../ui/feedback";
-import { Note } from "../ui/list";
-import { Sheet } from "../ui/sheet";
+import { LearnedChangeView } from "./learned-change-view";
 
 export function LearnedChange({
   environment,
@@ -30,36 +27,24 @@ export function LearnedChange({
   const undone = change ? change.undoneAt !== null : false;
 
   return (
-    <Sheet
+    <LearnedChangeView
       open={changeId !== null}
-      title={change ? agentChangeLabel(change) : "What the agent learned"}
-      onClose={onClose}
-      footer={
-        change && !undone && allows(environment, "admin") ? (
-          <Button
-            label="Undo"
-            icon="undo"
-            tone="secondary"
-            busy={busy}
-            onPress={() =>
+      title={change ? agentChangeLabel(change) : undefined}
+      note={undone ? "This change was undone." : change?.summary}
+      error={remote.error}
+      busy={busy}
+      onUndo={
+        change && !undone && allows(environment, "admin")
+          ? () =>
               void send({ type: "undo-agent-change", changeId: change.id }, "agent-change").then(
                 () => remote.refresh(),
               )
-            }
-          />
-        ) : undefined
+          : undefined
       }
+      onRetry={() => void remote.refresh()}
+      onClose={onClose}
     >
-      {change ? (
-        <>
-          <DiffLines lines={diffLines(change.before ?? "", change.after ?? "")} />
-          <Note>{undone ? "This change was undone." : change.summary}</Note>
-        </>
-      ) : remote.error ? (
-        <Problem message={remote.error} onRetry={() => void remote.refresh()} />
-      ) : (
-        <Loading label="Loading the change" />
-      )}
-    </Sheet>
+      {change ? <DiffLines lines={diffLines(change.before ?? "", change.after ?? "")} /> : null}
+    </LearnedChangeView>
   );
 }

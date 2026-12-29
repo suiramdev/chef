@@ -1,28 +1,9 @@
 import { autoEffortLabel, effortLabels } from "@chef/client-runtime/agent-models";
 import { missionOwner } from "@chef/client-runtime/mission-owner";
-import { formatCompactRelativeTime, formatFullDate } from "@chef/client-runtime/relative-time";
+import { formatCompactRelativeTime } from "@chef/client-runtime/relative-time";
 import { missionRunSettings } from "@chef/client-runtime/run-settings";
 import type { Mission, Project } from "@chef/domain";
-import { Button } from "@chef/ui/components/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-} from "@chef/ui/components/dropdown-menu";
-import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@chef/ui/components/popover";
-import { ScrollArea } from "@chef/ui/components/scroll-area";
-import { Separator } from "@chef/ui/components/separator";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
-import { IconAgent } from "@pixilui/icons/react/agent";
-import { IconAiBrain } from "@pixilui/icons/react/ai-brain";
-import { IconDollar } from "@pixilui/icons/react/dollar";
-import { IconElapsed } from "@pixilui/icons/react/elapsed";
-import { IconGitFork } from "@pixilui/icons/react/git-fork";
-import { IconMore } from "@pixilui/icons/react/more";
-import { IconServer } from "@pixilui/icons/react/server";
-import { IconSidebarRight } from "@pixilui/icons/react/sidebar-right";
-import { IconTokens } from "@pixilui/icons/react/tokens";
-import { Link } from "@tanstack/react-router";
+import { DropdownMenuItem } from "@chef/ui/components/dropdown-menu";
 import { useEffect, useRef, useState } from "react";
 
 import { useAccountModels } from "../../../features/select-model";
@@ -30,9 +11,30 @@ import { OwnerIcon } from "../../../features/select-owner";
 import { useDesktopState } from "../../../shared/api";
 import { useMinuteClock } from "../../../shared/lib/relative-time";
 import { useEnvironmentStore } from "../../../shared/model";
+import {
+  MissionBadgeEntries,
+  PluginMissionMenuItems,
+  PluginPartIcon,
+  pressPluginButton,
+  useHasPluginMenuItems,
+  usePluginHost,
+  usePluginMission,
+} from "../../../shared/plugins";
 import { DetailRow } from "../../../shared/ui/detail-row";
 import { MissionDropdownMenuItems, useMissionMenu } from "../../../widgets/mission-actions";
 import { useMissionUsageTotal, type MissionThreadUsage } from "../model/mission-thread-usage";
+import {
+  CostRowView,
+  CreatedRowView,
+  HeaderButtonView,
+  MissionDetailsView,
+  MissionHeaderView,
+  MissionPanelView,
+  ModelRowView,
+  OwnerRowView,
+  ParentRowView,
+  TokensRowView,
+} from "./MissionHeaderView";
 import { MissionCostButton, missionTokens, MissionUsageDetails } from "./MissionUsage";
 import { MissionWorkspaces } from "./MissionWorkspaces";
 
@@ -54,65 +56,31 @@ export function MissionHeader({
   const { server } = useDesktopState();
   const [open, setOpen] = useState(false);
   const menu = useMissionMenu(mission, () => setOpen(false));
+  const shown = usePluginMission(mission);
+  const buttons = usePluginHost((state) => state.additions.buttons["mission-header"]);
 
   return (
-    <header className="flex min-h-11 min-w-0 shrink-0 items-center gap-1 border-b px-2">
-      <Popover open={open} onOpenChange={setOpen}>
-        <h1 className="flex min-w-0">
-          <PopoverTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="min-w-0 shrink"
-                title={mission.name}
-              />
-            }
-          >
-            <span className="truncate font-medium text-foreground">{mission.name}</span>
-          </PopoverTrigger>
-        </h1>
-        <PopoverContent
-          align="start"
-          className="max-h-(--available-height) w-84 max-w-(--available-width)"
+    <MissionHeaderView
+      name={mission.name}
+      number={mission.number}
+      serverName={server?.name}
+      open={open}
+      onOpenChange={setOpen}
+      details={<MissionDetails mission={mission} project={project} usage={usage} menu={menu} />}
+      buttons={buttons.map((button) => (
+        <HeaderButtonView
+          key={button.key}
+          label={button.label}
+          onClick={() => pressPluginButton(button, { mission: shown })}
         >
-          <MissionDetails mission={mission} project={project} usage={usage} menu={menu} />
-        </PopoverContent>
-      </Popover>
-      {mission.number !== undefined && (
-        <span className="shrink-0 font-mono text-xs text-muted-foreground">M-{mission.number}</span>
-      )}
-      {server && (
-        <span
-          title={`This mission runs on ${server.name}`}
-          className="flex min-w-0 items-center gap-1 px-1 text-xs text-muted-foreground"
-        >
-          <IconServer aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="truncate">{server.name}</span>
-        </span>
-      )}
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              className="ml-auto"
-              aria-label="Mission sidebar"
-              aria-expanded={sidebarOpen}
-              aria-controls={sidebarOpen ? sidebarId : undefined}
-              onClick={() => onSidebarOpenChange(!sidebarOpen)}
-            />
-          }
-        >
-          <IconSidebarRight aria-hidden="true" />
-        </TooltipTrigger>
-        <TooltipContent>{sidebarOpen ? "Hide sidebar" : "Show sidebar"}</TooltipContent>
-      </Tooltip>
-      {menu.dialogs}
-    </header>
+          <PluginPartIcon part={button} />
+        </HeaderButtonView>
+      ))}
+      dialogs={menu.dialogs}
+      sidebarId={sidebarId}
+      sidebarOpen={sidebarOpen}
+      onSidebarOpenChange={onSidebarOpenChange}
+    />
   );
 }
 
@@ -133,6 +101,7 @@ function MissionDetails({
   const cost = useRef<HTMLButtonElement>(null);
   const returning = useRef(false);
   const tokens = missionTokens(total.usage);
+  const extended = useHasPluginMenuItems("mission-menu");
 
   useEffect(() => {
     if (page === "details" && returning.current) cost.current?.focus();
@@ -141,7 +110,7 @@ function MissionDetails({
 
   if (page === "usage")
     return (
-      <ScrollArea className="-m-3 flex min-h-0 flex-col">
+      <MissionPanelView>
         <MissionUsageDetails
           usage={total.usage}
           modelNames={new Map(catalog.all.map((model) => [model.id, model.name]))}
@@ -149,56 +118,49 @@ function MissionDetails({
           error={total.error}
           onBack={() => setPage("details")}
         />
-      </ScrollArea>
+      </MissionPanelView>
     );
 
   return (
-    <ScrollArea
-      className="-m-3 flex min-h-0 flex-col"
-      viewportProps={{ role: "region", "aria-label": "Mission details" }}
-    >
-      <div className="flex flex-col gap-2 p-3">
-        <div className="flex items-start gap-2">
-          <PopoverTitle className="my-1 min-w-0 flex-1 wrap-anywhere">{mission.name}</PopoverTitle>
-          {mission.archivedAt === null && (
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button type="button" variant="ghost" size="icon-sm" aria-label="More actions" />
-                }
-              >
-                <IconMore aria-hidden="true" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-44">
-                <MissionDropdownMenuItems mission={mission} menu={menu} />
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-        </div>
-        <dl>
-          <OwnerRow mission={mission} />
-          <ModelRow mission={mission} />
-          <ParentRow mission={mission} />
-          <CreatedRow mission={mission} />
-          {mission.harnessId && (
-            <DetailRow Icon={IconDollar} label="Cost">
-              <MissionCostButton ref={cost} {...total} onClick={() => setPage("usage")} />
-            </DetailRow>
-          )}
-          {tokens !== null && (
-            <DetailRow Icon={IconTokens} label="Tokens">
-              {tokens}
-            </DetailRow>
-          )}
-        </dl>
-        {mission.workspaces.length > 0 && (
-          <>
-            <Separator />
+    <MissionPanelView label="Mission details">
+      <MissionDetailsView
+        name={mission.name}
+        menu={
+          mission.archivedAt === null ? (
+            <MissionDropdownMenuItems mission={mission} menu={menu} />
+          ) : extended ? (
+            <PluginMissionMenuItems
+              mission={mission}
+              Item={DropdownMenuItem}
+              onPress={menu.leave}
+            />
+          ) : undefined
+        }
+        workspaces={
+          mission.workspaces.length > 0 ? (
             <MissionWorkspaces mission={mission} project={project} />
-          </>
+          ) : undefined
+        }
+      >
+        <OwnerRow mission={mission} />
+        <ModelRow mission={mission} />
+        <ParentRow mission={mission} />
+        <CreatedRow mission={mission} />
+        <MissionBadgeEntries mission={mission}>
+          {({ label, icon }, { title }) => (
+            <DetailRow Icon={icon} label={title}>
+              {label}
+            </DetailRow>
+          )}
+        </MissionBadgeEntries>
+        {mission.harnessId && (
+          <CostRowView>
+            <MissionCostButton ref={cost} {...total} onClick={() => setPage("usage")} />
+          </CostRowView>
         )}
-      </div>
-    </ScrollArea>
+        {tokens !== null && <TokensRowView tokens={tokens} />}
+      </MissionDetailsView>
+    </MissionPanelView>
   );
 }
 
@@ -209,19 +171,11 @@ function OwnerRow({ mission }: { mission: Mission }) {
   if (!owner) return null;
 
   return (
-    <DetailRow Icon={IconAgent} label="Owner">
-      <Button
-        variant="ghost"
-        size="sm"
-        aria-label={`Owner: ${owner.name}`}
-        title={`Open ${owner.name}'s chat`}
-        className="-mr-3 min-w-0 shrink"
-        render={<Link to="/agents/$agentId" params={{ agentId: owner.id }} />}
-      >
-        <OwnerIcon owner={owner} className="size-4" />
-        <span className="truncate text-foreground">{owner.name}</span>
-      </Button>
-    </DetailRow>
+    <OwnerRowView
+      agentId={owner.id}
+      name={owner.name}
+      icon={<OwnerIcon owner={owner} className="size-4" />}
+    />
   );
 }
 
@@ -244,14 +198,7 @@ function ModelRow({ mission }: { mission: Mission }) {
   const level =
     noEffort || effort === null ? null : effort === "auto" ? autoEffortLabel : effortLabels[effort];
 
-  return (
-    <DetailRow Icon={IconAiBrain} label="Model">
-      <span className="truncate" title={name}>
-        {name}
-      </span>
-      {!noEffort && <span className="shrink-0">· {level ?? "Default"}</span>}
-    </DetailRow>
-  );
+  return <ModelRowView name={name} effort={noEffort ? undefined : (level ?? "Default")} />;
 }
 
 function ParentRow({ mission }: { mission: Mission }) {
@@ -263,18 +210,7 @@ function ParentRow({ mission }: { mission: Mission }) {
 
   if (!parent) return null;
 
-  return (
-    <DetailRow Icon={IconGitFork} label="Started by">
-      <Link
-        to="/missions/$missionId"
-        params={{ missionId: parent.id }}
-        title={parent.name}
-        className="truncate rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-1 focus-visible:ring-ring"
-      >
-        {parent.name}
-      </Link>
-    </DetailRow>
-  );
+  return <ParentRowView missionId={parent.id} name={parent.name} />;
 }
 
 function CreatedRow({ mission }: { mission: Mission }) {
@@ -286,13 +222,8 @@ function CreatedRow({ mission }: { mission: Mission }) {
       : undefined;
 
   if (!createdAt) return null;
-  const elapsed = formatCompactRelativeTime(createdAt, now);
 
   return (
-    <DetailRow Icon={IconElapsed} label="Created">
-      <time dateTime={createdAt} title={formatFullDate(createdAt)}>
-        {elapsed === "now" ? "Just now" : `${elapsed} ago`}
-      </time>
-    </DetailRow>
+    <CreatedRowView createdAt={createdAt} elapsed={formatCompactRelativeTime(createdAt, now)} />
   );
 }

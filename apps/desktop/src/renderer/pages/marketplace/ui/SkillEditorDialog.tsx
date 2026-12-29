@@ -1,29 +1,10 @@
 import { type InstalledSkill, skillContentLimit, skillDescriptionLimit } from "@chef/domain";
-import { Button } from "@chef/ui/components/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@chef/ui/components/dialog";
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldGroup,
-  FieldLabel,
-} from "@chef/ui/components/field";
-import { Input } from "@chef/ui/components/input";
-import { Spinner } from "@chef/ui/components/spinner";
-import { Textarea } from "@chef/ui/components/textarea";
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, RequestError, userMessage } from "../../../shared/api";
-import { CommandError } from "../../../shared/ui/command-error";
 import { type ChangeSkills, isSkillName } from "../lib/skills";
+import { SkillEditorDialogView, SkillFormView } from "./SkillEditorDialogView";
 
 export function SkillEditorDialog({
   change,
@@ -35,11 +16,9 @@ export function SkillEditorDialog({
   onClose(): void;
 }) {
   return (
-    <Dialog open onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="max-h-full overflow-y-auto sm:max-w-xl">
-        <SkillForm change={change} skill={skill} onDone={onClose} />
-      </DialogContent>
-    </Dialog>
+    <SkillEditorDialogView onClose={onClose}>
+      <SkillForm change={change} skill={skill} onDone={onClose} />
+    </SkillEditorDialogView>
   );
 }
 
@@ -54,7 +33,6 @@ function SkillForm({
   skill?: InstalledSkill;
   onDone(): void;
 }) {
-  const id = useId();
   const nameInput = useRef<HTMLInputElement>(null);
   const descriptionInput = useRef<HTMLInputElement>(null);
   const [name, setName] = useState(skill?.name ?? "");
@@ -112,9 +90,7 @@ function SkillForm({
     return undefined;
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-
+  async function submit() {
     if (pending || loading) return;
     const invalid = validate();
 
@@ -149,98 +125,36 @@ function SkillForm({
     toast.success(skill ? `${skill.name} saved` : `${trimmedName} created`);
   }
 
-  const disabled = pending || loading;
-
   return (
-    <form
-      className="grid gap-4"
-      aria-label={skill ? `Edit ${skill.name}` : "New skill"}
-      noValidate
-      onSubmit={(event) => void submit(event)}
-    >
-      <DialogHeader>
-        <DialogTitle>{skill ? `Edit ${skill.name}` : "New skill"}</DialogTitle>
-        <DialogDescription>
-          {skill
-            ? `Saved to ${skill.directory}/SKILL.md.`
-            : "Chef writes a SKILL.md that Pi can use in every project."}
-        </DialogDescription>
-      </DialogHeader>
-      <FieldGroup>
-        {!skill && (
-          <Field data-invalid={problem?.field === "name" || undefined}>
-            <FieldLabel htmlFor={`${id}-name`}>Name</FieldLabel>
-            <Input
-              ref={nameInput}
-              id={`${id}-name`}
-              value={name}
-              disabled={disabled}
-              maxLength={128}
-              spellCheck={false}
-              autoComplete="off"
-              placeholder="review-pr"
-              aria-invalid={problem?.field === "name" || undefined}
-              onChange={(event) => {
-                setName(event.target.value);
+    <SkillFormView
+      skill={skill?.name}
+      directory={skill?.directory}
+      nameInput={nameInput}
+      name={name}
+      nameLimit={128}
+      nameProblem={problem?.field === "name" ? problem.message : undefined}
+      onNameChange={(next) => {
+        setName(next);
 
-                if (problem?.field === "name") setProblem(undefined);
-              }}
-            />
-            {problem?.field === "name" ? (
-              <FieldError>{problem.message}</FieldError>
-            ) : (
-              <FieldDescription>Type /{trimmedName || "name"} to mention it.</FieldDescription>
-            )}
-          </Field>
-        )}
-        <Field data-invalid={problem?.field === "description" || undefined}>
-          <FieldLabel htmlFor={`${id}-description`}>Description</FieldLabel>
-          <Input
-            ref={descriptionInput}
-            id={`${id}-description`}
-            value={description}
-            disabled={disabled}
-            maxLength={skillDescriptionLimit}
-            placeholder="Reviews a pull request for correctness and style"
-            aria-invalid={problem?.field === "description" || undefined}
-            onChange={(event) => {
-              setDescription(event.target.value);
+        if (problem?.field === "name") setProblem(undefined);
+      }}
+      descriptionInput={descriptionInput}
+      description={description}
+      descriptionLimit={skillDescriptionLimit}
+      descriptionProblem={problem?.field === "description" ? problem.message : undefined}
+      onDescriptionChange={(next) => {
+        setDescription(next);
 
-              if (problem?.field === "description") setProblem(undefined);
-            }}
-          />
-          {problem?.field === "description" ? (
-            <FieldError>{problem.message}</FieldError>
-          ) : (
-            <FieldDescription>Pi reads this to decide when the skill applies.</FieldDescription>
-          )}
-        </Field>
-        <Field>
-          <FieldLabel htmlFor={`${id}-content`}>Instructions</FieldLabel>
-          <Textarea
-            id={`${id}-content`}
-            value={content}
-            disabled={disabled}
-            maxLength={skillContentLimit}
-            spellCheck={false}
-            aria-busy={loading || undefined}
-            placeholder={"# Review a pull request\n\n1. Read the diff…"}
-            className="min-h-56"
-            onChange={(event) => setContent(event.target.value)}
-          />
-          <FieldDescription>Markdown, written after the SKILL.md frontmatter.</FieldDescription>
-        </Field>
-      </FieldGroup>
-      {problem?.field === "form" && <CommandError message={problem.message} />}
-      <DialogFooter>
-        <Button type="button" variant="outline" disabled={pending} onClick={onDone}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={disabled}>
-          {(pending || loading) && <Spinner data-icon="inline-start" aria-hidden />}
-          {skill ? "Save" : "Create skill"}
-        </Button>
-      </DialogFooter>
-    </form>
+        if (problem?.field === "description") setProblem(undefined);
+      }}
+      content={content}
+      contentLimit={skillContentLimit}
+      onContentChange={setContent}
+      loading={loading}
+      pending={pending}
+      error={problem?.field === "form" ? problem.message : undefined}
+      onCancel={onDone}
+      onSubmit={() => void submit()}
+    />
   );
 }

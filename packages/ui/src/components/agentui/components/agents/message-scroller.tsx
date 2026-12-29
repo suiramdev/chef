@@ -44,14 +44,17 @@ function getMessageText(message: HTMLElement) {
   return raw.replace(/\s+/g, " ").trim();
 }
 
-function getMessagePreview(message: HTMLElement, assistantResponse?: HTMLElement) {
-  const text = getMessageText(message);
+function getMessagePreview(
+  text: string,
+  assistantResponse: HTMLElement | undefined,
+  textOf: (message: HTMLElement) => string,
+) {
   if (!text) {
     return { label: "Message", description: undefined };
   }
 
   if (text.length <= PREVIEW_TITLE_LENGTH) {
-    const responseText = assistantResponse ? getMessageText(assistantResponse) : "";
+    const responseText = assistantResponse ? textOf(assistantResponse) : "";
     return {
       label: text,
       description: responseText
@@ -65,15 +68,41 @@ function getMessagePreview(message: HTMLElement, assistantResponse?: HTMLElement
   const titleEnd =
     titleBoundary > PREVIEW_TITLE_LENGTH * 0.65 ? titleBoundary : PREVIEW_TITLE_LENGTH;
   const label = `${text.slice(0, titleEnd).trim()}…`;
-  const responseText = assistantResponse
-    ? getMessageText(assistantResponse)
-    : text.slice(titleEnd).trim();
+  const responseText = assistantResponse ? textOf(assistantResponse) : text.slice(titleEnd).trim();
   return {
     label,
     description: responseText
       ? truncateMessageText(responseText, PREVIEW_DESCRIPTION_LENGTH)
       : undefined,
   };
+}
+
+// Rows are in document order, so the one nearest a point is found without measuring them all.
+function nearestMessage(targets: Array<[string, HTMLElement]>, point: number) {
+  let low = 0;
+  let high = targets.length - 1;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (targets[middle]![1].getBoundingClientRect().bottom >= point) high = middle;
+    else low = middle + 1;
+  }
+  const distance = (index: number) => {
+    const rect = targets[index]![1].getBoundingClientRect();
+    return Math.abs(rect.top + rect.height / 2 - point);
+  };
+  const nearest = low > 0 && distance(low - 1) <= distance(low) ? low - 1 : low;
+  return targets[nearest]?.[0] ?? "";
+}
+
+function sameRailItem(left: PreviewRailItem | undefined, right: PreviewRailItem) {
+  return (
+    left !== undefined &&
+    left.id === right.id &&
+    left.label === right.label &&
+    left.description === right.description &&
+    left.ariaLabel === right.ariaLabel &&
+    left.tone === right.tone
+  );
 }
 
 export interface MessageScrollerProps extends ComponentPropsWithRef<"div"> {
@@ -138,6 +167,8 @@ export function MessageScroller({
   const railIdRef = useRef(new WeakMap<HTMLElement, string>());
   const railIdCounterRef = useRef(0);
   const railTargetsRef = useRef(new Map<string, HTMLElement>());
+  const messageTextRef = useRef(new WeakMap<HTMLElement, string>());
+  const firstRowRef = useRef<HTMLElement | null>(null);
   const [railItems, setRailItems] = useState<PreviewRailItem[]>([]);
   const [activeRailId, setActiveRailId] = useState("");
   const [railAvailable, setRailAvailable] = useState(false);
@@ -192,18 +223,7 @@ export function MessageScroller({
     }
 
     const viewportCenter = viewportRect.top + viewportRect.height / 2;
-    let nearestId = targets[0]?.[0] ?? "";
-    let nearestDistance = Number.POSITIVE_INFINITY;
-
-    for (const [id, element] of targets) {
-      const rect = element.getBoundingClientRect();
-      const messageCenter = rect.top + rect.height / 2;
-      const distance = Math.abs(messageCenter - viewportCenter);
-      if (distance < nearestDistance) {
-        nearestDistance = distance;
-        nearestId = id;
-      }
-    }
+    const nearestId = nearestMessage(targets, viewportCenter);
 
     setActiveRailId((current) => (current === nearestId ? current : nearestId));
   }, [followThreshold, navigation]);
@@ -215,6 +235,13 @@ export function MessageScroller({
     if (!content || !viewport) return;
 
     const messages = Array.from(content.querySelectorAll<HTMLElement>('[data-slot="message"]'));
+    const messageText = (message: HTMLElement) => {
+      const known = messageTextRef.current.get(message);
+      if (known !== undefined) return known;
+      const text = getMessageText(message);
+      messageTextRef.current.set(message, text);
+      return text;
+    };
     const targets = new Map<string, HTMLElement>();
     const nextAssistant: Array<HTMLElement | undefined> = [];
     for (let index = messages.length - 1, next: HTMLElement | undefined; index >= 0; index--) {
@@ -231,7 +258,7 @@ export function MessageScroller({
       targets.set(id, message);
       const sender = message.dataset.from ?? "thread";
       const assistantResponse = sender === "user" ? nextAssistant[index] : undefined;
-      const preview = getMessagePreview(message, assistantResponse);
+      const preview = getMessagePreview(messageText(message), assistantResponse, messageText);
 
       return {
         id,
@@ -244,26 +271,29 @@ export function MessageScroller({
 
     railTargetsRef.current = targets;
     setRailItems((current) => {
-      const unchanged =
-        current.length === nextItems.length &&
-        current.every(
-          (item, index) =>
-            item.id === nextItems[index]?.id &&
-            item.label === nextItems[index]?.label &&
-            item.description === nextItems[index]?.description &&
-            item.ariaLabel === nextItems[index]?.ariaLabel &&
-            item.tone === nextItems[index]?.tone,
-        );
-      return unchanged ? current : nextItems;
+      const known = new Map(current.map((item) => [item.id, item]));
+      const items = nextItems.map((item) => {
+        const previous = known.get(item.id);
+        return previous && sameRailItem(previous, item) ? previous : item;
+      });
+      return current.length === items.length &&
+        items.every((item, index) => item === current[index])
+        ? current
+        : items;
     });
     setRailAvailable(messages.length > 1);
   }, [navigation]);
 
-  const scheduleRailSync = useCallback(() => {
-    if (navigation !== "rail") return;
-    if (railFrameRef.current) cancelAnimationFrame(railFrameRef.current);
+  const railStaleRef = useRef(true);
+
+  const scheduleRailUpdate = useCallback(() => {
+    if (navigation !== "rail" || railFrameRef.current !== undefined) return;
     railFrameRef.current = requestAnimationFrame(() => {
-      syncRailItems();
+      railFrameRef.current = undefined;
+      if (railStaleRef.current) {
+        railStaleRef.current = false;
+        syncRailItems();
+      }
       updateActiveRailItem();
     });
   }, [navigation, syncRailItems, updateActiveRailItem]);
@@ -311,8 +341,8 @@ export function MessageScroller({
 
     const distance = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
     setFollowing(distance <= followThreshold);
-    updateActiveRailItem();
-  }, [followThreshold, setFollowing, updateActiveRailItem]);
+    scheduleRailUpdate();
+  }, [followThreshold, scheduleRailUpdate, setFollowing]);
 
   const leaveLiveEdge = useCallback(() => {
     const viewport = viewportRef.current;
@@ -359,6 +389,23 @@ export function MessageScroller({
     followingRef.current = followOutput;
   }, [followOutput]);
 
+  // Native scroll anchoring holds the visible rows in place while off-screen rows above them take
+  // their real height or are added. It is off at the very top, so rows added there are offset here.
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    const previous = firstRowRef.current;
+    const first =
+      contentRef.current?.querySelector<HTMLElement>(":scope > :not([data-history-edge])") ?? null;
+    firstRowRef.current = first;
+    if (!viewport || !first || !previous?.isConnected || first === previous) return;
+    if (followingRef.current || suspendedRef.current || viewport.scrollTop >= 1) return;
+
+    const added = previous.offsetTop - first.offsetTop;
+    if (added <= 0) return;
+    viewport.scrollTop += added;
+    readerScrollTopRef.current = viewport.scrollTop;
+  });
+
   useLayoutEffect(() => {
     restorePosition();
 
@@ -381,7 +428,7 @@ export function MessageScroller({
       if (suspendedRef.current) restorePosition();
       viewportHeightRef.current = viewport.clientHeight;
       scrollHeightRef.current = viewport.scrollHeight;
-      scheduleRailSync();
+      scheduleRailUpdate();
       if (!followOutput || !followingRef.current) return;
       scrollToEnd(reduce || !smooth ? "auto" : "smooth");
     });
@@ -389,7 +436,7 @@ export function MessageScroller({
     observer.observe(viewport);
 
     return () => observer.disconnect();
-  }, [followOutput, reduce, restorePosition, scheduleRailSync, scrollToEnd, smooth]);
+  }, [followOutput, reduce, restorePosition, scheduleRailUpdate, scrollToEnd, smooth]);
 
   useEffect(() => {
     if (navigation !== "rail") {
@@ -400,33 +447,37 @@ export function MessageScroller({
     }
 
     const content = contentRef.current;
-    const viewport = viewportRef.current;
-    if (!content || !viewport) return;
+    if (!content) return;
 
-    scheduleRailSync();
+    messageTextRef.current = new WeakMap();
+    railStaleRef.current = true;
+    scheduleRailUpdate();
     const mutationObserver =
-      typeof MutationObserver === "undefined" ? null : new MutationObserver(scheduleRailSync);
+      typeof MutationObserver === "undefined"
+        ? null
+        : new MutationObserver((records) => {
+            for (const { target } of records) {
+              const element = target instanceof Element ? target : target.parentElement;
+              const message = element?.closest<HTMLElement>('[data-slot="message"]');
+              if (message) messageTextRef.current.delete(message);
+            }
+            railStaleRef.current = true;
+            scheduleRailUpdate();
+          });
     mutationObserver?.observe(content, {
       childList: true,
       characterData: true,
       subtree: true,
     });
 
-    const resizeObserver =
-      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(scheduleRailSync);
-    resizeObserver?.observe(content);
-    resizeObserver?.observe(viewport);
-
-    return () => {
-      mutationObserver?.disconnect();
-      resizeObserver?.disconnect();
-    };
-  }, [navigation, scheduleRailSync]);
+    return () => mutationObserver?.disconnect();
+  }, [navigation, scheduleRailUpdate]);
 
   useEffect(
     () => () => {
       if (scrollTimerRef.current) window.clearTimeout(scrollTimerRef.current);
-      if (railFrameRef.current) cancelAnimationFrame(railFrameRef.current);
+      if (railFrameRef.current !== undefined) cancelAnimationFrame(railFrameRef.current);
+      railFrameRef.current = undefined;
     },
     [],
   );
@@ -517,7 +568,7 @@ export function MessageScroller({
         onViewportKeyDown?.(event);
       }}
       className={cn(
-        "h-full overflow-y-auto overscroll-contain outline-none [overflow-anchor:none] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        "h-full overflow-y-auto overscroll-contain outline-none [&_[data-history-edge]]:[overflow-anchor:none] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         navigation === "rail"
           ? "[-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           : "[scrollbar-gutter:stable]",

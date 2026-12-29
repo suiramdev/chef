@@ -1,8 +1,9 @@
-import type { AgentAvatarId, MarketplaceConnector } from "@chef/domain";
+import type { AgentAvatarId } from "@chef/domain";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import { Skeleton } from "@chef/ui/components/skeleton";
 import { Spinner } from "@chef/ui/components/spinner";
+import { Switch } from "@chef/ui/components/switch";
 import { Elevated } from "@chef/ui/fluid/elevated";
 import { IconAdd } from "@pixilui/icons/react/add";
 import { IconArrowLeft } from "@pixilui/icons/react/arrow-left";
@@ -12,7 +13,7 @@ import { IconConnector } from "@pixilui/icons/react/connector";
 import { useId, type ReactElement, type ReactNode } from "react";
 
 import { AgentAvatarBadge } from "../../../shared/ui/agent-avatar";
-import { connectorLogo, type packIcon } from "../config/icons";
+import { packIcon, skillIcon } from "../config/icons";
 import type { Resource } from "../model/store";
 
 export function EntryIcon({ icon: Icon, large }: { icon: typeof packIcon; large?: boolean }) {
@@ -26,15 +27,19 @@ export function EntryIcon({ icon: Icon, large }: { icon: typeof packIcon; large?
   );
 }
 
-export function ConnectorIcon({
-  connector,
+export function SkillEntryIcon({
+  kind,
+  category,
   large,
 }: {
-  connector: MarketplaceConnector | undefined;
+  kind: "skill" | "pack";
+  category?: string;
   large?: boolean;
 }) {
-  const logo = connectorLogo(connector);
+  return <EntryIcon icon={kind === "pack" ? packIcon : skillIcon(category)} large={large} />;
+}
 
+export function ConnectorIcon({ logo, large }: { logo: string | undefined; large?: boolean }) {
   return logo ? (
     <img
       src={logo}
@@ -173,6 +178,27 @@ export function EntryAction({
   );
 }
 
+export function EntrySwitch({
+  name,
+  enabled,
+  busy,
+  onToggle,
+}: {
+  name: string;
+  enabled: boolean;
+  busy: boolean;
+  onToggle(enabled: boolean): void;
+}) {
+  return (
+    <Switch
+      aria-label={`Enable ${name}`}
+      checked={enabled}
+      disabled={busy}
+      onCheckedChange={onToggle}
+    />
+  );
+}
+
 export function EntrySection({
   title,
   description,
@@ -238,7 +264,7 @@ export function DetailPage({
   summary: string;
   actions?: ReactNode;
   notice?: ReactNode;
-  facts: ReadonlyArray<readonly [string, ReactNode]>;
+  facts: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -262,16 +288,56 @@ export function DetailPage({
         <div className="mt-8 flex flex-col gap-x-12 gap-y-8 lg:flex-row">
           <div className="min-w-0 flex-1 space-y-8">{children}</div>
           <dl className="grid shrink-0 grid-cols-2 content-start gap-3.5 text-xs lg:w-58 lg:grid-cols-1">
-            {facts.map(([label, value]) => (
-              <div key={label} className="min-w-0">
-                <dt className="text-muted-foreground">{label}</dt>
-                <dd className="mt-0.5 text-sm break-words">{value}</dd>
-              </div>
-            ))}
+            {facts}
           </dl>
         </div>
       </article>
     </div>
+  );
+}
+
+export function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="mt-0.5 text-sm break-words">{children}</dd>
+    </div>
+  );
+}
+
+export function VersionFacts({
+  installed,
+  latest,
+}: {
+  installed: string | undefined;
+  latest: string;
+}) {
+  return installed === undefined ? (
+    <Fact label="Version">{latest}</Fact>
+  ) : (
+    <>
+      <Fact label="Installed">{installed}</Fact>
+      <Fact label="Latest">{latest}</Fact>
+    </>
+  );
+}
+
+export function InstallEntryButton({
+  installing,
+  onInstall,
+}: {
+  installing: boolean;
+  onInstall(): void;
+}) {
+  return (
+    <Button type="button" disabled={installing} onClick={onInstall}>
+      {installing ? (
+        <Spinner data-icon="inline-start" aria-hidden />
+      ) : (
+        <IconAdd data-icon="inline-start" aria-hidden="true" />
+      )}
+      {installing ? "Installing…" : "Install"}
+    </Button>
   );
 }
 
@@ -329,32 +395,41 @@ export function UpdateNotice({
   );
 }
 
-export function Loaded<Value>({
-  resource,
+export function UpdateNotices({ children }: { children: ReactNode }) {
+  return <div className="space-y-2 empty:hidden">{children}</div>;
+}
+
+export function NothingInstalled({ children }: { children: ReactNode }) {
+  return (
+    <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+      {children}
+    </p>
+  );
+}
+
+export function LoadFailed({
   title,
+  message,
   retry,
-  children,
 }: {
-  resource: Resource<Value>;
   title: string;
+  message: string;
   retry(): void;
-  children(value: Value): ReactNode;
 }) {
-  if (resource.status === "ready") return children(resource.value);
+  return (
+    <Alert variant="destructive">
+      <AlertTitle>{title}</AlertTitle>
+      <AlertDescription>{message} What you installed still works.</AlertDescription>
+      <AlertAction>
+        <Button type="button" variant="outline" size="sm" onClick={retry}>
+          Try again
+        </Button>
+      </AlertAction>
+    </Alert>
+  );
+}
 
-  if (resource.status === "error")
-    return (
-      <Alert variant="destructive">
-        <AlertTitle>{title}</AlertTitle>
-        <AlertDescription>{resource.message} What you installed still works.</AlertDescription>
-        <AlertAction>
-          <Button type="button" variant="outline" size="sm" onClick={retry}>
-            Try again
-          </Button>
-        </AlertAction>
-      </Alert>
-    );
-
+export function LoadingEntries() {
   return (
     <div
       aria-busy="true"
@@ -372,4 +447,23 @@ export function Loaded<Value>({
       ))}
     </div>
   );
+}
+
+export function Loaded<Value>({
+  resource,
+  title,
+  retry,
+  children,
+}: {
+  resource: Resource<Value>;
+  title: string;
+  retry(): void;
+  children(value: Value): ReactNode;
+}) {
+  if (resource.status === "ready") return children(resource.value);
+
+  if (resource.status === "error")
+    return <LoadFailed title={title} message={resource.message} retry={retry} />;
+
+  return <LoadingEntries />;
 }

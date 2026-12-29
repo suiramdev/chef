@@ -1,0 +1,139 @@
+---
+title: Change what Chef does
+description: Add rules, save data and run work in the background.
+---
+
+The daemon part of a plug-in is `src/daemon.ts`. It runs in the background program that runs your missions, so it applies to what you do in the desktop app and on your phone, and to what agents do with Chef's tools.
+
+Use it for a rule. A button you change in the interface stops nobody on the phone.
+
+## Add a rule
+
+`chef.operation` puts your code around something Chef does:
+
+```ts title="src/daemon.ts"
+import { definePlugin } from "@usechef/plugin-sdk/daemon";
+
+export default definePlugin((chef) => {
+  chef.operation("mission.start", (next, mission) => {
+    if (mission.prompt.includes("production"))
+      throw new Error("Ask the team before you change production.");
+
+    return next({ ...mission, prompt: `${mission.prompt}\n\nRun the tests before you finish.` });
+  });
+});
+```
+
+- **Refuse:** throw an error before you call `next`. The person or the agent sees your message, so say what to do instead.
+- **Change:** pass a different input to `next`.
+- **Follow up:** do your work after `await next(input)`. What Chef did stays, even if your code fails.
+
+| Operation           | When it runs                                     |
+| ------------------- | ------------------------------------------------ |
+| `mission.start`     | A mission starts, whoever starts it              |
+| `mission.archive`   | A mission is archived                            |
+| `message.send`      | Someone sends a message to a mission or an agent |
+| `changes.commit`    | Someone commits from a mission's **Changes** tab |
+| `pull-request.open` | Someone opens a pull or merge request in Chef    |
+
+<Callout type="warn" title="Rules don't see an agent's terminal">
+  An agent that runs `git commit` or `gh pr create` itself doesn't go through Chef. Use a Git hook
+  or a rule on GitHub or GitLab for that.
+</Callout>
+
+## Save data
+
+- `chef.storage` keeps anything you can write as JSON, with `get`, `set`, `delete` and `keys`.
+- `chef.secrets` keeps text encrypted, with `get`, `set` and `delete`.
+
+Both survive restarts and updates. When someone removes the plug-in, Chef asks whether to delete them.
+
+## Run work in the background
+
+```ts title="src/daemon.ts"
+import { definePlugin } from "@usechef/plugin-sdk/daemon";
+
+export default definePlugin((chef) => {
+  chef.background(
+    async () => {
+      const waiting = (await chef.missions()).filter(({ status }) => status === "waiting");
+
+      await chef.storage.set("waiting", waiting.length);
+    },
+    { everyMs: 60_000 },
+  );
+});
+```
+
+`chef.missions()` gives [the same fields](./plugin-interface.mdx#read-chefs-data) as in the interface, `preparing` and `lastRun` included, for this server only.
+
+Your code shares the daemon's process with every mission. An endless loop blocks them all, and an error in a timer of your own can stop the daemon, so use `chef.background` instead of timers.
+
+## Talk to your interface
+
+Describe the methods and events once, in a file both parts import:
+
+```ts title="src/api.ts"
+import type { PluginApi } from "@usechef/plugin-sdk/daemon";
+
+export interface CounterApi extends PluginApi {
+  methods: { add: (by: number) => number };
+  events: { changed: number };
+}
+```
+
+The daemon part answers the method and sends the event:
+
+```ts title="src/daemon.ts"
+import { definePlugin } from "@usechef/plugin-sdk/daemon";
+
+import type { CounterApi } from "./api";
+
+export default definePlugin<CounterApi>((chef) => {
+  chef.method(
+    "add",
+    async (by) => {
+      const total = ((await chef.storage.get<number>("total")) ?? 0) + by;
+
+      await chef.storage.set("total", total);
+      chef.emit("changed", total);
+
+      return total;
+    },
+    { access: "operate" },
+  );
+});
+```
+
+The interface part calls it, and listens:
+
+```tsx title="src/app.tsx"
+import { definePlugin } from "@usechef/plugin-sdk/app";
+import { useEffect, useState } from "react";
+
+import type { CounterApi } from "./api";
+
+export default definePlugin<CounterApi>((chef) => {
+  function Counter() {
+    const [total, setTotal] = useState(0);
+
+    useEffect(() => {
+      void chef.call("add", 0).then(setTotal);
+
+      return chef.on("changed", setTotal);
+    }, []);
+
+    return <button onClick={() => void chef.call("add", 1)}>Clicked {total} times</button>;
+  }
+
+  chef.page({ id: "counter", title: "Counter", sidebar: true, component: Counter });
+});
+```
+
+`access` is what a paired device needs to call the method: `read`, `operate`, `git`, `terminal` or `admin`. Without it, a method needs `admin`. The types aren't checked while Chef runs, so check what a method receives.
+
+On a page, `chef.call` reaches this computer. In a mission tab, use `chef.server(mission.id).call(…)`, which reaches the server that runs the mission.
+
+## Go further
+
+The reference covers [each operation's input](https://github.com/suiramdev/chef/blob/main/docs/plugins.md#named-operations), [several servers](https://github.com/suiramdev/chef/blob/main/docs/plugins.md#several-servers) and [how to override any function of the daemon](https://github.com/suiramdev/chef/blob/main/docs/plugins.md#addresses).

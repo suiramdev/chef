@@ -1,4 +1,4 @@
-import styles from "./Examples.module.css";
+import { ExamplesView, ExampleView } from "./ExamplesView";
 
 export function Examples({
   examples,
@@ -6,12 +6,10 @@ export function Examples({
   examples: ReadonlyArray<{ name: string; detail: string }>;
 }) {
   return (
-    <ul className={styles.examples}>
+    <ExamplesView>
       {examples.map(({ name, detail }) => (
-        <li key={name}>
-          <strong className={styles.name}>{name}.</strong> {detail}
-        </li>
+        <ExampleView key={name} name={name} detail={detail} />
       ))}
-    </ul>
+    </ExamplesView>
   );
 }

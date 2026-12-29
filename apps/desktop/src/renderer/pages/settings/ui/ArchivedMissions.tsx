@@ -1,56 +1,23 @@
 import { plural } from "@chef/client-runtime/plural";
 import type { Mission } from "@chef/domain";
-import { Button } from "@chef/ui/components/button";
-import { Checkbox } from "@chef/ui/components/checkbox";
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuTrigger,
-} from "@chef/ui/components/context-menu";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@chef/ui/components/empty";
-import { Spinner } from "@chef/ui/components/spinner";
-import { IconArchive } from "@pixilui/icons/react/archive";
-import { IconDelete } from "@pixilui/icons/react/delete";
-import { IconUndo } from "@pixilui/icons/react/undo";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 
 import { DeleteMissionDialog } from "../../../features/delete-mission";
 import { desktop, useBusyMissionIds, useDesktopState, userMessage } from "../../../shared/api";
+import { MissionBadges } from "../../../shared/plugins";
+import {
+  ArchivedMissionContextMenuItems,
+  ArchivedMissionMoreActions,
+} from "../../../widgets/mission-actions";
+import {
+  ArchivedMissionRowView,
+  ArchivedMissionsView,
+  ArchivedTime,
+  SelectionBarView,
+} from "./ArchivedMissionsView";
 import { DeleteArchivedMissions } from "./DeleteArchivedMissions";
 import { PruneArchivedMissions } from "./PruneArchivedMissions";
-import { SettingsCard, SettingsRow, SettingsSection } from "./SettingsLayout";
-
-const absoluteDate = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
-
-const relativeTime = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
-
-const units = [
-  ["year", 365 * 24 * 60 * 60_000],
-  ["month", 30 * 24 * 60 * 60_000],
-  ["week", 7 * 24 * 60 * 60_000],
-  ["day", 24 * 60 * 60_000],
-  ["hour", 60 * 60_000],
-  ["minute", 60_000],
-] as const;
-
-function relative(date: Date) {
-  const elapsed = date.getTime() - Date.now();
-  const [unit, size] = units.find(([, size]) => Math.abs(elapsed) >= size) ?? ["minute", 60_000];
-
-  return relativeTime.format(Math.round(elapsed / size), unit);
-}
 
 export function ArchivedMissionsSection() {
   const { view } = useDesktopState();
@@ -100,124 +67,52 @@ export function ArchivedMissionsSection() {
   }
 
   return (
-    <SettingsSection
-      title="Missions"
-      description="Restore a mission to bring it back to the sidebar, or prune the old ones."
-      action={
+    <ArchivedMissionsView
+      prune={
         archived.length > 0 && (
           <PruneArchivedMissions missions={archived.map(({ mission }) => mission)} />
         )
       }
-    >
-      {archived.length === 0 ? (
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia variant="stack">
-              <IconArchive />
-            </EmptyMedia>
-            <EmptyTitle>No archived missions</EmptyTitle>
-            <EmptyDescription>
-              Missions you archive from the sidebar appear here until you restore them.
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      ) : (
-        <div className="space-y-3">
-          <SelectionBar
-            total={archived.length}
-            selected={selected}
-            pending={pending}
-            onSelectAll={(checked) =>
-              setSelection(new Set(checked ? archived.map(({ mission }) => mission.id) : []))
-            }
-            onRestore={() => void restore()}
-            onPendingChange={setPending}
-            onClear={() => setSelection(new Set())}
-          />
-          <SettingsCard render={<ul aria-label="Archived missions" />}>
-            {archived.map(({ mission, at }) => (
-              <li key={mission.id}>
-                <ArchivedMissionRow
-                  mission={mission}
-                  archivedAt={at}
-                  projectName={
-                    mission.projectId === null
-                      ? "No project"
-                      : (projectNames.get(mission.projectId) ?? "Unknown project")
-                  }
-                  running={busy.has(mission.id)}
-                  selected={selection.has(mission.id)}
-                  disabled={pending}
-                  onSelectedChange={(checked) => toggle(mission.id, checked)}
-                />
-              </li>
-            ))}
-          </SettingsCard>
-        </div>
-      )}
-    </SettingsSection>
-  );
-}
-
-function SelectionBar({
-  total,
-  selected,
-  pending,
-  onSelectAll,
-  onRestore,
-  onPendingChange,
-  onClear,
-}: {
-  total: number;
-  selected: ReadonlyArray<Mission>;
-  pending: boolean;
-  onSelectAll: (checked: boolean) => void;
-  onRestore: () => void;
-  onPendingChange: (pending: boolean) => void;
-  onClear: () => void;
-}) {
-  const id = useId();
-
-  return (
-    <div className="flex min-h-8 flex-wrap items-center gap-3 px-4">
-      <label htmlFor={id} className="flex items-center gap-3 text-sm">
-        <Checkbox
-          id={id}
-          checked={selected.length === total}
-          indeterminate={selected.length > 0 && selected.length < total}
-          disabled={pending}
-          onCheckedChange={onSelectAll}
-        />
-        Select all
-      </label>
-      {selected.length > 0 && (
-        <>
-          <span className="flex-1 text-sm text-muted-foreground" aria-live="polite">
-            {selected.length} selected
-          </span>
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={pending}
-              onClick={onRestore}
-            >
-              Restore
-            </Button>
+      selectionBar={
+        <SelectionBarView
+          total={archived.length}
+          selected={selected.length}
+          pending={pending}
+          deleteAction={
             <DeleteArchivedMissions
               missions={selected}
               pending={pending}
-              onPendingChange={onPendingChange}
-              onDeleted={onClear}
+              onPendingChange={setPending}
+              onDeleted={() => setSelection(new Set())}
             />
-            <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={onClear}>
-              Clear
-            </Button>
-          </div>
-        </>
-      )}
-    </div>
+          }
+          onSelectAll={(checked) =>
+            setSelection(new Set(checked ? archived.map(({ mission }) => mission.id) : []))
+          }
+          onRestore={() => void restore()}
+          onClear={() => setSelection(new Set())}
+        />
+      }
+    >
+      {archived.length > 0 &&
+        archived.map(({ mission, at }) => (
+          <li key={mission.id}>
+            <ArchivedMissionRow
+              mission={mission}
+              archivedAt={at}
+              projectName={
+                mission.projectId === null
+                  ? "No project"
+                  : (projectNames.get(mission.projectId) ?? "Unknown project")
+              }
+              running={busy.has(mission.id)}
+              selected={selection.has(mission.id)}
+              disabled={pending}
+              onSelectedChange={(checked) => toggle(mission.id, checked)}
+            />
+          </li>
+        ))}
+    </ArchivedMissionsView>
   );
 }
 
@@ -240,8 +135,6 @@ function ArchivedMissionRow({
 }) {
   const [pending, setPending] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const date = new Date(archivedAt);
-  const statusId = useId();
 
   async function restore() {
     setPending(true);
@@ -261,73 +154,33 @@ function ArchivedMissionRow({
     }
   }
 
+  const menu = {
+    mission,
+    restoreLabel: "Restore",
+    disabled: pending || disabled,
+    deletable: !running,
+    onRestore: () => void restore(),
+    onDelete: () => setDeleting(true),
+  } as const;
+
   return (
     <>
-      <ContextMenu>
-        <ContextMenuTrigger
-          render={<div className="flex items-center pl-4 data-popup-open:bg-hover" />}
-        >
-          <Checkbox
-            checked={selected}
-            disabled={disabled}
-            aria-label={`Select ${mission.name}`}
-            onCheckedChange={onSelectedChange}
-          />
-          <div className="min-w-0 flex-1">
-            <SettingsRow
-              title={mission.name}
-              description={
-                <>
-                  {projectName} · Archived{" "}
-                  <time dateTime={archivedAt} title={absoluteDate.format(date)}>
-                    {relative(date)}
-                  </time>
-                  {running && (
-                    <span id={statusId}> · Still running. Stop it to delete it permanently.</span>
-                  )}
-                </>
-              }
-            >
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={pending || disabled}
-                aria-label={`Restore ${mission.name}`}
-                onClick={() => void restore()}
-              >
-                {pending && <Spinner />}Restore
-              </Button>
-              <Button
-                type="button"
-                variant="destructive"
-                size="sm"
-                disabled={pending || disabled || running}
-                aria-label={`Delete ${mission.name} permanently`}
-                aria-describedby={running ? statusId : undefined}
-                onClick={() => setDeleting(true)}
-              >
-                Delete
-              </Button>
-            </SettingsRow>
-          </div>
-        </ContextMenuTrigger>
-        <ContextMenuContent>
-          <ContextMenuItem disabled={pending || disabled} onClick={() => void restore()}>
-            <IconUndo aria-hidden="true" />
-            Restore
-          </ContextMenuItem>
-          <ContextMenuSeparator />
-          <ContextMenuItem
-            variant="destructive"
-            disabled={pending || disabled || running}
-            onClick={() => setDeleting(true)}
-          >
-            <IconDelete aria-hidden="true" />
-            Delete permanently
-          </ContextMenuItem>
-        </ContextMenuContent>
-      </ContextMenu>
+      <ArchivedMissionRowView
+        name={mission.name}
+        projectName={projectName}
+        archived={<ArchivedTime date={archivedAt} />}
+        running={running}
+        selected={selected}
+        selectable={!disabled}
+        disabled={pending || disabled}
+        restoring={pending}
+        badges={<MissionBadges mission={mission} />}
+        moreActions={<ArchivedMissionMoreActions {...menu} size="icon-sm" />}
+        menuItems={<ArchivedMissionContextMenuItems {...menu} />}
+        onSelectedChange={onSelectedChange}
+        onRestore={() => void restore()}
+        onDelete={() => setDeleting(true)}
+      />
       <DeleteMissionDialog mission={mission} open={deleting} onOpenChange={setDeleting} />
     </>
   );

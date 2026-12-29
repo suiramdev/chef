@@ -8,23 +8,13 @@ import type { ThreadEvent } from "@chef/domain";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
+import { rememberedHistories } from "../../../shared/lib/remembered-histories";
 
 const noEvents: ReadonlyArray<ThreadEvent> = [];
 const emptyProjection = projectThread(noEvents);
-const rememberedThreadLimit = 12;
 const publishFallbackMs = 100;
-const rememberedThreads = new Map<string, RememberedThread>();
 
-// SAFETY: thread events are append-only while Chef runs, so a reopened thread renders the history it last showed and reads only the events after its cursor; least recently shown threads are dropped past the limit.
-function rememberThread(key: string, thread: RememberedThread) {
-  rememberedThreads.delete(key);
-  rememberedThreads.set(key, thread);
-
-  for (const oldest of rememberedThreads.keys()) {
-    if (rememberedThreads.size <= rememberedThreadLimit) break;
-    rememberedThreads.delete(oldest);
-  }
-}
+const rememberedThreads = rememberedHistories<RememberedThread>((thread) => thread.events);
 
 export function useThread(missionId: string, threadId: string): ThreadState {
   const key = `${missionId}:${threadId}`;
@@ -96,7 +86,11 @@ export function useThread(missionId: string, threadId: string): ThreadState {
 
       state.projection = reuseEqual(state.projection, projectThread(events));
       setHistory({ events, projection: state.projection });
-      rememberThread(key, { cursor: state.cursor, events, projection: state.projection });
+      rememberedThreads.remember(key, {
+        cursor: state.cursor,
+        events,
+        projection: state.projection,
+      });
     }
 
     let frame: number | undefined;

@@ -1,35 +1,19 @@
 import { type AgentMemoryFile, agentMemoryFileLimit, type Bot } from "@chef/domain";
-import { Alert, AlertAction, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogMedia,
-  AlertDialogTitle,
-} from "@chef/ui/components/alert-dialog";
-import { Button } from "@chef/ui/components/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@chef/ui/components/dialog";
-import { Field, FieldError, FieldLabel } from "@chef/ui/components/field";
-import { Skeleton } from "@chef/ui/components/skeleton";
-import { Spinner } from "@chef/ui/components/spinner";
-import { Textarea } from "@chef/ui/components/textarea";
-import { IconAiBrain } from "@pixilui/icons/react/ai-brain";
-import { IconDelete } from "@pixilui/icons/react/delete";
-import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, userMessage } from "../../../shared/api";
-import { SettingsRow, SettingsSection, SettingsCard } from "./SettingsLayout";
+import {
+  AgentMemoryView,
+  DeleteMemoryDialog,
+  MemoryDialog,
+  MemoryError,
+  MemoryFormView,
+  MemoryList,
+  MemoryLoading,
+  MemoryRow,
+  NoMemory,
+} from "./AgentMemoryView";
 
 type MemoryLoad =
   | { status: "loading" }
@@ -90,111 +74,56 @@ export function AgentMemorySection({ agent }: { agent: Bot }) {
   }
 
   return (
-    <SettingsSection
-      title="Memory"
-      description={`Facts ${agent.name} saved from your conversations, one file each. Chef gives ${agent.name} their names in its chat and in the missions it owns.`}
-      action={
-        load.status === "ready" ? (
-          <Button type="button" variant="ghost" size="sm" onClick={() => void refresh()}>
-            Refresh
-          </Button>
-        ) : undefined
+    <AgentMemoryView
+      agentName={agent.name}
+      onRefresh={load.status === "ready" ? () => void refresh() : undefined}
+      dialogs={
+        <>
+          <MemoryDialog open={editing !== null} onClose={() => setEditing(null)}>
+            {editing && (
+              <MemoryForm
+                key={editing.name}
+                agent={agent}
+                file={editing}
+                onSaved={(files) => {
+                  settle(files);
+                  setEditing(null);
+                }}
+              />
+            )}
+          </MemoryDialog>
+          <DeleteMemoryDialog
+            open={deleting !== null}
+            agentName={agent.name}
+            title={deleting && (headline(deleting.content) ?? deleting.name)}
+            onClose={() => setDeleting(null)}
+            onDelete={() => deleting && remove(deleting)}
+          />
+        </>
       }
     >
       {load.status === "loading" ? (
-        <SettingsCard aria-busy="true" aria-label="Loading memory" className="p-4">
-          <Skeleton className="h-4 w-40" />
-          <Skeleton className="mt-3 h-4 w-56" />
-        </SettingsCard>
+        <MemoryLoading />
       ) : load.status === "error" ? (
-        <Alert variant="destructive">
-          <AlertTitle>Couldn’t load memory</AlertTitle>
-          <AlertDescription>{load.message}</AlertDescription>
-          <AlertAction>
-            <Button type="button" variant="outline" size="sm" onClick={() => void refresh()}>
-              Try again
-            </Button>
-          </AlertAction>
-        </Alert>
+        <MemoryError message={load.message} onRetry={() => void refresh()} />
       ) : load.files.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          No memory yet. When you tell {agent.name} something worth remembering in its chat, it
-          saves it here.
-        </p>
+        <NoMemory agentName={agent.name} />
       ) : (
-        <SettingsCard render={<ul aria-label={`${agent.name}’s memory`} />}>
+        <MemoryList agentName={agent.name}>
           {load.files.map((file) => (
-            <li key={file.name}>
-              <SettingsRow
-                icon={<IconAiBrain />}
-                title={headline(file.content) ?? file.name}
-                description={`${file.name} · ${updated.format(new Date(file.updatedAt))}`}
-              >
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={file.content === null}
-                  aria-label={`Edit ${file.name}`}
-                  onClick={() => setEditing(file)}
-                >
-                  Edit
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={`Delete ${file.name}`}
-                  onClick={() => setDeleting(file)}
-                >
-                  <IconDelete aria-hidden="true" />
-                </Button>
-              </SettingsRow>
-            </li>
-          ))}
-        </SettingsCard>
-      )}
-      <Dialog open={editing !== null} onOpenChange={(open) => !open && setEditing(null)}>
-        <DialogContent className="max-h-full overflow-y-auto sm:max-w-xl">
-          {editing && (
-            <MemoryForm
-              key={editing.name}
-              agent={agent}
-              file={editing}
-              onSaved={(files) => {
-                settle(files);
-                setEditing(null);
-              }}
+            <MemoryRow
+              key={file.name}
+              title={headline(file.content) ?? file.name}
+              name={file.name}
+              updated={updated.format(new Date(file.updatedAt))}
+              editable={file.content !== null}
+              onEdit={() => setEditing(file)}
+              onDelete={() => setDeleting(file)}
             />
-          )}
-        </DialogContent>
-      </Dialog>
-      <AlertDialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogMedia>
-              <IconDelete />
-            </AlertDialogMedia>
-            <AlertDialogTitle>Delete this memory?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {agent.name} forgets{" "}
-              {deleting ? `“${headline(deleting.content) ?? deleting.name}”` : "it"}. You can’t undo
-              this.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <Button
-              type="button"
-              variant="destructive"
-              onClick={() => deleting && remove(deleting)}
-            >
-              Delete memory
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </SettingsSection>
+          ))}
+        </MemoryList>
+      )}
+    </AgentMemoryView>
   );
 }
 
@@ -207,16 +136,11 @@ function MemoryForm({
   file: AgentMemoryFile;
   onSaved(files: ReadonlyArray<AgentMemoryFile>): void;
 }) {
-  const id = useId();
   const [content, setContent] = useState(file.content ?? "");
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<string>();
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-
-    if (pending) return;
-
+  async function submit() {
     if (content.length > agentMemoryFileLimit) {
       setProblem(`A memory file holds at most ${agentMemoryFileLimit / 1024} KB.`);
 
@@ -236,28 +160,13 @@ function MemoryForm({
   }
 
   return (
-    <form noValidate onSubmit={(event) => void submit(event)} className="space-y-4">
-      <DialogHeader>
-        <DialogTitle>Edit memory</DialogTitle>
-        <DialogDescription>{file.name}</DialogDescription>
-      </DialogHeader>
-      <Field data-invalid={problem ? true : undefined}>
-        <FieldLabel htmlFor={`${id}-content`}>Content</FieldLabel>
-        <Textarea
-          id={`${id}-content`}
-          value={content}
-          rows={10}
-          aria-invalid={problem ? true : undefined}
-          onChange={(event) => setContent(event.target.value)}
-        />
-        {problem && <FieldError>{problem}</FieldError>}
-      </Field>
-      <DialogFooter>
-        <Button type="submit" disabled={pending}>
-          {pending && <Spinner />}
-          Save
-        </Button>
-      </DialogFooter>
-    </form>
+    <MemoryFormView
+      name={file.name}
+      content={content}
+      pending={pending}
+      problem={problem}
+      onContentChange={setContent}
+      onSubmit={() => void submit()}
+    />
   );
 }

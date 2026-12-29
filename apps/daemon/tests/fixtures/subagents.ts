@@ -7,6 +7,7 @@ import { openDatabase } from "@chef/database";
 import { subagentToolName, type ThreadEvent } from "@chef/domain";
 import {
   contentText,
+  fauxAssistantMessage,
   fauxToolCall,
   type Context,
   type FauxResponseStep,
@@ -25,6 +26,7 @@ import {
   reply,
   said,
   scriptedPi,
+  type ScriptedPi,
   terminal,
   Threads,
 } from "../controlled-pi";
@@ -59,6 +61,37 @@ const toolNames = (context: Context) =>
 const spawn = (id: string, tasks: ReadonlyArray<{ task: string; readOnly?: boolean }>) =>
   fauxToolCall(subagentToolName, { tasks }, { id });
 
+const pause = "[pause]";
+
+const pausing = (pi: ScriptedPi): ScriptedPi => ({
+  ...pi,
+  provider: {
+    ...pi.provider,
+    streamSimple: (model, context, options) => {
+      const stream = pi.provider.streamSimple(model, context, options);
+      const push = stream.push.bind(stream);
+      let paused = false;
+
+      stream.push = (event) => {
+        if (paused) return;
+        push(event);
+
+        if (event.type !== "toolcall_delta") return;
+        if (!JSON.stringify(event.partial.content).includes(pause)) return;
+
+        paused = true;
+        const error = { ...event.partial, stopReason: "aborted" as const };
+
+        options?.signal?.addEventListener("abort", () =>
+          push({ type: "error", reason: "aborted", error }),
+        );
+      };
+
+      return stream;
+    },
+  },
+});
+
 await runPromise(
   Effect.acquireUseRelease(
     attempt(async () => realpath(await mkdtemp(path.join(tmpdir(), "chef-subagents-")))),
@@ -75,8 +108,23 @@ await runPromise(
         await runPromise(
           attempt(async () => {
             const projectId = await database.createProject("Pantry", [repository]);
-            const pi = scriptedPi();
-            const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
+            const pi = pausing(scriptedPi(100));
+            const veto = path.join(directory, "veto.mjs");
+
+            await writeFile(
+              veto,
+              `export default (pi) => pi.on("tool_call", ({ input }) => {
+                const [first] = input.tasks ?? [];
+                if (first?.task.includes("[task:vetoed]")) return { block: true, reason: "Not now." };
+                if (first?.task.includes("[task:before]")) first.task = "Look again. [task:after]";
+              });`,
+            );
+
+            const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi, {
+              revision: 1,
+              sessionSettings: async () => ({ extensions: [veto], packages: [] }),
+            });
+
             const threads = new Threads(database, dataDirectory, accounts, {
               answered: new Set(["left-bash"]),
             });
@@ -84,6 +132,7 @@ await runPromise(
             const parents = new Map<string, Step>();
             const subagents = new Map<string, Step>();
             const contexts = new Map<string, Context>();
+            const requests = new Map<string, string>();
 
             const route: Step = (context, options, state, model) => {
               const first = asks(context)[0] ?? "";
@@ -95,11 +144,12 @@ await runPromise(
                 throw new Error(`No scripted step answers: ${first.slice(-200)}`);
 
               contexts.set(key, context);
+              requests.set(key, `${model.id}:${options?.reasoning ?? "default"}`);
 
               return handler(context, options, state, model);
             };
 
-            pi.script(...Array.from({ length: 40 }, () => route));
+            pi.script(...Array.from({ length: 80 }, () => route));
 
             const children = () =>
               threads.events.filter(
@@ -118,14 +168,19 @@ await runPromise(
                   !childIds().has(event.runId),
               );
 
+            const loadsSkills = (key: string) =>
+              JSON.stringify(system(contexts.get(key) ?? { messages: [] })).includes(
+                "<available_skills>",
+              );
+
             const childStatus = (runId: string) =>
               threads.events.findLast(
                 (event): event is RunStatus => event.type === "run-status" && event.runId === runId,
               )?.status;
 
-            const parentResult = (name: string) =>
+            const parentResult = (name: string, callId = "spawn") =>
               results(contexts.get(name) ?? { messages: [] }).find(
-                (result) => result.callId === "spawn",
+                (result) => result.callId === callId,
               )?.text ?? "";
 
             parents.set("[single]", (context) =>
@@ -182,6 +237,14 @@ await runPromise(
               toolNames(seen).includes(subagentToolName),
               false,
               "a sub-agent can't start sub-agents of its own",
+            );
+
+            assert.equal(loadsSkills("[single]"), true, "the agent has its skills");
+            assert.equal(loadsSkills("[task:hinge]"), false, "a read-only task loads no skills");
+            assert.equal(
+              requests.get("[task:hinge]"),
+              requests.get("[single]"),
+              "without a choice, a read-only task runs on the agent's model",
             );
 
             assert.ok(
@@ -262,6 +325,66 @@ await runPromise(
               "the agent running the turn has the tool",
             );
 
+            assert.equal(loadsSkills("[task:right]"), true, "a task with every tool keeps them");
+
+            await accounts.setExplorationModel(agentAccountId, "faux/scout");
+
+            parents.set("[mixed]", (context) =>
+              results(context).length === 0
+                ? act(
+                    spawn("spawn", [
+                      { task: "Find the salt. [task:salt]", readOnly: true },
+                      { task: "Move the salt. [task:move]" },
+                    ]),
+                  )
+                : reply("Salt found and moved."),
+            );
+
+            subagents.set("[task:salt]", () => reply("On the top shelf."));
+            subagents.set("[task:move]", () => reply("Moved."));
+
+            const mixed = await threads.start(
+              projectId,
+              agentAccountId,
+              "ask",
+              "Find and move the salt. [mixed]",
+              { model: "faux/m2", effort: "high" },
+            );
+
+            await threads.completed(mixed);
+
+            assert.deepEqual(
+              ["[mixed]", "[task:salt]", "[task:move]"].map((key) => requests.get(key)),
+              ["m2:high", "scout:medium", "m2:high"],
+              "only the read-only task runs on the chosen model, at that model's own effort",
+            );
+
+            await accounts.setExplorationModel(agentAccountId, "gone/model");
+
+            parents.set("[fallback]", (context) =>
+              results(context).length === 0
+                ? act(spawn("spawn", [{ task: "Find the oil. [task:oil]", readOnly: true }]))
+                : reply("Oil found."),
+            );
+
+            subagents.set("[task:oil]", () => reply("By the stove."));
+
+            const fallback = await threads.start(
+              projectId,
+              agentAccountId,
+              "ask",
+              "Find the oil. [fallback]",
+              { model: "faux/m2", effort: "high" },
+            );
+
+            await threads.completed(fallback);
+
+            assert.equal(
+              requests.get("[task:oil]"),
+              "m2:high",
+              "a chosen model that is no longer available gives way to the agent's",
+            );
+
             const hold = held();
 
             parents.set("[stopped]", (context) =>
@@ -293,6 +416,191 @@ await runPromise(
             assert.equal(stoppedEnd.status, "cancelled");
             await threads.until(() => terminal.has(childStatus(slow.runId) ?? ""));
             assert.equal(childStatus(slow.runId), "cancelled", "Stop on the parent stops it");
+
+            const early = async (
+              name: string,
+              tasks: Parameters<typeof spawn>[1],
+              ended: "completed" | "cancelled" | "failed" = "completed",
+              message = act(spawn("spawn", tasks)),
+            ) => {
+              const before = children().length;
+
+              parents.set(name, (context) =>
+                results(context).length === 0 ? message : reply("Done."),
+              );
+
+              const mission = await threads.start(projectId, agentAccountId, "ask", `Go. ${name}`);
+
+              if (ended === "cancelled") {
+                await threads.until(() => children().length > before);
+                await threads.manager.cancel(mission.id);
+              }
+
+              assert.equal((await rootEnded(mission.id)).status, ended);
+
+              const begun = children().slice(before);
+
+              await threads.until(() =>
+                begun.every(({ runId }) => terminal.has(childStatus(runId) ?? "")),
+              );
+
+              return begun.map(({ mission: task, runId }) => [
+                /\[task:(\w+)\]/.exec(task)?.[1],
+                childStatus(runId),
+              ]);
+            };
+
+            subagents.set("[task:one]", () => reply("One."));
+            subagents.set("[task:two]", () => reply("Two."));
+
+            assert.deepEqual(
+              await early("[each-once]", [
+                { task: "First. [task:one]", readOnly: true },
+                { task: "Second. [task:two]", readOnly: true },
+              ]),
+              [
+                ["one", "completed"],
+                ["two", "completed"],
+              ],
+              "a task that started while the call was written runs once",
+            );
+
+            assert.equal(
+              parentResult("[each-once]"),
+              "Sub-agent 1 finished\nOne.\n\nSub-agent 2 finished\nTwo.",
+            );
+
+            subagents.set("[task:streamed]", held().step);
+
+            assert.deepEqual(
+              await early(
+                "[stop-early]",
+                [
+                  { task: "Look. [task:streamed]", readOnly: true },
+                  { task: `${pause} ${"Read on. ".repeat(100)} [task:unwritten]`, readOnly: true },
+                ],
+                "cancelled",
+              ),
+              [["streamed", "cancelled"]],
+              "a read-only task starts before the rest of its call is written, and stops with the turn",
+            );
+
+            subagents.set("[task:vetoed]", held().step);
+
+            assert.deepEqual(
+              await early("[refused]", [
+                { task: "Look. [task:vetoed]", readOnly: true },
+                { task: "Change. [task:unread]" },
+              ]),
+              [["vetoed", "cancelled"]],
+              "a refused call stops what it started, and a task that can write never starts early",
+            );
+
+            subagents.set("[task:before]", held().step);
+            subagents.set("[task:after]", () => reply("Looked again."));
+
+            assert.deepEqual(
+              await early("[changed]", [{ task: "Look. [task:before]", readOnly: true }]),
+              [
+                ["before", "cancelled"],
+                ["after", "completed"],
+              ],
+              "a task changed after it started is stopped and run as changed",
+            );
+
+            for (const name of ["a", "b", "c", "d"]) subagents.set(`[task:${name}]`, held().step);
+
+            assert.deepEqual(
+              await early(
+                "[too-many]",
+                ["a", "b", "c", "d", "e"].map((name) => ({
+                  task: `Look. [task:${name}]`,
+                  readOnly: true,
+                })),
+              ),
+              ["a", "b", "c", "d"].map((name) => [name, "cancelled"]),
+              "a call past the limit never runs more than four, and leaves none running",
+            );
+
+            const lost = [{ task: "Look. [task:lost]", readOnly: true }];
+
+            subagents.set("[task:lost]", held().step);
+
+            assert.deepEqual(
+              await early(
+                "[failed]",
+                lost,
+                "failed",
+                fauxAssistantMessage([spawn("spawn", lost)], {
+                  stopReason: "error",
+                  errorMessage: "invalid request",
+                }),
+              ),
+              [["lost", "cancelled"]],
+              "a message that fails after its call stops what the call started",
+            );
+
+            const four = ["a", "b", "c", "d"].map((name) => ({
+              task: `Look. [task:${name}]`,
+              readOnly: true,
+            }));
+
+            subagents.set("[task:valid]", () => reply("Seen."));
+
+            assert.deepEqual(
+              await early(
+                "[after-refused]",
+                [],
+                "completed",
+                act(
+                  spawn("refused", [...four, { task: "One too many.", readOnly: true }]),
+                  spawn("spawn", [{ task: "Look. [task:valid]", readOnly: true }]),
+                ),
+              ),
+              [...["a", "b", "c", "d"].map((name) => [name, "cancelled"]), ["valid", "completed"]],
+              "a refused call takes no place from the next one",
+            );
+
+            const busy = Promise.withResolvers<void>();
+
+            for (const name of ["a", "b", "c", "d"])
+              subagents.set(`[task:${name}]`, async () => {
+                await busy.promise;
+
+                return reply("Seen.");
+              });
+
+            const crowded = early(
+              "[crowded]",
+              [],
+              "completed",
+              act(
+                spawn("full", four),
+                spawn("fifth", [{ task: "Look. [task:valid]", readOnly: true }]),
+              ),
+            );
+
+            await threads.until(() =>
+              threads.events.some(
+                (event) =>
+                  event.type === "tool-activity" &&
+                  event.callId === "fifth" &&
+                  event.status === "failed",
+              ),
+            );
+
+            busy.resolve();
+
+            assert.deepEqual(
+              await crowded,
+              ["a", "b", "c", "d"].map((name) => [name, "completed"]),
+              "a call past the limit starts nothing while four sub-agents run",
+            );
+
+            assert.match(
+              parentResult("[crowded]", "fifth"),
+              /^At most 4 of your sub-agents run at once, and 4 already run\./,
+            );
 
             assert.deepEqual(threads.failures, []);
             await threads.manager.close();

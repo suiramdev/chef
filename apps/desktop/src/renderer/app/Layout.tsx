@@ -1,16 +1,5 @@
 import { reuseEqual } from "@chef/client-runtime/reuse-equal";
 import type { Snapshot } from "@chef/protocol";
-import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
-import { Button } from "@chef/ui/components/button";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@chef/ui/components/empty";
-import { SidebarInset, SidebarProvider, SidebarTrigger } from "@chef/ui/components/sidebar";
-import { LoadingText } from "@chef/ui/components/spinner";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { forgetWorkspaceRefreshes } from "../pages/mission";
@@ -28,6 +17,7 @@ import {
   withoutPendingDeletions,
 } from "../shared/model";
 import { AddAgentDialog } from "../widgets/agent-form";
+import { LayoutView } from "./LayoutView";
 import { Navigation } from "./Navigation";
 import { Notifications } from "./Notifications";
 import { PageTabBar, PageTabPanels, usePageTabsSync } from "./PageTabs";
@@ -223,6 +213,7 @@ export function Layout() {
     <DesktopStateContext.Provider
       value={{
         view: visibleView,
+        local: { view: visibleView, connectionLost },
         refresh,
         connectionLost,
         servers: visibleServers,
@@ -232,79 +223,20 @@ export function Layout() {
       <UpdateSounds />
       <Notifications />
       <ReleaseToasts />
-      <SidebarProvider className="h-svh">
-        <button
-          type="button"
-          onClick={() => document.getElementById("main-content")?.focus()}
-          className="sr-only fixed z-50 rounded-md bg-background p-3 focus:not-sr-only"
-        >
-          Skip to content
-        </button>
-        <Navigation view={visibleView} />
-        <AddAgentDialog />
-        <SidebarInset className="min-h-0 min-w-0">
-          <header
-            data-title-bar
-            className="flex h-10 min-w-0 shrink-0 items-center gap-2 px-2 mac:max-md:pl-20 mac:md:[.peer[data-collapsible=icon]~*_&]:pl-8"
-          >
-            <SidebarTrigger aria-label="Toggle sidebar" />
-            {visibleView.status === "ready" && (
-              <PageTabBar view={visibleView} servers={visibleServers} />
-            )}
-          </header>
-          <div
-            id="main-content"
-            tabIndex={-1}
-            aria-busy={visibleView.status === "loading"}
-            className="relative mx-2 mb-2 flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-muted/50 outline-none md:ml-0"
-          >
-            {visibleView.status === "ready" && connectionLost && (
-              <section aria-label="Service connection">
-                <Alert role="status">
-                  <AlertTitle>Connection lost</AlertTitle>
-                  <AlertDescription>
-                    <p>
-                      Reconnect to refresh your workspace and terminal status. The agent may still
-                      be running.
-                    </p>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void refresh()}
-                    >
-                      Reconnect
-                    </Button>
-                  </AlertDescription>
-                </Alert>
-              </section>
-            )}
-            {visibleView.status === "loading" ? (
-              <div role="status" className="flex flex-1 items-center justify-center p-8">
-                <LoadingText>Connecting to your local workspace…</LoadingText>
-              </div>
-            ) : visibleView.status === "error" ? (
-              <Empty>
-                <EmptyHeader>
-                  <EmptyTitle>
-                    <h1>Connection lost</h1>
-                  </EmptyTitle>
-                  <EmptyDescription>
-                    The local service isn’t available. Your data stays on this computer.
-                  </EmptyDescription>
-                </EmptyHeader>
-                <EmptyContent>
-                  <Button type="button" onClick={() => void refresh()}>
-                    Reconnect
-                  </Button>
-                </EmptyContent>
-              </Empty>
-            ) : (
-              <PageTabPanels />
-            )}
-          </div>
-        </SidebarInset>
-      </SidebarProvider>
+      <LayoutView
+        status={visibleView.status}
+        connectionLost={connectionLost}
+        navigation={
+          <>
+            <Navigation view={visibleView} />
+            <AddAgentDialog />
+          </>
+        }
+        tabs={<PageTabBar view={visibleView} servers={visibleServers} />}
+        onReconnect={() => void refresh()}
+      >
+        <PageTabPanels />
+      </LayoutView>
     </DesktopStateContext.Provider>
   );
 }

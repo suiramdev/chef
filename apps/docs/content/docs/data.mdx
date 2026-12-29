@@ -13,7 +13,7 @@ description: The folders Chef uses, and what leaves your computer.
 | Repositories Chef clones                       | `~/.chef/projects`                   |
 | Data of a [daemon you installed](./server.mdx) | `~/.chef`                            |
 
-The app's data holds your conversations, your settings, the worktrees of your missions and the skills you add. Repositories you added from a local folder stay where they were.
+The app's data holds your conversations, your settings, the worktrees of your missions, the skills you add, and what your plug-ins save. Repositories you added from a local folder stay where they were.
 
 ## What leaves your computer
 
@@ -21,4 +21,4 @@ The app's data holds your conversations, your settings, the worktrees of your mi
 - Connectors and plug-ins exchange data with the services they are made for.
 - Chef checks GitHub for updates, and downloads the Marketplace from the internet.
 
-Chef keeps provider credentials encrypted in its own database. For GitHub and the other forges, it uses the sign-in of their command line tools and doesn't store a token.
+Chef keeps provider credentials and the [secrets you give agents](./agents.mdx#give-an-agent-a-password-or-an-api-key) encrypted in its own database. For GitHub and the other forges, it uses the sign-in of their command line tools and doesn't store a token.

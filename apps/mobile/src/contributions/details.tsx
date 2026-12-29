@@ -1,16 +1,15 @@
 import type { ForgeItemDetail, ForgeRepositoryTarget } from "@chef/domain";
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
 
 import type { EnvironmentView } from "../model/environments";
 import { useRemote } from "../model/remote";
 import { allows } from "../model/use-environments";
 import { openMission } from "../model/use-mission-actions";
-import { Icon } from "../ui/icon";
-import { Group, Row, SectionHeader } from "../ui/list";
+import { Row } from "../ui/list";
 import { MultiPickSheet, PickSheet } from "../ui/pick-sheet";
+import { ChoiceRowsView, ChoiceRowView, DetailsView, LinkedRowView } from "./details-view";
 import { type ItemActions, openItem } from "./forge";
-import { itemLook, LabelBadge, Labels } from "./parts";
+import { itemLook, LabelBadge } from "./parts";
 
 export type ChoiceField = "reviewers" | "assignees" | "labels" | "milestone";
 
@@ -66,19 +65,8 @@ export function ChoiceRows({
   ];
 
   return (
-    <>
-      <Group>
-        {fields.map((field) => (
-          <Row
-            key={field}
-            title={titles[field]}
-            value={values[field].join(", ") || "None"}
-            trail={editable ? "forward" : undefined}
-            onPress={editable ? () => setOpen(field) : undefined}
-          />
-        ))}
-      </Group>
-      {fields.map((field) =>
+    <ChoiceRowsView
+      sheets={fields.map((field) =>
         field === "milestone" ? (
           <PickSheet<string | null>
             key={field}
@@ -113,7 +101,16 @@ export function ChoiceRows({
           />
         ),
       )}
-    </>
+    >
+      {fields.map((field) => (
+        <ChoiceRowView
+          key={field}
+          title={titles[field]}
+          value={values[field].join(", ")}
+          onOpen={editable ? () => setOpen(field) : undefined}
+        />
+      ))}
+    </ChoiceRowsView>
   );
 }
 
@@ -155,16 +152,49 @@ export function Details({
   };
 
   return (
-    <View>
-      {detail.labels.length > 0 ? (
-        <View style={styles.labels}>
-          <Labels>
-            {detail.labels.map((label) => (
-              <LabelBadge key={label.name} label={label} />
-            ))}
-          </Labels>
-        </View>
-      ) : null}
+    <DetailsView
+      labels={
+        detail.labels.length > 0
+          ? detail.labels.map((label) => (
+              <LabelBadge key={label.name} name={label.name} color={label.color} />
+            ))
+          : null
+      }
+      missions={
+        missions.length > 0
+          ? missions.map((mission) => (
+              <Row
+                key={mission.id}
+                icon="chat"
+                title={mission.name}
+                trail="forward"
+                onPress={() =>
+                  openMission(environment.environmentId ?? environment.key, mission.id)
+                }
+              />
+            ))
+          : null
+      }
+      linked={
+        detail.linked.length > 0
+          ? detail.linked.map((linked) => {
+              const look = itemLook(linked);
+
+              return (
+                <LinkedRowView
+                  key={linked.url}
+                  icon={look.icon}
+                  tone={look.tone}
+                  title={linked.title}
+                  repository={linked.repository}
+                  number={linked.number}
+                  onOpen={() => openItem(environment, linked)}
+                />
+              );
+            })
+          : null
+      }
+    >
       <ChoiceRows
         environment={environment}
         target={detail}
@@ -177,47 +207,6 @@ export function Details({
         values={values}
         onChange={(field, names) => void save(field, names)}
       />
-      {missions.length > 0 ? (
-        <>
-          <SectionHeader title="Missions" />
-          <Group>
-            {missions.map((mission) => (
-              <Row
-                key={mission.id}
-                icon="chat"
-                title={mission.name}
-                trail="forward"
-                onPress={() =>
-                  openMission(environment.environmentId ?? environment.key, mission.id)
-                }
-              />
-            ))}
-          </Group>
-        </>
-      ) : null}
-      {detail.linked.length > 0 ? (
-        <>
-          <SectionHeader title="Linked" />
-          <Group>
-            {detail.linked.map((linked) => {
-              const look = itemLook(linked);
-
-              return (
-                <Row
-                  key={linked.url}
-                  media={<Icon icon={look.icon} size={19} tone={look.tone} />}
-                  title={linked.title}
-                  detail={`${linked.repository} #${linked.number}`}
-                  trail="forward"
-                  onPress={() => openItem(environment, linked)}
-                />
-              );
-            })}
-          </Group>
-        </>
-      ) : null}
-    </View>
+    </DetailsView>
   );
 }
-
-const styles = StyleSheet.create({ labels: { paddingHorizontal: 16, paddingBottom: 12 } });

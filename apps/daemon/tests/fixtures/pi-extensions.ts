@@ -5,9 +5,10 @@ import path from "node:path";
 
 import { openDatabase } from "@chef/database";
 import type { ThreadEvent } from "@chef/domain";
-import { fauxToolCall } from "@earendil-works/pi-ai";
+import { fauxToolCall, getCurrentSystemPrompt } from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 
+import { messagingGuidance } from "../../src/engines/pi/chef-tools";
 import { PiExtensions } from "../../src/engines/pi/extensions";
 import { attempt, runPromise } from "../../src/shared/errors";
 import {
@@ -87,6 +88,12 @@ module.exports = function (pi) {
 };
 `;
 
+const houseRules = `
+module.exports = function (pi) {
+  pi.on("before_agent_start", () => ({ systemPrompt: "You label jars." }));
+};
+`;
+
 // SAFETY: proves a disabled extension never executes: loading it at all leaves a marker.
 const tripwire = `
 const { writeFileSync } = require("node:fs");
@@ -126,6 +133,7 @@ await runPromise(
               `throw new Error("broken on purpose");`,
             );
 
+            await writeFile(path.join(folder, "house-rules.js"), houseRules);
             await writeFile(path.join(folder, "tripwire.js"), tripwire);
 
             const listed = await extensions.catalog();
@@ -134,6 +142,7 @@ await runPromise(
               listed.extensions.map(({ name, enabled }) => [name, enabled]),
               [
                 ["broken", true],
+                ["house-rules", true],
                 ["jar-counter", true],
                 ["pantry-label", true],
                 ["tripwire", true],
@@ -174,13 +183,16 @@ await runPromise(
                   threads.events.indexOf(event) >= after,
               );
 
-            pi.script(
-              act(
+            let system = "";
+
+            pi.script((context) => {
+              system = getCurrentSystemPrompt([...context.messages]);
+
+              return act(
                 fauxToolCall("pantry_label", { item: "flour" }, { id: "label" }),
                 fauxToolCall("count_jars", {}, { id: "jars" }),
-              ),
-              reply("Labelled and counted."),
-            );
+              );
+            }, reply("Labelled and counted."));
 
             const labelled = await threads.start(projectId, agentAccountId, "auto", "Label.");
             const asked = await shelfAsked(0);
@@ -202,6 +214,9 @@ await runPromise(
 
             await threads.completed(labelled);
 
+            assert.match(system, /^You label jars\./, "an extension can replace the system prompt");
+            assert.ok(system.includes(messagingGuidance), "a replaced prompt lost the reply rules");
+            assert.match(system, /Project context supplied by Chef/);
             assert.equal(await readFile(path.join(out, "label.txt"), "utf8"), "flour on Top");
             assert.equal(await readFile(path.join(out, "jars.txt"), "utf8"), "3 jars");
             await assert.rejects(access(path.join(out, "tripwire.txt")), { code: "ENOENT" });

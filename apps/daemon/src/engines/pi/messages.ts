@@ -7,9 +7,10 @@ import {
 } from "@chef/domain";
 import { Data, Option, Schema } from "effect";
 
-import type { EngineEvent, ToolKind } from "../engine";
+import { EngineConnectionLost, type EngineEvent, type ToolKind } from "../engine";
 import { advanceTool, type ToolUpdate } from "../tool-states";
 import { messageToolName } from "./chef-tools";
+import { isConnectionFailure } from "./connection-failure";
 
 export const PiRecord = Schema.StructWithRest(Schema.Struct({ type: Schema.String }), [
   Schema.Record(Schema.String, Schema.Unknown),
@@ -306,7 +307,12 @@ class Step {
         ? PiTurnOutcome.Interrupted()
         : Option.match(failure, {
             onNone: () => PiTurnOutcome.Completed(),
-            onSome: (message) => PiTurnOutcome.Failed({ error: new Error(message) }),
+            onSome: (message) =>
+              PiTurnOutcome.Failed({
+                error: isConnectionFailure(message)
+                  ? new EngineConnectionLost({ message })
+                  : new Error(message),
+              }),
           }),
     );
 

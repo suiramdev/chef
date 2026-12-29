@@ -12,3 +12,4 @@ test-results/
 out/
 .e2e/
 .chef-dev/
+storybook-static/

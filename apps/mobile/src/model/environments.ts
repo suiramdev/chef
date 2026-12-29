@@ -232,6 +232,7 @@ class EnvironmentStore {
   private open(saved: SavedEnvironment, route: EnvironmentRoute): void {
     const connection = new EnvironmentConnection({
       route,
+      accepts: ["plugins-changed"],
       client: { kind: "mobile", version: clientVersion },
       onState: (state, detail) => void this.changed(saved.key, state, detail),
       onPush: (push) => {

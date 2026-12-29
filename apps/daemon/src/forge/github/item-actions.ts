@@ -9,6 +9,8 @@ import { Effect, Match, Schema } from "effect";
 
 import { RepositoryError } from "../../projects/repositories";
 import { PooledForgeCalls } from "../../shared/processes";
+import type { OpenedItem } from "../adapter";
+import { httpsUrl } from "../remote";
 import { mergeMutation } from "./actions";
 import { graphql } from "./graphql";
 import { PullRequestFields, pullRequestFieldList } from "./lookup";
@@ -71,7 +73,7 @@ const WorkflowRuns = Schema.Struct({
   ),
 });
 
-const Created = Schema.Struct({ number: Schema.Int });
+const Created = Schema.Struct({ number: Schema.Int, html_url: Schema.optional(Schema.String) });
 
 const refuse = (message: string) => Effect.fail(new RepositoryError(message));
 
@@ -366,7 +368,9 @@ export function actOnGithubItem(
   );
 }
 
-export function openGithubPullRequest(command: OpenPullRequestCommand) {
+export function openGithubPullRequest(
+  command: OpenPullRequestCommand,
+): Effect.Effect<OpenedItem, unknown> {
   const { hostname, repository }: ForgeRepositoryTarget = command.repository;
 
   return Effect.gen(function* () {
@@ -375,7 +379,7 @@ export function openGithubPullRequest(command: OpenPullRequestCommand) {
     if (command.base === command.head)
       return yield* refuse("Choose two different branches to open a pull request.");
 
-    const { number } = yield* restJson(
+    const { number, html_url: url = null } = yield* restJson(
       Created,
       hostname,
       "POST",
@@ -418,6 +422,6 @@ export function openGithubPullRequest(command: OpenPullRequestCommand) {
       Effect.match(request, { onSuccess: () => [], onFailure: () => [problem] }),
     );
 
-    return { number, problems: problems.flat() };
+    return { number, url: httpsUrl(url), problems: problems.flat() };
   }).pipe(Effect.provideService(PooledForgeCalls, false));
 }

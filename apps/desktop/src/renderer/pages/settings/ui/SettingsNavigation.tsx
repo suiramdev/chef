@@ -1,29 +1,19 @@
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@chef/ui/components/collapsible";
-import {
-  SidebarContent,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
-  SidebarMenu,
-  SidebarMenuAction,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarMenuSub,
-  SidebarMenuSubButton,
-  SidebarMenuSubItem,
-  useSidebar,
-} from "@chef/ui/components/sidebar";
-import { IconArrowLeft } from "@pixilui/icons/react/arrow-left";
-import { IconForward } from "@pixilui/icons/react/forward";
+import { useSidebar } from "@chef/ui/components/sidebar";
+import { IconPuzzle } from "@pixilui/icons/react/puzzle";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState, type ReactElement } from "react";
 
 import { useDesktopState } from "../../../shared/api";
+import { usePluginHost } from "../../../shared/plugins";
 import { forgePages, settingsGroups, settingsItems, type SettingsItem } from "../config/sections";
+import {
+  SettingsNavigationGroup,
+  SettingsNavigationLink,
+  SettingsNavigationPluginLink,
+  SettingsNavigationView,
+  SettingsSubmenuPage,
+  SettingsSubmenuView,
+} from "./SettingsNavigationView";
 
 type SubmenuItem = Extract<SettingsItem, { submenu: string }>;
 
@@ -38,6 +28,11 @@ export function SettingsNavigation({ pathname }: { pathname: string }) {
   const { setOpenMobile } = useSidebar();
   const { view } = useDesktopState();
   const [expanded, setExpanded] = useState<Partial<Record<Submenu, boolean>>>({});
+  const pluginSections = usePluginHost((state) => state.additions.sections.settings);
+  const plugins = [
+    ...new Map(pluginSections.map(({ pluginId, pluginName }) => [pluginId, pluginName])),
+  ];
+
   const close = () => setOpenMobile(false);
 
   // SAFETY: entering a section always reveals its pages, even if the user collapsed them earlier.
@@ -117,126 +112,62 @@ export function SettingsNavigation({ pathname }: { pathname: string }) {
   };
 
   return (
-    <SidebarContent>
-      <SidebarGroup>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              size="sm"
-              tooltip="Exit settings"
-              render={<Link to="/" aria-label="Exit settings" onClick={close} />}
-            >
-              <IconArrowLeft aria-hidden="true" />
-              <span>Settings</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarGroup>
-      <nav aria-label="Settings">
-        {settingsGroups.map((group) => (
-          <SidebarGroup key={group.label}>
-            <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                {group.items.map((item) =>
-                  item.submenu !== null ? (
-                    <SettingsSubmenu
-                      key={item.to}
-                      item={item}
-                      active={inSection(pathname, item.to)}
-                      open={expanded[item.submenu] ?? inSection(pathname, item.to)}
-                      onOpenChange={(open) =>
-                        setExpanded((current) => ({ ...current, [item.submenu]: open }))
-                      }
-                      links={submenus[item.submenu]}
-                      onNavigate={close}
-                    />
-                  ) : (
-                    <SidebarMenuItem key={item.to}>
-                      <SidebarMenuButton
-                        size="sm"
-                        isActive={inSection(pathname, item.to)}
-                        tooltip={item.label}
-                        render={
-                          <Link
-                            to={item.to}
-                            aria-current={inSection(pathname, item.to) ? "page" : undefined}
-                            onClick={close}
-                          />
-                        }
-                      >
-                        <item.icon aria-hidden="true" />
-                        <span>{item.label}</span>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  ),
-                )}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        ))}
-      </nav>
-    </SidebarContent>
-  );
-}
-
-function SettingsSubmenu({
-  item,
-  active,
-  open,
-  onOpenChange,
-  links,
-  onNavigate,
-}: {
-  item: SubmenuItem;
-  active: boolean;
-  open: boolean;
-  onOpenChange(open: boolean): void;
-  links: ReadonlyArray<SubmenuLink>;
-  onNavigate(): void;
-}) {
-  const { state, isMobile } = useSidebar();
-  const showsPages = open && (state === "expanded" || isMobile);
-
-  return (
-    <Collapsible open={open} onOpenChange={onOpenChange} render={<SidebarMenuItem />}>
-      <SidebarMenuButton
-        size="sm"
-        isActive={active && !showsPages}
-        tooltip={item.label}
-        render={
-          <Link
-            to={item.to}
-            aria-current={active && !showsPages ? "page" : undefined}
-            onClick={onNavigate}
-          />
-        }
-      >
-        <item.icon aria-hidden="true" />
-        <span>{item.label}</span>
-      </SidebarMenuButton>
-      <SidebarMenuAction
-        render={<CollapsibleTrigger />}
-        aria-label={`${open ? "Hide" : "Show"} ${item.label} pages`}
-      >
-        <IconForward aria-hidden="true" />
-      </SidebarMenuAction>
-      <CollapsibleContent>
-        <SidebarMenuSub>
-          {links.map(({ key, label, active: current, link }) => (
-            <SidebarMenuSubItem key={key}>
-              <SidebarMenuSubButton
-                size="sm"
-                isActive={current}
-                aria-current={current ? "page" : undefined}
-                render={link}
+    <SettingsNavigationView onExit={close}>
+      {settingsGroups.map((group) => (
+        <SettingsNavigationGroup key={group.label} label={group.label}>
+          {group.items.map((item) =>
+            item.submenu !== null ? (
+              <SettingsSubmenuView
+                key={item.to}
+                label={item.label}
+                icon={<item.icon aria-hidden="true" />}
+                active={inSection(pathname, item.to)}
+                open={expanded[item.submenu] ?? inSection(pathname, item.to)}
+                onOpenChange={(open) =>
+                  setExpanded((current) => ({ ...current, [item.submenu]: open }))
+                }
+                link={<Link to={item.to} onClick={close} />}
               >
-                <span>{label}</span>
-              </SidebarMenuSubButton>
-            </SidebarMenuSubItem>
-          ))}
-        </SidebarMenuSub>
-      </CollapsibleContent>
-    </Collapsible>
+                {submenus[item.submenu].map(({ key, label, active, link }) => (
+                  <SettingsSubmenuPage key={key} label={label} active={active} link={link} />
+                ))}
+              </SettingsSubmenuView>
+            ) : (
+              <SettingsNavigationLink
+                key={item.to}
+                label={item.label}
+                icon={<item.icon aria-hidden="true" />}
+                active={inSection(pathname, item.to)}
+                link={<Link to={item.to} onClick={close} />}
+              />
+            ),
+          )}
+        </SettingsNavigationGroup>
+      ))}
+      {plugins.length > 0 && (
+        <SettingsNavigationGroup label="Plug-ins">
+          {plugins.map(([pluginId, name]) => {
+            const active = pathname === `/settings/plugins/${pluginId}`;
+
+            return (
+              <SettingsNavigationPluginLink
+                key={pluginId}
+                name={name}
+                icon={<IconPuzzle aria-hidden="true" />}
+                active={active}
+                link={
+                  <Link
+                    to="/settings/plugins/$pluginId"
+                    params={{ pluginId }}
+                    aria-current={active ? "page" : undefined}
+                    onClick={close}
+                  />
+                }
+              />
+            );
+          })}
+        </SettingsNavigationGroup>
+      )}
+    </SettingsNavigationView>
   );
 }

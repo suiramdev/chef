@@ -1,0 +1,106 @@
+---
+title: Give agents tools
+description: Add tools and skills that agents can use in their conversations.
+---
+
+Agents in Chef run on [Pi](https://pi.dev), so what you give them is a Pi extension. It can be a package of its own, or one part of a Chef plug-in.
+
+## Add a tool
+
+This example adds a tool to the counter from [Talk to your interface](./plugin-daemon.mdx#talk-to-your-interface). Install what it imports:
+
+```bash
+npm install --save-dev @earendil-works/pi-coding-agent typebox
+```
+
+Then write the extension:
+
+```ts title="src/pi.ts"
+import { connectToChef } from "@usechef/plugin-sdk/pi";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+
+import type { CounterApi } from "./api";
+
+export default function (pi: ExtensionAPI) {
+  const chef = connectToChef<CounterApi>("hello");
+
+  pi.registerTool({
+    name: "add_to_counter",
+    label: "Add to the counter",
+    description: "Add a number to the user's counter, when they ask for it.",
+    parameters: Type.Object({ by: Type.Number() }),
+    async execute(_id, { by }) {
+      const total = await chef.call("add", by);
+
+      return {
+        content: [{ type: "text", text: `The counter is at ${total}.` }],
+        details: undefined,
+      };
+    },
+  });
+}
+```
+
+`"hello"` is the `id` in the `chef` section. Name the file in `package.json`:
+
+```json title="package.json"
+{
+  "files": ["dist", "src"],
+  "pi": { "extensions": ["./src/pi.ts"] }
+}
+```
+
+Agents get the tool in new conversations. The Pi extension has its own switch in the **Installed** tab.
+
+- **Write a clear `description`.** Agents read it to decide when to use the tool.
+- **Return a full sentence.** It's what the agent reads, and what the phone shows.
+- **Choose what the tool may do.** It can call every method of your daemon part, whatever its `access`.
+
+## Show what the tool did
+
+In the interface part, `chef.toolCard` draws the tool's calls in the conversation:
+
+```tsx title="src/app.tsx"
+import { definePlugin } from "@usechef/plugin-sdk/app";
+
+export default definePlugin((chef) => {
+  chef.toolCard({
+    tool: "add_to_counter",
+    component: ({ call }) => <p>{call.output ?? "Counting…"}</p>,
+  });
+});
+```
+
+The card only shows in the desktop app.
+
+## Add a skill
+
+A tool says what it does. A skill says when to use it, and how your tools work together. Write it in `skills/<name>/SKILL.md`:
+
+```md title="skills/counter/SKILL.md"
+---
+name: counter
+description: Keep the user's counter up to date. Use when the user finishes something they count.
+---
+
+Call `add_to_counter` once for each thing the user finished. Tell them the new total.
+```
+
+Then announce the folder from the extension, and add `skills` to `files` in `package.json`:
+
+```ts title="src/pi.ts"
+import { fileURLToPath } from "node:url";
+
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+
+const skills = fileURLToPath(new URL("../skills", import.meta.url));
+
+export default function (pi: ExtensionAPI) {
+  pi.on("resources_discover", () => ({ skillPaths: [skills] }));
+}
+```
+
+## Go further
+
+[Pi extensions in Chef](https://github.com/suiramdev/chef/blob/main/docs/extensions.md) lists the Pi APIs that Chef supports, including commands and model providers.

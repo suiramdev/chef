@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import { Effect } from "effect";
 
 import { attempt, runPromise } from "../src/shared/errors";
-import { externalFlags, onlyExternal } from "./node-externals";
+import { buildDaemon, onlyExternal } from "./node-externals";
 
 const execute = promisify(execFile);
 
@@ -19,13 +19,7 @@ export function runNodeDaemonFixture(fixture: string): Promise<void> {
       (directory) =>
         attempt(async () => {
           const daemon = path.join(directory, "daemon.js");
-          await execute(process.execPath, [
-            "build",
-            fileURLToPath(new URL("../src/index.ts", import.meta.url)),
-            "--target=node",
-            `--outfile=${daemon}`,
-            ...externalFlags(),
-          ]);
+          await buildDaemon(daemon);
 
           const outfile = path.join(directory, `${fixture}.mjs`);
           await execute(process.execPath, [
@@ -54,6 +48,7 @@ export function runNodeDaemonFixture(fixture: string): Promise<void> {
             maxBuffer: 1024 * 1024,
             env: {
               ...process.env,
+              CHEF_TEST_FAKE_GH: fileURLToPath(new URL("./fixtures/fake-gh.mjs", import.meta.url)),
               CHEF_TEST_MARKETPLACE: fileURLToPath(
                 new URL("../../../node_modules/chef-catalog/marketplace", import.meta.url),
               ),

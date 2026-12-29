@@ -75,7 +75,7 @@ const streamAnimation: AnimateOptions = {
 
 // SAFETY: every top-level block of a long reply skips layout and paint while it is off screen, so it only draws what is visible. Shorter replies leave that to their transcript entry: each skipped block is one more element the browser checks for visibility on every frame.
 const offscreenBlocks = "*:offscreen-block";
-const offscreenBlocksFrom = 4000;
+const offscreenBlocksFrom = 20_000;
 
 const isImageSource = Schema.is(Schema.NonEmptyString);
 

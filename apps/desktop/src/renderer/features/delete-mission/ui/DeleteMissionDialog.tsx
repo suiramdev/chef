@@ -1,22 +1,10 @@
-import { plural } from "@chef/client-runtime/plural";
 import type { Mission } from "@chef/domain";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogMedia,
-  AlertDialogTitle,
-} from "@chef/ui/components/alert-dialog";
-import { Button } from "@chef/ui/components/button";
-import { IconDelete } from "@pixilui/icons/react/delete";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { toast } from "sonner";
 
 import { desktop, useBusyMissionIds, userMessage } from "../../../shared/api";
 import { usePendingMissionDeletionsStore } from "../../../shared/model";
+import { DeleteMissionDialogView } from "./DeleteMissionDialogView";
 
 export function DeleteMissionDialog({
   mission,
@@ -49,28 +37,13 @@ export function DeleteMissionDialog({
   }
 
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogMedia>
-            <IconDelete />
-          </AlertDialogMedia>
-          <AlertDialogTitle>Delete “{mission.name}” permanently?</AlertDialogTitle>
-          <AlertDialogDescription>
-            {worktrees > 0
-              ? `Deletes its conversations and any uncommitted changes in the ${plural(worktrees, "worktree")} Chef created for it.`
-              : "Deletes its conversations."}{" "}
-            Branches and your repository checkouts stay on disk. This can’t be undone.
-            {running && " Its running agent and terminals will be stopped."}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <Button type="button" variant="destructive" onClick={remove}>
-            Delete permanently
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <DeleteMissionDialogView
+      name={mission.name}
+      worktrees={worktrees}
+      running={running}
+      open={open}
+      onOpenChange={onOpenChange}
+      onDelete={remove}
+    />
   );
 }

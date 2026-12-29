@@ -19,9 +19,11 @@ import {
   nameList,
 } from "@chef/domain";
 import type { SendAgentMessageCommand, SendMessageCommand } from "@chef/protocol";
+import type { MessageSend } from "@usechef/plugin-sdk/daemon";
 import { Match } from "effect";
 
 import { sameName } from "../agents/agent-manager";
+import { runOperation } from "../plugins/operations";
 import { colleagueLine } from "./agent-service";
 import { encodeHeldRequest } from "./held-request";
 import type { MissionRun, ThreadCallbacks } from "./live-run";
@@ -72,6 +74,15 @@ type Destination =
   | { readonly type: "agent"; readonly bot: Bot }
   | { readonly type: "mission"; readonly mission: Mission; readonly threadId: string };
 
+class MessageStopped extends Error {
+  constructor(
+    readonly text: string,
+    readonly stop: AgentMessageStop,
+  ) {
+    super("Chef stopped this message.");
+  }
+}
+
 const cut = (text: string) =>
   text.length > agentMessageTextLimit
     ? `${text.slice(0, agentMessageTextLimit - 20)}\n\n(Message cut short.)`
@@ -120,21 +131,13 @@ export class AgentMessenger implements AgentMessageDelivery {
     if (target.id === from.bot.id)
       return { type: "refused", text: "That's you. Message another agent." };
 
-    const stop = await this.post({
-      kind: "message",
-      sender: from.bot,
-      originThreadId: from.threadId,
-      destination: { type: "agent", bot: target },
-      text: message,
-      ask,
-      answers: null,
-    });
+    const { text, stop } = await this.send(from, { type: "agent", bot: target }, message, ask);
 
     return {
       type: "delivered",
       target: { type: "agent", botId: target.id, name: target.name },
       targetName: target.name,
-      text: cut(message),
+      text,
       stop,
     };
   }
@@ -178,23 +181,65 @@ export class AgentMessenger implements AgentMessageDelivery {
         text: "This Mission has no agent conversation to post in.",
       };
 
-    const stop = await this.post({
-      kind: "message",
-      sender: from.bot,
-      originThreadId: from.threadId,
-      destination: { type: "mission", mission, threadId: mission.id },
-      text: message,
-      ask: false,
-      answers: null,
-    });
+    const { text, stop } = await this.send(
+      from,
+      { type: "mission", mission, threadId: mission.id },
+      message,
+      false,
+    );
 
     return {
       type: "delivered",
       target: { type: "mission", missionId: mission.id },
       targetName: mission.name,
-      text: cut(message),
+      text,
       stop,
     };
+  }
+
+  private send(
+    from: MessageSender,
+    destination: Destination,
+    message: string,
+    ask: boolean,
+  ): Promise<{ readonly text: string; readonly stop: AgentMessageStop | null }> {
+    const to: MessageSend["to"] =
+      destination.type === "agent"
+        ? { type: "agent", agentId: destination.bot.id }
+        : { type: "mission", missionId: destination.mission.id };
+
+    return runOperation(
+      "message.send",
+      {
+        to,
+        sentBy: { type: "agent", agentId: from.bot.id, missionId: from.missionId },
+        text: cut(message),
+      },
+      async (input) => {
+        const text = cut(input.text);
+        const stop = await this.post({
+          kind: "message",
+          sender: from.bot,
+          originThreadId: from.threadId,
+          destination,
+          text,
+          ask,
+          answers: null,
+        });
+
+        if (stop) throw new MessageStopped(text, stop);
+
+        return text;
+      },
+      () => undefined,
+    ).then(
+      (text) => ({ text, stop: null }),
+      (cause) => {
+        if (cause instanceof MessageStopped) return { text: cause.text, stop: cause.stop };
+
+        throw cause;
+      },
+    );
   }
 
   async collaborated(root: MissionRun, bot: Bot, answer: string): Promise<void> {

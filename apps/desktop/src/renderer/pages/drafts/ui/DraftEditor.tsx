@@ -7,36 +7,23 @@ import {
   type DraftAssist,
   type Project,
 } from "@chef/domain";
-import { Button } from "@chef/ui/components/button";
-import { ComposerWave } from "@chef/ui/components/composer";
-import { Kbd } from "@chef/ui/components/kbd";
-import {
-  MarkdownDocument,
-  type MarkdownDocumentHandle,
-} from "@chef/ui/components/markdown-document";
-import { ScrollArea } from "@chef/ui/components/scroll-area";
-import { Spinner } from "@chef/ui/components/spinner";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
-import { IconAi } from "@pixilui/icons/react/ai";
-import { IconArrowLeft } from "@pixilui/icons/react/arrow-left";
-import { IconArrowUp } from "@pixilui/icons/react/arrow-up";
-import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
-import { IconDelete } from "@pixilui/icons/react/delete";
-import { IconForward } from "@pixilui/icons/react/forward";
-import { IconKnowledge } from "@pixilui/icons/react/knowledge";
-import { Link } from "@tanstack/react-router";
+import type { MarkdownDocumentHandle } from "@chef/ui/components/markdown-document";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { isLaunchable, unwrittenDraftMessage, useLaunchDraft } from "../model/launch";
 import { AskAiBar, type AskAiPhase, type AskAiRequest } from "./AskAiBar";
 import { DeleteDraftDialog } from "./DeleteDraftDialog";
+import {
+  DraftEditorHeaderView,
+  DraftEditorView,
+  DraftHistoryView,
+  type Assist,
+} from "./DraftEditorView";
 
 type Content = { title: string; body: string };
 
 type SaveState = { status: "saved" | "saving" } | { status: "error"; message: string };
-
-type Assist = "idle" | "working" | "landed";
 
 export type DraftEditorHandle = {
   launch(): void;
@@ -44,8 +31,6 @@ export type DraftEditorHandle = {
 };
 
 const saveDelay = 500;
-
-const askShortcut = navigator.platform.startsWith("Mac") ? "⌘J" : "Ctrl+J";
 
 function contentOf(title: string, body: string): Content {
   return { title: title.trim() || defaultDraftTitle, body };
@@ -399,204 +384,88 @@ export function DraftEditor({
       : "idle";
 
   return (
-    <div
-      className="flex min-h-0 flex-1 flex-col"
-      onKeyDown={(event) => {
-        if (event.key.toLowerCase() !== "j" || !(event.metaKey || event.ctrlKey)) return;
-        event.preventDefault();
-        openAsk();
+    <DraftEditorView
+      headingRef={headingRef}
+      documentRef={editor}
+      heading={shownTitle}
+      title={title}
+      titleLimit={draftTitleLimit}
+      titlePlaceholder={defaultDraftTitle}
+      titleAssist={titleAssist}
+      focusTitle={fresh}
+      error={
+        launchError ?? (save.status === "error" ? `Couldn’t save. ${save.message}` : undefined)
+      }
+      initialBody={draft.body}
+      assist={assist}
+      onAsk={openAsk}
+      onTitleChange={(next) => {
+        changeTitle(next);
+        schedule(next, body);
       }}
-    >
-      <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border/60 px-3">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="lg:hidden"
-          aria-label="Back to drafts"
-          onClick={onClose}
-        >
-          <IconArrowLeft aria-hidden="true" />
-        </Button>
-        <nav
-          aria-label="Breadcrumb"
-          className="flex min-w-0 flex-1 items-center gap-1 px-1 text-sm text-muted-foreground"
-        >
-          <IconKnowledge aria-hidden="true" className="size-4 shrink-0" />
-          <span className="max-w-40 truncate">{project.name}</span>
-          <IconForward aria-hidden="true" className="size-3.5 shrink-0" />
-          <span aria-current="page" className="truncate text-foreground">
-            {shownTitle}
-          </span>
-        </nav>
-        <span role="status" className="px-2 text-xs text-muted-foreground tabular-nums">
-          {save.status === "saving" ? "Saving…" : save.status === "saved" ? "Saved" : ""}
-        </span>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-keyshortcuts={askShortcut === "⌘J" ? "Meta+J" : "Control+J"}
-                disabled={working}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={openAsk}
-              >
-                <IconAi aria-hidden="true" />
-                Ask AI
-              </Button>
-            }
+      onTitleBlur={() => void flush()}
+      onBodyChange={(next) => {
+        setBody(next);
+
+        if (echo.current) {
+          echo.current = false;
+
+          return;
+        }
+
+        setLaunchError(undefined);
+        schedule(latestTitle.current, next);
+      }}
+      onFocusBody={(position) => editor.current?.focus(position)}
+      header={
+        <DraftEditorHeaderView
+          projectName={project.name}
+          title={shownTitle}
+          save={save.status}
+          working={working}
+          launching={launching}
+          launchable={!launching && !working && view.status === "ready"}
+          onClose={onClose}
+          onAsk={openAsk}
+          onLaunch={() => void launch()}
+          onDelete={() => setConfirmDelete(true)}
+        />
+      }
+      history={
+        <DraftHistoryView
+          edited={ago(draft.updatedAt, now)}
+          launched={draft.launchedAt ? ago(draft.launchedAt, now) : undefined}
+          missionId={launchedMission?.id}
+          missionName={launchedMission?.name}
+        />
+      }
+      askBar={
+        shownAsk && (
+          <AskAiBar
+            phase={phase}
+            instruction={job?.instruction ?? ""}
+            selection={shownAsk.selection}
+            project={project}
+            assistant={assistantChoice}
+            onAssistantChange={setAssistant}
+            onRun={(request) => void runAi(request)}
+            onStop={stopAi}
+            onDismissError={dismissError}
+            onUndo={undoAi}
+            onClose={closeAsk}
           />
-          <TooltipContent>
-            Rewrite the selection or the whole draft <Kbd>{askShortcut}</Kbd>
-          </TooltipContent>
-        </Tooltip>
-        <Button
-          size="sm"
-          disabled={launching || working || view.status !== "ready"}
-          onClick={() => void launch()}
-        >
-          {launching ? <Spinner /> : <IconArrowUp aria-hidden="true" />}
-          Launch
-        </Button>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={`Delete draft ${shownTitle}`}
-                onClick={() => setConfirmDelete(true)}
-              >
-                <IconDelete aria-hidden="true" />
-              </Button>
-            }
-          />
-          <TooltipContent>Delete draft</TooltipContent>
-        </Tooltip>
-      </header>
-
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="flex min-h-full flex-col">
-          <article className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-14 pt-14 pb-12">
-            <h2 ref={headingRef} tabIndex={-1} className="sr-only">
-              {shownTitle}
-            </h2>
-            <div
-              data-slot="assist-field"
-              data-assist={titleAssist === "idle" ? undefined : titleAssist}
-              className="relative -mx-4 -my-2 rounded-2xl px-4 py-2"
-            >
-              <input
-                data-slot="assist-field-input"
-                aria-label="Title"
-                aria-busy={titleAssist === "working" || undefined}
-                readOnly={working}
-                value={title}
-                maxLength={draftTitleLimit}
-                placeholder={defaultDraftTitle}
-                autoFocus={fresh}
-                onChange={(event) => {
-                  changeTitle(event.target.value);
-                  schedule(event.target.value, body);
-                }}
-                onBlur={() => void flush()}
-                onKeyDown={(event) => {
-                  if (event.key !== "Enter" && event.key !== "ArrowDown") return;
-                  event.preventDefault();
-                  editor.current?.focus();
-                }}
-                className="w-full bg-transparent text-4xl leading-tight font-semibold tracking-tight text-foreground outline-none placeholder:text-muted-foreground/40"
-              />
-              <ComposerWave state={titleAssist} />
-            </div>
-            <p className="mt-3 mb-8 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-              <span>{`Edited ${ago(draft.updatedAt, now)}`}</span>
-              {draft.launchedAt && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>{`Launched ${ago(draft.launchedAt, now)}`}</span>
-                  {launchedMission && (
-                    <Link
-                      to="/missions/$missionId"
-                      params={{ missionId: launchedMission.id }}
-                      className="inline-flex items-center gap-0.5 rounded-sm text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      {`Open “${launchedMission.name}”`}
-                      <IconArrowUpRight aria-hidden="true" className="size-3.5" />
-                    </Link>
-                  )}
-                </>
-              )}
-            </p>
-
-            {(save.status === "error" || launchError) && (
-              <p role="alert" className="mb-4 text-sm text-destructive">
-                {launchError ?? (save.status === "error" && `Couldn’t save. ${save.message}`)}
-              </p>
-            )}
-
-            <MarkdownDocument
-              ref={editor}
-              defaultValue={draft.body}
-              assist={assist}
-              onAsk={openAsk}
-              askShortcut={askShortcut}
-              onChange={(next) => {
-                setBody(next);
-
-                if (echo.current) {
-                  echo.current = false;
-
-                  return;
-                }
-
-                setLaunchError(undefined);
-                schedule(latestTitle.current, next);
-              }}
-              placeholder={`Describe the feature. Type / for blocks, ${askShortcut} to ask AI.`}
-              aria-label="Draft"
-            />
-            <div
-              aria-hidden="true"
-              className="min-h-24 flex-1 cursor-text"
-              onMouseDown={(event) => {
-                event.preventDefault();
-                editor.current?.focus("end");
-              }}
-            />
-          </article>
-
-          {shownAsk && (
-            <div className="pointer-events-none sticky bottom-0 z-30 px-6 pb-6">
-              <div className="pointer-events-auto mx-auto w-full max-w-2xl">
-                <AskAiBar
-                  phase={phase}
-                  instruction={job?.instruction ?? ""}
-                  selection={shownAsk.selection}
-                  project={project}
-                  assistant={assistantChoice}
-                  onAssistantChange={setAssistant}
-                  onRun={(request) => void runAi(request)}
-                  onStop={stopAi}
-                  onDismissError={dismissError}
-                  onUndo={undoAi}
-                  onClose={closeAsk}
-                />
-              </div>
-            </div>
-          )}
-        </div>
-      </ScrollArea>
-
-      <DeleteDraftDialog
-        draft={draft}
-        title={shownTitle}
-        open={confirmDelete}
-        onOpenChange={setConfirmDelete}
-        onDeleting={discard}
-        onDeleted={onDeleted}
-      />
-    </div>
+        )
+      }
+      dialog={
+        <DeleteDraftDialog
+          draft={draft}
+          title={shownTitle}
+          open={confirmDelete}
+          onOpenChange={setConfirmDelete}
+          onDeleting={discard}
+          onDeleted={onDeleted}
+        />
+      }
+    />
   );
 }

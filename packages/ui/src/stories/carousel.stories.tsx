@@ -11,13 +11,30 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useEffect, useState, type ComponentProps } from "react";
 import { expect, userEvent, waitFor } from "storybook/test";
 
-const tips = [
-  { title: "Plan", body: "Write down the goal before you start." },
-  { title: "Draft", body: "Sketch a first version quickly." },
-  { title: "Review", body: "Read it again with fresh eyes." },
-  { title: "Refine", body: "Keep what works, cut the rest." },
-  { title: "Share", body: "Ask someone for feedback." },
-] as const;
+const titles = ["Plan", "Draft", "Review", "Refine", "Share"];
+
+function Tip({
+  title,
+  vertical,
+  children,
+}: {
+  title: string;
+  vertical: boolean;
+  children: string;
+}) {
+  return (
+    <CarouselItem aria-label={`${titles.indexOf(title) + 1} of ${titles.length}`}>
+      <Card className={vertical ? "h-44" : "aspect-square"}>
+        <CardContent className="flex h-full flex-col items-center justify-center text-center">
+          <div className="flex flex-col items-center gap-2">
+            <span className="text-2xl font-semibold">{title}</span>
+            <span className="text-sm text-muted-foreground">{children}</span>
+          </div>
+        </CardContent>
+      </Card>
+    </CarouselItem>
+  );
+}
 
 function Tips({ orientation = "horizontal" }: ComponentProps<typeof Carousel>) {
   const [api, setApi] = useState<CarouselApi>();
@@ -50,24 +67,27 @@ function Tips({ orientation = "horizontal" }: ComponentProps<typeof Carousel>) {
         className="w-64"
       >
         <CarouselContent className={vertical ? "h-48" : undefined}>
-          {tips.map((tip, index) => (
-            <CarouselItem key={tip.title} aria-label={`${index + 1} of ${tips.length}`}>
-              <Card className={vertical ? "h-44" : "aspect-square"}>
-                <CardContent className="flex h-full flex-col items-center justify-center text-center">
-                  <div className="flex flex-col items-center gap-2">
-                    <span className="text-2xl font-semibold">{tip.title}</span>
-                    <span className="text-sm text-muted-foreground">{tip.body}</span>
-                  </div>
-                </CardContent>
-              </Card>
-            </CarouselItem>
-          ))}
+          <Tip title="Plan" vertical={vertical}>
+            Write down the goal before you start.
+          </Tip>
+          <Tip title="Draft" vertical={vertical}>
+            Sketch a first version quickly.
+          </Tip>
+          <Tip title="Review" vertical={vertical}>
+            Read it again with fresh eyes.
+          </Tip>
+          <Tip title="Refine" vertical={vertical}>
+            Keep what works, cut the rest.
+          </Tip>
+          <Tip title="Share" vertical={vertical}>
+            Ask someone for feedback.
+          </Tip>
         </CarouselContent>
         <CarouselPrevious />
         <CarouselNext />
       </Carousel>
       <p role="status" className="text-sm text-muted-foreground">
-        Slide {current + 1} of {tips.length}: {tips[current]?.title}
+        Slide {current + 1} of {titles.length}: {titles[current]}
       </p>
     </div>
   );

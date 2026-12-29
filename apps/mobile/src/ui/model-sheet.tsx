@@ -2,16 +2,11 @@ import type { ModelTraits, VisibleModel } from "@chef/client-runtime/agent-model
 import { effortLabels, supportedTraits } from "@chef/client-runtime/agent-models";
 import type { EffortLevel } from "@chef/domain";
 import { useState } from "react";
-import { View } from "react-native";
 
 import { type ModelCatalog, modelLabel, providerIdOf } from "../model/models";
-import { Chip, ChipStrip } from "./controls";
-import { Loading, Problem } from "./feedback";
-import { SearchField } from "./field";
-import { Icon } from "./icon";
-import { Group, Note, Row, SectionHeader } from "./list";
-import { ProviderLogo } from "./provider-logo";
-import { Sheet } from "./sheet";
+import { Chip } from "./controls";
+import { Row } from "./list";
+import { ModelRowView, ModelSheetView } from "./model-sheet-view";
 
 export type ModelChoice = { readonly model: string | null; readonly traits: ModelTraits };
 
@@ -54,10 +49,12 @@ export function ModelSheet({
     onChange({ model: choice.model, traits: { effort, auto } });
 
   return (
-    <Sheet open={open} title={title} onClose={onClose}>
-      {levels.length > 0 ? (
-        <>
-          <ChipStrip>
+    <ModelSheetView
+      open={open}
+      title={title}
+      efforts={
+        levels.length > 0 ? (
+          <>
             <Chip
               label="Default"
               active={!choice.traits.auto && choice.traits.effort === null}
@@ -78,49 +75,45 @@ export function ModelSheet({
                 onPress={() => setEffort(level)}
               />
             ))}
-          </ChipStrip>
-          <Note>
-            {choice.traits.auto
-              ? "Auto picks the effort from what you ask."
-              : "How long the model thinks before it answers."}
-          </Note>
-        </>
+          </>
+        ) : null
+      }
+      auto={choice.traits.auto}
+      searchable={models.length > 6}
+      query={query}
+      onQuery={setQuery}
+      problem={models.length === 0 ? catalog.error : null}
+      onRetry={() => void catalog.refresh()}
+      loading={catalog.loading}
+      empty={
+        !catalog.loading && shown.length === 0 && !catalog.error
+          ? needle
+            ? "No models match"
+            : "No models available"
+          : null
+      }
+      onClose={onClose}
+    >
+      {allowDefault && needle === "" ? (
+        <Row
+          icon="model"
+          title="Default"
+          detail={modelLabel(catalog, null)}
+          trail={choice.model === null ? "check" : undefined}
+          onPress={() => pick(null)}
+        />
       ) : null}
-      {models.length > 6 ? (
-        <SearchField value={query} onChangeText={setQuery} placeholder="Search models" />
-      ) : (
-        <View style={{ height: 8 }} />
-      )}
-      {catalog.error && models.length === 0 ? (
-        <Problem message={catalog.error} onRetry={() => void catalog.refresh()} />
-      ) : null}
-      {catalog.loading ? <Loading label="Loading models" /> : null}
-      <Group>
-        {allowDefault && needle === "" ? (
-          <Row
-            icon="model"
-            title="Default"
-            detail={modelLabel(catalog, null)}
-            trail={choice.model === null ? "check" : undefined}
-            onPress={() => pick(null)}
-          />
-        ) : null}
-        {shown.map((model) => (
-          <Row
-            key={model.id}
-            media={<ProviderLogo provider={providerIdOf(model.id)} />}
-            title={model.name}
-            detail={model.description || providerIdOf(model.id)}
-            detailLines={1}
-            control={model.favorite ? <Icon icon="star" size={17} /> : undefined}
-            trail={choice.model === model.id ? "check" : undefined}
-            onPress={() => pick(model.id)}
-          />
-        ))}
-      </Group>
-      {!catalog.loading && shown.length === 0 && !catalog.error ? (
-        <SectionHeader title={needle ? "No models match" : "No models available"} />
-      ) : null}
-    </Sheet>
+      {shown.map((model) => (
+        <ModelRowView
+          key={model.id}
+          name={model.name}
+          detail={model.description || providerIdOf(model.id)}
+          provider={providerIdOf(model.id)}
+          favorite={model.favorite}
+          chosen={choice.model === model.id}
+          onPress={() => pick(model.id)}
+        />
+      ))}
+    </ModelSheetView>
   );
 }

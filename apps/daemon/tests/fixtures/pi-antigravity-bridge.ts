@@ -259,7 +259,15 @@ await runPromise(
             );
 
             assert.ok(!first.some(({ resumed, forked }) => resumed ?? forked));
-            assert.ok(!first.some(({ prompt }) => prompt?.includes("## Talking to the user")));
+            const opening = first.find(({ prompt }) => prompt !== undefined)?.prompt ?? "";
+
+            assert.match(opening, /Project context supplied by Chef/);
+            assert.ok(opening.includes(repository.repositoryPath));
+            assert.ok(
+              !first.some(({ prompt }) => /only way to talk|only by calling/.test(prompt ?? "")),
+              "agy was told to reply with a tool it doesn't have",
+            );
+
             assert.ok(first.some(({ steered }) => steered?.includes("Keep the lid on")));
             assert.deepEqual(
               first.flatMap(({ tool, decision }) => (tool ? [[tool, decision]] : [])),

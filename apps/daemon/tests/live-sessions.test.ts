@@ -72,3 +72,62 @@ test("a kept session reopens when the run's skill scope or agent tools change", 
 
   await sessions.close();
 });
+
+test("idle sessions close largest first once their transcripts outgrow the limit, after compacting", async () => {
+  const steps: string[] = [];
+  const sizes: Record<string, number> = { broth: 30, feast: 80, salad: 15 };
+  const driver: EngineDriver = {
+    ...piDriver,
+    openSession: (input) =>
+      Effect.gen(function* () {
+        const name = input.workspace.cwd;
+
+        yield* Effect.addFinalizer(() => Effect.sync(() => steps.push(`close ${name}`)));
+
+        return {
+          ...idleSession,
+          transcriptBytes: Effect.succeed(sizes[name] ?? 0),
+          compactIdle: Effect.sync(() => {
+            steps.push(`compact ${name}`);
+
+            return false;
+          }),
+        };
+      }),
+  };
+
+  const sessions = new LiveSessions({ idleTranscriptBytes: 50 });
+  // SAFETY: the fingerprint reads only the account id, and the fake driver never touches Pi.
+  const pi = { agentAccountId: "account" } as PiAccountRuntime;
+
+  const run = (name: string) =>
+    runPromise(
+      Effect.scoped(
+        Effect.asVoid(
+          sessions.lease({ threadId: name, missionId: name }, driver, {
+            pi,
+            environment: {},
+            workspace: { cwd: name },
+            options: { model: null, effort: null },
+            resume: Option.none(),
+          }),
+        ),
+      ),
+    );
+
+  const until = async (step: string) => {
+    while (!steps.includes(step)) await new Promise((resolve) => setImmediate(resolve));
+  };
+
+  await run("broth");
+  await run("feast");
+  await until("close feast");
+  await run("salad");
+  await until("compact salad");
+
+  expect(steps).toEqual(["compact broth", "compact feast", "close feast", "compact salad"]);
+
+  await sessions.close();
+
+  expect(steps.slice(4).sort()).toEqual(["close broth", "close salad"]);
+});

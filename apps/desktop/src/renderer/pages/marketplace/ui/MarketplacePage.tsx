@@ -6,27 +6,16 @@ import {
   skillMatches,
 } from "@chef/client-runtime/marketplace-entries";
 import type { MarketplaceCatalog } from "@chef/domain";
-import { Button } from "@chef/ui/components/button";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@chef/ui/components/empty";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@chef/ui/components/input-group";
-import { Tabs, TabsList, TabsTrigger } from "@chef/ui/components/tabs";
-import { IconSearch } from "@pixilui/icons/react/search";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
 
-import { useDesktopState } from "../../../shared/api";
+import { desktop, useDesktopState } from "../../../shared/api";
 import type { SectionSearch } from "../lib/search";
 import { hosted, ready, useMarketplaceStore } from "../model/store";
 import { AgentEntry } from "./AgentEntry";
 import { ConnectorEntry } from "./ConnectorEntry";
 import { EntrySection, Loaded } from "./MarketplaceLayout";
+import { MarketplacePageView, NothingFoundView } from "./MarketplacePageView";
 import { PluginEntry } from "./PluginEntry";
 import { SkillEntryRow } from "./SkillEntryRow";
 
@@ -49,7 +38,7 @@ const sections: Record<Section, { title: string; description: string }> = {
   plugins: {
     title: "Plug-ins",
     description:
-      "Tools, commands and model providers for every new conversation. They run with your permissions, so only add ones you trust.",
+      "Changes to Chef’s interface, and tools, commands and model providers for every new conversation. They run with your permissions, so only add ones you trust.",
   },
 };
 
@@ -73,6 +62,8 @@ export function useMarketplaceData() {
     if (view.status !== "ready") return;
     useMarketplaceStore.getState().refreshSkills();
     useMarketplaceStore.getState().refreshPlugins();
+
+    return desktop.onPluginsChanged(() => useMarketplaceStore.getState().refreshPlugins());
   }, [view.status]);
 }
 
@@ -97,9 +88,6 @@ export function MarketplacePage({
   const { searched, retryCatalog } = useMarketplaceStore.getState();
   const { title, description } = sections[section];
   const tab = search.view ?? "browse";
-  const searchLabel =
-    tab === "browse" ? "Search the Marketplace" : `Search installed ${title.toLowerCase()}`;
-
   const typed = query.trim();
 
   useEffect(() => {
@@ -111,72 +99,40 @@ export function MarketplacePage({
   }, [section, tab]);
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-6 pt-10 pb-16 sm:pt-12">
-      <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
-      <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>
-      <div className="mt-6 flex flex-wrap items-center gap-3">
-        <Tabs
-          value={tab}
-          onValueChange={(next) =>
-            void navigate({
-              to: `/marketplace/${section}`,
-              search: next === "installed" ? { view: "installed" } : {},
-              replace: true,
-            })
-          }
+    <MarketplacePageView
+      title={title}
+      description={description}
+      tab={tab}
+      onTabChange={(next) =>
+        void navigate({
+          to: `/marketplace/${section}`,
+          search: next === "installed" ? { view: "installed" } : {},
+          replace: true,
+        })
+      }
+      installedCount={installedCount}
+      query={query}
+      onQueryChange={searched}
+      add={add}
+    >
+      {tab === "installed" ? (
+        installed(typed)
+      ) : (
+        <Loaded
+          resource={section === "connectors" ? catalog : hosted(catalog)}
+          title="Couldn’t load the Marketplace"
+          retry={retryCatalog}
         >
-          <TabsList aria-label={title}>
-            <TabsTrigger value="browse">Browse</TabsTrigger>
-            <TabsTrigger value="installed">
-              Installed
-              {installedCount !== undefined && (
-                <span className="tabular-nums">{installedCount}</span>
-              )}
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
-        <InputGroup className="min-w-48 flex-1">
-          <InputGroupAddon>
-            <IconSearch aria-hidden="true" />
-          </InputGroupAddon>
-          <InputGroupInput
-            type="text"
-            role="searchbox"
-            value={query}
-            spellCheck={false}
-            aria-label={searchLabel}
-            placeholder={searchLabel}
-            onChange={(event) => searched(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape" && query) {
-                event.preventDefault();
-                searched("");
-              }
-            }}
-          />
-        </InputGroup>
-        {add}
-      </div>
-      <div className="mt-6 space-y-8">
-        {tab === "installed" ? (
-          installed(typed)
-        ) : (
-          <Loaded
-            resource={section === "connectors" ? catalog : hosted(catalog)}
-            title="Couldn’t load the Marketplace"
-            retry={retryCatalog}
-          >
-            {(value) =>
-              typed ? (
-                <SearchResults catalog={value} query={typed} section={section} />
-              ) : (
-                browse(value)
-              )
-            }
-          </Loaded>
-        )}
-      </div>
-    </div>
+          {(value) =>
+            typed ? (
+              <SearchResults catalog={value} query={typed} section={section} />
+            ) : (
+              browse(value)
+            )
+          }
+        </Loaded>
+      )}
+    </MarketplacePageView>
   );
 }
 
@@ -249,26 +205,10 @@ export function NothingFound({
   hint?: string;
 }) {
   return (
-    <div className="rounded-lg border border-dashed">
-      <Empty>
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <IconSearch />
-          </EmptyMedia>
-          <EmptyTitle>Nothing matches “{query}”</EmptyTitle>
-          <EmptyDescription>{hint}</EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => useMarketplaceStore.getState().searched("")}
-          >
-            Clear search
-          </Button>
-        </EmptyContent>
-      </Empty>
-    </div>
+    <NothingFoundView
+      query={query}
+      hint={hint}
+      onClear={() => useMarketplaceStore.getState().searched("")}
+    />
   );
 }

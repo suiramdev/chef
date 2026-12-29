@@ -25,6 +25,20 @@ Tell an agent what to do differently in its own chat, and it can save the lesson
 
 Agents don't save lessons inside missions.
 
+## Give an agent a password or an API key
+
+Don't paste secrets in the chat. When an agent needs one, it asks you in a secure form that says what it's for. Even in **Auto** and **YOLO** approval modes, it waits for you.
+
+1. Enter the secret in the form.
+2. Choose who can use it: only this agent, or all agents.
+3. Click **Save**. To refuse, click **Deny**.
+
+The agent never sees what you enter. It refers to the secret by name, and Chef passes it to the commands that need it. If a command prints it, Chef shows `[hidden: NAME]` instead.
+
+This protects against accidental leaks. An agent you give a secret to can still send it somewhere in a command, so only give it to agents you trust, and choose a key with limited access when the service offers one.
+
+To save a secret before an agent asks, go to **Settings > Credentials** and click **Add credential**. You can share it with all agents or only the ones you choose. The variable name is how agents refer to it, like `STRIPE_API_KEY`. You can also edit and delete your saved secrets there. When you edit one, leave the value empty to keep the saved one. Chef never shows their values again.
+
 ## Work with several agents
 
 - **Ask for a second opinion.** Type `@` and an agent's name in a mission. It can read the work and answer, but it can't run commands or edit files.

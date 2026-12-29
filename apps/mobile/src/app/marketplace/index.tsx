@@ -15,20 +15,33 @@ import {
   skillsInstall,
 } from "@chef/client-runtime/marketplace-entries";
 import { packageName } from "@chef/client-runtime/pi-package-name";
-import { Image } from "expo-image";
 import { router } from "expo-router";
 import { type ReactNode, useState } from "react";
-import { StyleSheet, View } from "react-native";
 
 import { ConnectorSheet, PluginSheet, SkillSheet } from "../../marketplace/add-sheet";
+import {
+  examplePill,
+  partNames,
+  partsOf,
+  pluginOf,
+  pluginPill,
+  unlistedPlugins,
+} from "../../marketplace/plugin-state";
+import { SafeModeBanner } from "../../marketplace/safe-mode";
 import { type Section, serverState, useMarketplace } from "../../marketplace/use-marketplace";
+import {
+  ConnectorLogoView,
+  MarketGroupView,
+  MarketItemView,
+  MarketStatusView,
+  MarketView,
+  OldCatalogView,
+} from "../../screens/marketplace/index-view";
 import { type ServerPage, ServerPageScreen } from "../../settings/server-page";
 import { AvatarImage, BotAvatar } from "../../ui/avatar";
-import { Button, Chip, ChipStrip, TabStrip } from "../../ui/controls";
-import { Banner, Empty, Loading, Pill, Problem, type Tone } from "../../ui/feedback";
-import { SearchField } from "../../ui/field";
+import { Chip } from "../../ui/controls";
+import type { Tone } from "../../ui/feedback";
 import { Icon } from "../../ui/icon";
-import { PlainRows, Row, SectionHeader } from "../../ui/list";
 
 type Item = {
   readonly id: string;
@@ -39,13 +52,7 @@ type Item = {
   readonly installed: boolean;
   readonly category: string | null;
   readonly found: boolean;
-};
-
-const nouns: Record<Section, string> = {
-  agents: "agents",
-  skills: "skills",
-  connectors: "connectors",
-  plugins: "plug-ins",
+  readonly bundled?: boolean;
 };
 
 const added = { label: "Added", tone: "neutral" } as const;
@@ -57,14 +64,11 @@ function Market({ environment, snapshot, editable }: ServerPage) {
   const [only, setOnly] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
-  const { catalog, skills, plugins, servers } = market;
+  const { catalog, skills, plugins, servers, safeMode } = market;
+  const allOff = safeMode !== null;
 
   if (!catalog)
-    return market.error ? (
-      <Problem message={market.error} onRetry={() => void market.refresh()} />
-    ) : (
-      <Loading label="Loading the Marketplace" />
-    );
+    return <MarketStatusView error={market.error} onRetry={() => void market.refresh()} />;
 
   const search = query.trim();
   const found = (test: boolean) => search === "" || test;
@@ -156,11 +160,7 @@ function Market({ environment, snapshot, editable }: ServerPage) {
           id: connector.slug,
           title: connector.name,
           detail: connector.summary,
-          media: connector.logo ? (
-            <Image source={connector.logo} style={styles.logo} contentFit="contain" />
-          ) : (
-            icon("tool")
-          ),
+          media: connector.logo ? <ConnectorLogoView source={connector.logo} /> : icon("tool"),
           state: server?.connector?.update ? update : serverState(server),
           installed: server !== undefined,
           category: connector.category,
@@ -183,35 +183,44 @@ function Market({ environment, snapshot, editable }: ServerPage) {
     plugins: () => [
       ...catalog.plugins.map((plugin) => {
         const { installed, pkg } = pluginState(plugin, plugins);
+        const own = pluginOf(plugins, pkg);
 
         return {
           id: plugin.slug,
-          title: plugin.slug,
+          title: plugin.name ?? plugin.slug,
           detail: plugin.summary,
           media: icon("artifact"),
-          state: pkg?.updateAvailable ? update : installed ? added : null,
+          state: installed
+            ? pluginPill(own, { allOff, updateAvailable: pkg?.updateAvailable })
+            : plugin.example
+              ? examplePill
+              : null,
           installed,
           category: null,
           found: found(pluginMatches(search, plugin)),
         };
       }),
-      ...(plugins?.packages ?? [])
-        .filter(
-          (pkg) =>
-            !catalog.plugins.some(
-              (plugin) => packageName(plugin.source) === packageName(pkg.source),
-            ),
-        )
-        .map((pkg) => ({
-          id: `package:${pkg.source}`,
-          title: packageName(pkg.source),
-          detail: pkg.source,
+      ...unlistedPlugins(plugins, catalog.plugins).map(({ id, plugin, pkg }) => {
+        const title = plugin?.name ?? packageName(pkg?.source ?? "");
+        const extensions =
+          plugins?.extensions.filter((extension) => pkg && extension.source === pkg.source) ?? [];
+
+        return {
+          id,
+          title,
+          detail: plugin
+            ? [...partsOf(plugin, extensions).map((part) => partNames[part]), plugin.version]
+                .filter(Boolean)
+                .join(" · ")
+            : (pkg?.source ?? ""),
           media: icon("artifact"),
-          state: pkg.updateAvailable ? update : added,
+          state: pluginPill(plugin, { allOff, updateAvailable: pkg?.updateAvailable }),
           installed: true,
           category: null,
-          found: found(matches(search, pkg.source)),
-        })),
+          found: found(matches(search, title, pkg?.source ?? "")),
+          bundled: plugin?.bundled,
+        };
+      }),
     ],
   };
 
@@ -228,128 +237,39 @@ function Market({ environment, snapshot, editable }: ServerPage) {
   );
 
   const groups =
-    only === null && section !== "plugins"
+    section === "plugins"
       ? [
-          ...categories.map(({ slug, label }) => ({
-            title: label,
-            items: shown.filter((item) => item.category === slug),
-          })),
-          {
-            title: "On this server",
-            items: shown.filter(
-              (item) => !categories.some((category) => category.slug === item.category),
-            ),
-          },
+          { title: "", items: shown.filter((item) => !item.bundled) },
+          { title: "Comes with Chef", items: shown.filter((item) => item.bundled) },
         ]
-      : [{ title: "", items: shown }];
+      : only === null
+        ? [
+            ...categories.map(({ slug, label }) => ({
+              title: label,
+              items: shown.filter((item) => item.category === slug),
+            })),
+            {
+              title: "On this server",
+              items: shown.filter(
+                (item) => !categories.some((category) => category.slug === item.category),
+              ),
+            },
+          ]
+        : [{ title: "", items: shown }];
 
   return (
-    <>
-      <TabStrip<Section>
-        active={section}
-        onChange={(next) => {
-          setSection(next);
-          setOnly(null);
-        }}
-        tabs={[
-          { id: "agents", label: "Agents" },
-          { id: "skills", label: "Skills" },
-          { id: "connectors", label: "Connectors" },
-          { id: "plugins", label: "Plug-ins" },
-        ]}
-      />
-      <SearchField value={query} onChangeText={setQuery} placeholder={`Search ${nouns[section]}`} />
-      <ChipStrip>
-        <Chip
-          label="Installed"
-          count={all.filter((item) => item.installed).length}
-          active={only === "installed"}
-          onPress={() => setOnly(only === "installed" ? null : "installed")}
-        />
-        {categories.map(({ slug, label }) => (
-          <Chip
-            key={slug}
-            label={label}
-            active={only === `in:${slug}`}
-            onPress={() => setOnly(only === `in:${slug}` ? null : `in:${slug}`)}
-          />
-        ))}
-      </ChipStrip>
-      {catalog.hosted === "unavailable" ? (
-        <View style={styles.banner}>
-          <Banner
-            icon="wifi-off"
-            title="Showing what came with Chef"
-            detail="The server couldn’t load the latest catalog."
-            action={
-              <Button
-                label="Retry"
-                size="sm"
-                tone="secondary"
-                busy={market.pending === "retry"}
-                onPress={() =>
-                  void market.run("retry", { type: "marketplace", retry: true }, "marketplace")
-                }
-              />
-            }
-          />
-        </View>
-      ) : null}
-      {shown.length === 0 ? (
-        <Empty icon="store" title={`No ${nouns[section]} match`} />
-      ) : (
-        groups.map((group) =>
-          group.items.length === 0 ? null : (
-            <View key={group.title}>
-              {group.title ? <SectionHeader title={group.title} /> : null}
-              <PlainRows>
-                {group.items.map((item) => (
-                  <Row
-                    key={item.id}
-                    media={<View style={styles.media}>{item.media}</View>}
-                    title={item.title}
-                    detail={item.detail}
-                    detailLines={2}
-                    control={
-                      item.state ? (
-                        <Pill label={item.state.label} tone={item.state.tone} />
-                      ) : undefined
-                    }
-                    onPress={() =>
-                      item.id.startsWith("bot:")
-                        ? router.push({
-                            pathname: "/env/[environmentId]/agent/[botId]/profile",
-                            params: {
-                              environmentId: environment.environmentId ?? environment.key,
-                              botId: item.id.slice("bot:".length),
-                            },
-                          })
-                        : router.push({
-                            pathname: "/marketplace/entry",
-                            params: { section, id: item.id },
-                          })
-                    }
-                  />
-                ))}
-              </PlainRows>
-            </View>
-          ),
-        )
-      )}
-      {editable ? (
-        <View style={styles.add}>
-          <Button
-            label={
-              {
-                agents: "Create an agent",
-                skills: "Add your own skill",
-                connectors: "Add your own connector",
-                plugins: "Add your own plug-in",
-              }[section]
-            }
-            icon="add"
-            tone="secondary"
-            onPress={() =>
+    <MarketView
+      section={section}
+      query={query}
+      empty={shown.length === 0}
+      onSection={(next) => {
+        setSection(next);
+        setOnly(null);
+      }}
+      onQuery={setQuery}
+      onAdd={
+        editable
+          ? () =>
               section === "agents"
                 ? router.push({
                     pathname: "/env/[environmentId]/agent/[botId]/edit",
@@ -359,18 +279,87 @@ function Market({ environment, snapshot, editable }: ServerPage) {
                     },
                   })
                 : setAdding(true)
-            }
+          : undefined
+      }
+      filters={
+        <>
+          <Chip
+            label="Installed"
+            count={all.filter((item) => item.installed).length}
+            active={only === "installed"}
+            onPress={() => setOnly(only === "installed" ? null : "installed")}
           />
-        </View>
-      ) : null}
-      {!adding ? null : section === "skills" ? (
-        <SkillSheet market={market} onClose={() => setAdding(false)} />
-      ) : section === "connectors" ? (
-        <ConnectorSheet market={market} onClose={() => setAdding(false)} />
-      ) : (
-        <PluginSheet market={market} onClose={() => setAdding(false)} />
+          {categories.map(({ slug, label }) => (
+            <Chip
+              key={slug}
+              label={label}
+              active={only === `in:${slug}`}
+              onPress={() => setOnly(only === `in:${slug}` ? null : `in:${slug}`)}
+            />
+          ))}
+        </>
+      }
+      notices={
+        <>
+          {catalog.hosted === "unavailable" ? (
+            <OldCatalogView
+              retrying={market.pending === "retry"}
+              onRetry={() =>
+                void market.run("retry", { type: "marketplace", retry: true }, "marketplace")
+              }
+            />
+          ) : null}
+          {section === "plugins" && safeMode ? (
+            <SafeModeBanner
+              market={market}
+              safeMode={safeMode}
+              server={environment.label}
+              editable={editable}
+            />
+          ) : null}
+        </>
+      }
+      sheet={
+        !adding ? null : section === "skills" ? (
+          <SkillSheet market={market} onClose={() => setAdding(false)} />
+        ) : section === "connectors" ? (
+          <ConnectorSheet market={market} onClose={() => setAdding(false)} />
+        ) : (
+          <PluginSheet market={market} onClose={() => setAdding(false)} />
+        )
+      }
+    >
+      {groups.map((group) =>
+        group.items.length === 0 ? null : (
+          <MarketGroupView key={group.title} title={group.title}>
+            {group.items.map((item) => (
+              <MarketItemView
+                key={item.id}
+                media={item.media}
+                title={item.title}
+                detail={item.detail}
+                state={item.state?.label}
+                tone={item.state?.tone}
+                onOpen={() =>
+                  item.id.startsWith("bot:")
+                    ? router.push({
+                        pathname: "/env/[environmentId]/agent/[botId]/profile",
+                        params: {
+                          environmentId: environment.environmentId ?? environment.key,
+                          botId: item.id.slice("bot:".length),
+                        },
+                      })
+                    : router.push({
+                        pathname: "/marketplace/entry",
+                        params: { section, id: item.id },
+                      })
+                }
+              />
+            ))}
+          </MarketGroupView>
+        ),
       )}
-    </>
+    </MarketView>
   );
 }
 
@@ -381,10 +370,3 @@ export default function MarketplaceScreen() {
     </ServerPageScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  banner: { paddingHorizontal: 16, paddingBottom: 6 },
-  media: { width: 42, height: 42, alignItems: "center", justifyContent: "center" },
-  logo: { width: 30, height: 30 },
-  add: { padding: 16 },
-});

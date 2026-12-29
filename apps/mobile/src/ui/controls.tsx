@@ -21,6 +21,7 @@ import Animated, {
 import Svg, { Circle, Path } from "react-native-svg";
 
 import { type Colors, radius, themed, useColors } from "../lib/theme";
+import { SegmentedView, SegmentView, TabStripView, TabView } from "./controls-view";
 import { Icon, type IconName } from "./icon";
 import { Txt } from "./text";
 
@@ -316,40 +317,18 @@ export function TabStrip<Id extends string>({
   readonly active: Id;
   readonly onChange: (id: Id) => void;
 }) {
-  const styles = useStyles();
-
   return (
-    <View style={styles.tabs}>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.tabsContent}
-        accessibilityRole="tablist"
-      >
-        {tabs.map((tab) => (
-          <Pressable
-            key={tab.id}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: tab.id === active }}
-            onPress={() => onChange(tab.id)}
-            style={styles.tab}
-          >
-            <Txt
-              variant={tab.id === active ? "label" : "small"}
-              tone={tab.id === active ? "foreground" : "mutedForeground"}
-            >
-              {tab.label}
-            </Txt>
-            {tab.count ? (
-              <Txt variant="caption" tone="mutedForeground">
-                {tab.count}
-              </Txt>
-            ) : null}
-            {tab.id === active ? <View style={styles.tabMark} /> : null}
-          </Pressable>
-        ))}
-      </ScrollView>
-    </View>
+    <TabStripView>
+      {tabs.map((tab) => (
+        <TabView
+          key={tab.id}
+          label={tab.label}
+          count={tab.count}
+          selected={tab.id === active}
+          onPress={() => onChange(tab.id)}
+        />
+      ))}
+    </TabStripView>
   );
 }
 
@@ -362,28 +341,17 @@ export function Segmented<Id extends string>({
   readonly value: Id;
   readonly onChange: (id: Id) => void;
 }) {
-  const styles = useStyles();
-
   return (
-    <View style={styles.segmented} accessibilityRole="tablist">
+    <SegmentedView>
       {options.map((option) => (
-        <Pressable
+        <SegmentView
           key={option.id}
-          accessibilityRole="tab"
-          accessibilityState={{ selected: option.id === value }}
+          label={option.label}
+          selected={option.id === value}
           onPress={() => onChange(option.id)}
-          style={[styles.segment, option.id === value && styles.segmentActive]}
-        >
-          <Txt
-            variant={option.id === value ? "label" : "small"}
-            tone={option.id === value ? "foreground" : "mutedForeground"}
-            numberOfLines={1}
-          >
-            {option.label}
-          </Txt>
-        </Pressable>
+        />
       ))}
-    </View>
+    </SegmentedView>
   );
 }
 
@@ -429,34 +397,5 @@ const useStyles = themed((colors) =>
     dot: { width: 8, height: 8, borderRadius: 4 },
     strip: { flexGrow: 0, flexShrink: 0 },
     stripContent: { gap: 8, paddingHorizontal: 16, paddingVertical: 8 },
-    tabs: { borderBottomWidth: 1, borderBottomColor: colors.border },
-    tabsContent: { paddingHorizontal: 7 },
-    tab: {
-      height: 44,
-      paddingHorizontal: 9,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 5,
-    },
-    tabMark: {
-      position: "absolute",
-      left: 9,
-      right: 9,
-      bottom: 0,
-      height: 2,
-      borderTopLeftRadius: 2,
-      borderTopRightRadius: 2,
-      backgroundColor: colors.foreground,
-    },
-    segmented: {
-      flexDirection: "row",
-      marginHorizontal: 16,
-      marginVertical: 8,
-      padding: 3,
-      borderRadius: 13,
-      backgroundColor: colors.active,
-    },
-    segment: { flex: 1, height: 38, alignItems: "center", justifyContent: "center" },
-    segmentActive: { backgroundColor: colors.raised, borderRadius: 10 },
   }),
 );

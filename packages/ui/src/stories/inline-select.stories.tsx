@@ -10,11 +10,21 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 
-const projects = [
-  { value: "chef", label: "Chef" },
-  { value: "storefront", label: "Storefront" },
-  { value: "billing-service", label: "Billing service" },
-];
+const projects: Record<string, string> = {
+  chef: "Chef",
+  storefront: "Storefront",
+  "billing-service": "Billing service",
+};
+
+function ProjectItems() {
+  return (
+    <>
+      <SelectItem value="chef">Chef</SelectItem>
+      <SelectItem value="storefront">Storefront</SelectItem>
+      <SelectItem value="billing-service">Billing service</SelectItem>
+    </>
+  );
+}
 
 function Headline({ disabled = false }: { disabled?: boolean }) {
   const [value, setValue] = useState<string | null>("chef");
@@ -28,17 +38,13 @@ function Headline({ disabled = false }: { disabled?: boolean }) {
             <SelectValue placeholder="a Project" />
           </InlineSelectTrigger>
           <SelectContent align="start" alignItemWithTrigger={false} sideOffset={8}>
-            {projects.map((project) => (
-              <SelectItem key={project.value} value={project.value}>
-                {project.label}
-              </SelectItem>
-            ))}
+            <ProjectItems />
           </SelectContent>
         </Select>{" "}
         ?
       </h1>
       <p role="status" className="text-sm text-muted-foreground">
-        Project: {projects.find((project) => project.value === value)?.label ?? "none"}
+        Project: {value ? projects[value] : "none"}
       </p>
     </div>
   );
@@ -83,11 +89,20 @@ export const Disabled: Story = {
   },
 };
 
-const servers = [
-  { value: "local", label: "This computer", status: "Connected" },
-  { value: "kitchen", label: "Kitchen", status: "Connected" },
-  { value: "attic", label: "Attic", status: "Offline" },
-];
+const servers: Record<string, string> = {
+  local: "This computer",
+  kitchen: "Kitchen",
+  attic: "Attic",
+};
+
+function ServerItem({ value, status }: { value: string; status: "Connected" | "Offline" }) {
+  return (
+    <SelectItem value={value} disabled={status === "Offline"}>
+      <span className="truncate">{servers[value]}</span>
+      <span className="ml-auto pl-4 text-xs">{status}</span>
+    </SelectItem>
+  );
+}
 
 function ServerHeadline() {
   const [server, setServer] = useState<string | null>("local");
@@ -103,12 +118,9 @@ function ServerHeadline() {
             <SelectValue />
           </InlineSelectTrigger>
           <SelectContent align="center" alignItemWithTrigger={false} sideOffset={8}>
-            {servers.map(({ value, label, status }) => (
-              <SelectItem key={value} value={value} disabled={status !== "Connected"}>
-                <span className="truncate">{label}</span>
-                <span className="ml-auto pl-4 text-xs">{status}</span>
-              </SelectItem>
-            ))}
+            <ServerItem value="local" status="Connected" />
+            <ServerItem value="kitchen" status="Connected" />
+            <ServerItem value="attic" status="Offline" />
           </SelectContent>
         </Select>{" "}
         in{" "}
@@ -124,11 +136,7 @@ function ServerHeadline() {
             <SelectValue />
           </InlineSelectTrigger>
           <SelectContent align="center" alignItemWithTrigger={false} sideOffset={8}>
-            {projects.map(({ value, label }) => (
-              <SelectItem key={value} value={value}>
-                {label}
-              </SelectItem>
-            ))}
+            <ProjectItems />
             <SelectSeparator />
             <SelectItem value="add-project">Add a project</SelectItem>
           </SelectContent>

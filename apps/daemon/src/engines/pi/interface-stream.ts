@@ -6,7 +6,7 @@ import type { EngineEvent } from "../engine";
 import type { InterfaceCalls } from "./chef-tools";
 import type { PiAgentSession } from "./sdk";
 
-type PiSessionEvent = Parameters<Parameters<PiAgentSession["subscribe"]>[0]>[0];
+export type PiSessionEvent = Parameters<Parameters<PiAgentSession["subscribe"]>[0]>[0];
 
 const ToolCallUpdate = Schema.Struct({
   type: Schema.Literal("message_update"),
@@ -30,7 +30,7 @@ const StreamedInterface = Schema.Struct({
   ),
 });
 
-const decodeUpdate = Schema.decodeUnknownOption(ToolCallUpdate);
+export const decodeToolCallUpdate = Schema.decodeUnknownOption(ToolCallUpdate);
 const decodeInterface = Schema.decodeUnknownOption(StreamedInterface);
 
 interface StreamedCall {
@@ -65,7 +65,7 @@ export function interfaceStream(options: {
 
   return {
     observe: (event) => {
-      const update = Option.getOrUndefined(decodeUpdate(event))?.assistantMessageEvent;
+      const update = Option.getOrUndefined(decodeToolCallUpdate(event))?.assistantMessageEvent;
       const call = update
         ? Option.getOrUndefined(decodeInterface(update.partial.content[update.contentIndex]))
         : undefined;

@@ -5,12 +5,13 @@ import { fileURLToPath } from "node:url";
 
 import { openDatabase } from "@chef/database";
 import type { Snapshot } from "@chef/protocol";
-import { Effect, Exit, Scope } from "effect";
+import { Effect, Exit, Option, Scope } from "effect";
 import { log } from "evlog";
 
 import { AgentAccountLogins } from "../agents/account-logins";
 import { AgentAccountManager, removeClaudeProfileDirectories } from "../agents/accounts";
 import { Bots } from "../agents/bots";
+import { CredentialVault } from "../agents/credentials";
 import { LiveSessions } from "../agents/live-sessions";
 import type { DaemonConfig } from "../cli/options";
 import { PiExtensions } from "../engines/pi/extensions";
@@ -30,6 +31,12 @@ import { McpServers } from "../mcp/servers";
 import { missionDeletion } from "../missions/deletion";
 import { PullRequestWatcher } from "../missions/pull-request-watcher";
 import { missionRefresher } from "../missions/refresh";
+import { checkCommand } from "../plugins/check-command";
+import { DaemonParts } from "../plugins/daemon-parts";
+import { FolderWatch } from "../plugins/folder-watch";
+import { connectPi } from "../plugins/pi-host";
+import { PluginChanges } from "../plugins/plugin-changes";
+import { Plugins } from "../plugins/plugins";
 import { refreshRepositoryRemotes } from "../projects/refresh-remotes";
 import { RepositoryError } from "../projects/repositories";
 import { remoteAuthConfig } from "../remote/auth-config";
@@ -40,6 +47,7 @@ import { daemonHome } from "../skills/context";
 import { TerminalManager } from "../terminals/terminal-manager";
 import { ThreadManager } from "../threads/thread-manager";
 import { openConnections } from "./connections";
+import { lstatIfPresent } from "./daemon-lock";
 import { openRemoteEndpoint } from "./remote-endpoint";
 import { reportError } from "./report-error";
 import { serveConnection } from "./request";
@@ -54,9 +62,11 @@ function watchInterval(value: string | undefined): number | undefined {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
 }
 
+const lockCheckIntervalMs = 10_000;
+
 export const serve = (
   scope: Scope.Closeable,
-  { dataDir, socketPath, projectsDir, listen: listenAddress }: DaemonConfig,
+  { dataDir, socketPath, projectsDir, listen: listenAddress, safeMode }: DaemonConfig,
 ) =>
   Effect.gen(function* () {
     const remoteAuth = remoteAuthConfig(process.env);
@@ -111,9 +121,44 @@ export const serve = (
       hasSealedSecrets: () => store.hasSealedSecrets(),
     });
 
-    const piExtensions = new PiExtensions({
+    const credentials = new CredentialVault(store, secrets);
+
+    const daemonParts = new DaemonParts({
+      dataDirectory: dataDir,
+      safeMode,
+      database: store,
+      secrets,
+      checkArguments: checkCommand,
+      snapshot: () => readSnapshot(),
+      emit: (plugin, event, data) => broadcast({ type: "plugin-event", plugin, event, data }),
+    });
+
+    const pluginChanges = new PluginChanges(() => broadcast({ type: "plugins-changed" }));
+
+    const pluginFolders = new FolderWatch(
+      () =>
+        void piExtensions
+          .catalog()
+          .catch((cause: unknown) => reportError("plugin_reload_failed", cause)),
+    );
+
+    const plugins = new Plugins(
+      store,
+      daemonParts,
+      pluginFolders,
+      join(dirname(fileURLToPath(import.meta.url)), "plugins"),
+      pluginChanges,
+    );
+
+    yield* attempt(() => connectPi(dataDir, plugins)).pipe(
+      Effect.catch((cause) => Effect.sync(() => reportError("plugin_pi_host_failed", cause))),
+    );
+
+    const piExtensions: PiExtensions = new PiExtensions({
       dataDirectory: dataDir,
       database: store,
+      plugins,
+      pluginChanges,
     });
 
     void piExtensions
@@ -227,7 +272,7 @@ export const serve = (
         snapshotChanged: () => snapshots.changed(),
         reportError: (cause) => reportError("thread_failed", cause),
       },
-      { sessions },
+      { sessions, credentials },
     );
 
     yield* attempt(() => threads.sweepAttachments());
@@ -257,6 +302,7 @@ export const serve = (
       threads,
       draftAssistant,
       mcpServers,
+      credentials,
       connectors,
       hosted,
       projectsDirectory: displayedProjectsDirectory(projectsDir),
@@ -273,7 +319,10 @@ export const serve = (
       threads,
       terminals,
       mcpServers,
+      credentials,
       piExtensions,
+      plugins,
+      daemonParts,
       marketplace,
       connectors,
       refreshSessions,
@@ -350,7 +399,9 @@ export const serve = (
         pullRequestTexts.close();
         cookAssistant.close();
 
-        return draftJobs;
+        pluginFolders.close();
+
+        return Promise.all([draftJobs, daemonParts.close()]);
       }).pipe(
         Effect.flatMap((draftJobs) =>
           closeConnections.pipe(
@@ -361,6 +412,10 @@ export const serve = (
     );
 
     sockets.on("connection", (socket) => serveConnection(services, connections, requests, socket));
+
+    yield* attempt(() => plugins.startDaemonParts()).pipe(
+      Effect.catch((cause) => Effect.sync(() => reportError("plugin_daemon_parts_failed", cause))),
+    );
 
     yield* attempt(() => listen(server, socketPath));
 
@@ -381,6 +436,7 @@ export const serve = (
 
     connectors.start();
     hosted.start();
+    daemonParts.daemonReady();
     log.info({ action: "Chef daemon ready" });
 
     // SAFETY: delivers the hand-offs, held messages, answers, reports and wake-ups the stopped daemon left waiting, once the snapshot and the listeners exist.
@@ -411,6 +467,22 @@ export const serve = (
         });
       });
     }
+
+    const lockWatch = setInterval(() => {
+      if (stopping || sockets.clients.size > 0 || threads.activity().length > 0) return;
+
+      void Effect.runPromise(lstatIfPresent(join(dataDir, "daemon.lock"))).then(
+        (lock) => {
+          if (Option.isSome(lock) || stopping || sockets.clients.size > 0) return;
+
+          log.info({ action: "Chef daemon stopping: its data directory was cleaned up" });
+          void shutdown().catch((cause: unknown) => reportError("daemon_shutdown_failed", cause));
+        },
+        (cause: unknown) => reportError("daemon_lock_check_failed", cause),
+      );
+    }, lockCheckIntervalMs);
+
+    lockWatch.unref();
 
     server.on("error", (error) => {
       reportError("daemon_socket_failed", error);

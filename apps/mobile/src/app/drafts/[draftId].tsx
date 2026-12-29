@@ -3,7 +3,6 @@ import { formatCompactRelativeTime } from "@chef/client-runtime/relative-time";
 import { defaultDraftTitle, type Draft } from "@chef/domain";
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { StyleSheet, View } from "react-native";
 
 import { useNow } from "../../model/clock";
 import { environments, type EnvironmentView } from "../../model/environments";
@@ -12,15 +11,14 @@ import { seedMission } from "../../model/new-mission";
 import { useSend } from "../../model/remote";
 import { allows, environmentParam, useEnvironment } from "../../model/use-environments";
 import { openMission } from "../../model/use-mission-actions";
-import { Button, IconButton, Segmented, Spinner } from "../../ui/controls";
-import { Banner, Empty } from "../../ui/feedback";
-import { Field } from "../../ui/field";
-import { Group, Row } from "../../ui/list";
-import { Markdown } from "../../ui/markdown";
+import {
+  AskAiSheet,
+  DeleteDraftSheet,
+  DraftNotFoundView,
+  DraftView,
+} from "../../screens/drafts/draftId-view";
 import { ModelSheet } from "../../ui/model-sheet";
-import { goBack, NavBar, Screen } from "../../ui/screen";
-import { Sheet } from "../../ui/sheet";
-import { Txt } from "../../ui/text";
+import { goBack } from "../../ui/screen";
 import { toast } from "../../ui/toast";
 
 type Content = { readonly title: string; readonly body: string };
@@ -186,217 +184,64 @@ function Editor({
   };
 
   return (
-    <Screen
-      header={
-        <NavBar
-          title="Draft"
-          subtitle={
-            state === "failed"
-              ? "Couldn’t save"
-              : state === "saving"
-                ? "Saving…"
-                : `Saved ${formatCompactRelativeTime(draft.updatedAt, now)}`
-          }
-          actions={
-            editable ? (
-              <>
-                {assistant ? (
-                  <IconButton
-                    icon="enhance"
-                    label="Ask AI"
-                    disabled={working}
-                    onPress={() => setSheet("ask")}
-                  />
-                ) : null}
-                <IconButton icon="delete" label="Delete draft" onPress={() => setSheet("delete")} />
-              </>
-            ) : null
-          }
-        />
-      }
-      footer={
-        <Button
-          label={mission ? "Start another mission" : "Start mission"}
-          tone={mission ? "secondary" : "primary"}
-          disabled={!editable || working || !`${content.title}${content.body}`.trim()}
-          onPress={() => void start()}
-        />
-      }
-    >
-      <View style={styles.banners}>
-        {state === "failed" ? (
-          <Banner
-            tone="bad"
-            icon="warning"
-            title="Couldn’t save the draft"
-            detail="Your changes are still on this phone."
-            action={<Button label="Retry" size="sm" onPress={() => void flush()} />}
-          />
-        ) : null}
-        {mission ? (
-          <Banner
-            icon="message-done"
-            title="Started as a mission"
-            detail={mission.name}
-            action={
-              <Button
-                label="Open"
-                size="sm"
-                tone="secondary"
-                onPress={() => openMission(environmentParam(environment), mission.id)}
-              />
-            }
-          />
-        ) : null}
-        {job?.status === "working" ? (
-          <Banner
-            media={<Spinner size={18} />}
-            title="Working on the draft"
-            detail={job.instruction}
-            action={
-              <Button
-                label="Stop"
-                size="sm"
-                tone="secondary"
-                onPress={() => dismiss(job.requestId)}
-              />
-            }
-          />
-        ) : job?.status === "applied" ? (
-          <Banner
-            tone="good"
-            icon="check"
-            title="Applied"
-            detail={job.instruction}
-            action={
-              <View style={styles.row}>
-                <Button
-                  label="Undo"
-                  size="sm"
-                  tone="ghost"
-                  onPress={() => {
-                    change(job.previous);
-                    dismiss(job.requestId);
-                  }}
-                />
-                <Button
-                  label="Keep"
-                  size="sm"
-                  tone="secondary"
-                  onPress={() => dismiss(job.requestId)}
-                />
-              </View>
-            }
-          />
-        ) : job?.status === "failed" ? (
-          <Banner
-            tone="bad"
-            icon="warning"
-            title="Couldn’t change the draft"
-            detail={job.message}
-            action={
-              <Button
-                label="Dismiss"
-                size="sm"
-                tone="secondary"
-                onPress={() => dismiss(job.requestId)}
-              />
-            }
-          />
-        ) : null}
-      </View>
-      <Segmented
-        value={view}
-        onChange={setView}
-        options={[
-          { id: "write", label: "Write" },
-          { id: "read", label: "Read" },
-        ]}
-      />
-      {view === "write" ? (
-        <View style={styles.form}>
-          <Field
-            label="Title"
-            value={content.title}
-            editable={editable && !working}
-            placeholder={defaultDraftTitle}
-            onChangeText={(title) => change({ ...content, title })}
-          />
-          <Field
-            label="What should be done"
-            area
-            value={content.body}
-            editable={editable && !working}
-            placeholder="Markdown works here"
-            onChangeText={(body) => change({ ...content, body })}
-          />
-        </View>
-      ) : (
-        <View style={styles.form}>
-          <Txt variant="display">{content.title || defaultDraftTitle}</Txt>
-          {content.body.trim() ? (
-            <Markdown text={content.body} />
-          ) : (
-            <Txt tone="mutedForeground">Nothing written yet.</Txt>
-          )}
-        </View>
-      )}
-      <Sheet
-        open={sheet === "ask" || sheet === "model"}
-        title="Ask AI"
-        onClose={() => setSheet(null)}
-        footer={
-          <Button
-            label="Ask AI"
-            busy={pending === "ask"}
-            disabled={busy || !instruction.trim()}
-            onPress={() => void ask()}
-          />
-        }
-      >
-        <View style={styles.form}>
-          <Field
-            area
-            autoFocus
-            label="What should change?"
-            value={instruction}
-            onChangeText={setInstruction}
-            placeholder="For example: cover the edge cases"
-            help="It can read this project’s code."
-          />
-        </View>
-        <View style={styles.gap} />
-        <Group>
-          <Row
-            title="Model"
-            value={[
+    <DraftView
+      title={content.title}
+      body={content.body}
+      untitled={defaultDraftTitle}
+      mode={view}
+      saving={state}
+      saved={formatCompactRelativeTime(draft.updatedAt, now)}
+      editable={editable}
+      working={working}
+      mission={mission?.name}
+      assist={job?.status}
+      assistDetail={job?.status === "failed" ? job.message : job?.instruction}
+      onTitle={(title) => change({ ...content, title })}
+      onBody={(body) => change({ ...content, body })}
+      onMode={setView}
+      onRetrySave={() => void flush()}
+      onAsk={assistant ? () => setSheet("ask") : undefined}
+      onDelete={() => setSheet("delete")}
+      onStart={() => void start()}
+      onOpenMission={() => mission && openMission(environmentParam(environment), mission.id)}
+      onUndoAssist={() => {
+        if (job?.status !== "applied") return;
+        change(job.previous);
+        dismiss(job.requestId);
+      }}
+      onDismissAssist={() => job && dismiss(job.requestId)}
+      sheets={
+        <>
+          <AskAiSheet
+            open={sheet === "ask" || sheet === "model"}
+            instruction={instruction}
+            model={[
               modelLabel(catalog, choice.model),
               traitsText({ auto: false, effort: choice.effort }),
             ]
               .filter(Boolean)
               .join(", ")}
-            trail="choose"
-            onPress={() => setSheet("model")}
+            asking={pending === "ask"}
+            busy={busy}
+            onInstruction={setInstruction}
+            onModel={() => setSheet("model")}
+            onAsk={() => void ask()}
+            onClose={() => setSheet(null)}
+            modelSheet={
+              <ModelSheet
+                open={sheet === "model"}
+                catalog={{ ...catalog, hasClassifier: false }}
+                choice={{ model: choice.model, traits: { effort: choice.effort, auto: false } }}
+                onClose={() => setSheet("ask")}
+                onChange={({ model, traits }) => setChoice({ model, effort: traits.effort })}
+              />
+            }
           />
-        </Group>
-        <ModelSheet
-          open={sheet === "model"}
-          catalog={{ ...catalog, hasClassifier: false }}
-          choice={{ model: choice.model, traits: { effort: choice.effort, auto: false } }}
-          onClose={() => setSheet("ask")}
-          onChange={({ model, traits }) => setChoice({ model, effort: traits.effort })}
-        />
-      </Sheet>
-      <Sheet
-        open={sheet === "delete"}
-        title="Delete this draft?"
-        onClose={() => setSheet(null)}
-        footer={
-          <Button
-            label="Delete draft"
-            tone="destructive"
-            busy={pending === "delete-draft"}
-            onPress={() =>
+          <DeleteDraftSheet
+            open={sheet === "delete"}
+            deleting={pending === "delete-draft"}
+            onClose={() => setSheet(null)}
+            onDelete={() =>
               void send({ type: "delete-draft", draftId: draft.id }, "snapshot").then((done) => {
                 if (!done) return;
                 goBack("/drafts");
@@ -404,13 +249,9 @@ function Editor({
               })
             }
           />
-        }
-      >
-        <Txt tone="mutedForeground" style={styles.words}>
-          This can’t be undone. A mission started from it stays.
-        </Txt>
-      </Sheet>
-    </Screen>
+        </>
+      }
+    />
   );
 }
 
@@ -422,16 +263,6 @@ export default function DraftScreen() {
   return environment && draft ? (
     <Editor key={draft.id} environment={environment} draft={draft} />
   ) : (
-    <Screen header={<NavBar title="Draft" />}>
-      <Empty icon="note" title="Draft not found" />
-    </Screen>
+    <DraftNotFoundView />
   );
 }
-
-const styles = StyleSheet.create({
-  banners: { paddingHorizontal: 16, gap: 8, paddingBottom: 10 },
-  row: { flexDirection: "row", gap: 4 },
-  form: { paddingHorizontal: 16, gap: 16, paddingTop: 10 },
-  gap: { height: 14 },
-  words: { paddingHorizontal: 20, paddingBottom: 8 },
-});

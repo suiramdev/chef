@@ -34,6 +34,7 @@ import WebSocket from "ws";
 import appIcon from "../../assets/chef.png?asset";
 import { spawnInBackground } from "./background-process";
 import { daemonOutdated, helloOutcome, IncompatibleDaemon } from "./hello";
+import { PluginHost } from "./plugins";
 import { requestTimeout } from "./request-timeout";
 import {
   type AddServerRequest,
@@ -155,6 +156,7 @@ const tokenVault = {
 
 let servers: Servers | undefined;
 let updates: Updates | undefined;
+let plugins: PluginHost | undefined;
 
 function serverList(): ReadonlyArray<ServerInfo> {
   return [localServer(), ...(servers?.list() ?? [])];
@@ -294,6 +296,7 @@ function connectOnce(): Promise<WebSocket> {
         type: "hello",
         protocolVersion,
         client: { kind: "desktop", version: app.getVersion() },
+        accepts: ["plugin-event", "plugins-changed"],
       },
     };
 
@@ -366,6 +369,25 @@ function connectOnce(): Promise<WebSocket> {
         return;
       }
 
+      if (response.type === "plugin-event") {
+        const { plugin, event, data } = response;
+
+        for (const window of BrowserWindow.getAllWindows()) {
+          if (!window.webContents.isDestroyed())
+            window.webContents.send("chef:plugin-event", { plugin, event, data });
+        }
+
+        return;
+      }
+
+      if (response.type === "plugins-changed") {
+        for (const window of BrowserWindow.getAllWindows()) {
+          if (!window.webContents.isDestroyed()) window.webContents.send("chef:plugins-changed");
+        }
+
+        return;
+      }
+
       if (isPush(response)) return;
 
       if (
@@ -430,7 +452,12 @@ function nodeExecutable(): string {
 
 async function startDaemon(): Promise<void> {
   const child = spawnInBackground(nodeExecutable(), [daemonEntry()], {
-    env: { ...process.env, CHEF_DATA_DIR: dataDirectory(), CHEF_DAEMON_SOCKET: daemonSocketPath() },
+    env: {
+      ...process.env,
+      CHEF_DATA_DIR: dataDirectory(),
+      CHEF_DAEMON_SOCKET: daemonSocketPath(),
+      CHEF_SAFE_MODE: plugins?.safeModeRequested ? "1" : "0",
+    },
   });
 
   await once(child, "spawn");
@@ -637,6 +664,7 @@ function createWindow(): void {
     else updates?.cancelInstall();
   });
 
+  plugins?.watch(window);
   window.webContents.on("will-navigate", (event) => event.preventDefault());
 
   if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) {
@@ -854,6 +882,14 @@ void app.whenReady().then(async () => {
       if (environment && !environment.managed) await stopDaemon();
     },
   });
+
+  plugins = new PluginHost({
+    marker: path.join(app.getPath("userData"), "plugins-starting"),
+    request: requestDaemon,
+    window: () => BrowserWindow.getAllWindows()[0],
+  });
+
+  plugins.start();
 
   createWindow();
   app.on("activate", () => {

@@ -1,10 +1,10 @@
 import { plural } from "@chef/client-runtime/plural";
-import { Button } from "@chef/ui/components/button";
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 
-import { desktop, type UpdatedRelease, useBusyMissionIds } from "../shared/api";
+import { desktop, useBusyMissionIds } from "../shared/api";
 import { dismissUpdate, updateDismissed, useAppUpdate } from "../shared/model";
+import { ReleaseToastsView } from "./ReleaseToastsView";
 
 const updateToast = "app-update";
 const changelogToast = "app-updated";
@@ -83,44 +83,28 @@ function useUpdateToast() {
   }, [update, running]);
 }
 
-function ChangelogMessage({ release }: { release: UpdatedRelease }) {
-  return (
-    <div className="flex w-full flex-col gap-3">
-      <img
-        src={release.thumbnail}
-        alt={release.alt}
-        className="aspect-video w-full rounded-md border object-cover"
-      />
-      <div>
-        <p>Chef is now on {release.version}</p>
-        <p className="font-normal text-muted-foreground">See what’s new in this release.</p>
-      </div>
-      <Button
-        type="button"
-        size="sm"
-        className="self-start"
-        onClick={() => {
-          window.open(release.url, "_blank", "noreferrer");
-          toast.dismiss(changelogToast);
-        }}
-      >
-        Read the changelog
-      </Button>
-    </div>
-  );
-}
-
 function useChangelogToast() {
   useEffect(() => {
     void desktop.updatedRelease().then((release) => {
       if (!release) return;
 
-      toast(<ChangelogMessage release={release} />, {
-        id: changelogToast,
-        duration: Infinity,
-        closeButton: true,
-        onDismiss: () => desktop.acknowledgeUpdatedRelease(),
-      });
+      toast(
+        <ReleaseToastsView
+          version={release.version}
+          thumbnail={release.thumbnail}
+          alt={release.alt}
+          onRead={() => {
+            window.open(release.url, "_blank", "noreferrer");
+            toast.dismiss(changelogToast);
+          }}
+        />,
+        {
+          id: changelogToast,
+          duration: Infinity,
+          closeButton: true,
+          onDismiss: () => desktop.acknowledgeUpdatedRelease(),
+        },
+      );
     });
   }, []);
 }

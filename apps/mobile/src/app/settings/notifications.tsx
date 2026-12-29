@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AppState, Linking, StyleSheet, View } from "react-native";
+import { AppState, Linking } from "react-native";
 
 import {
   askNotificationAccess,
@@ -8,11 +8,8 @@ import {
 } from "../../model/notifications";
 import { setPreferences, usePreferences } from "../../model/preferences";
 import { useEnvironments } from "../../model/use-environments";
+import { NotificationsView } from "../../screens/settings/notifications-view";
 import { SwitchRow } from "../../settings/parts";
-import { Button } from "../../ui/controls";
-import { Banner } from "../../ui/feedback";
-import { Group, Note, SectionHeader } from "../../ui/list";
-import { NavBar, Screen } from "../../ui/screen";
 
 export default function NotificationsScreen() {
   const settings = usePreferences();
@@ -28,62 +25,24 @@ export default function NotificationsScreen() {
   }, []);
 
   return (
-    <Screen header={<NavBar title="Notifications" />}>
-      {access === "denied" || access === "undetermined" ? (
-        <View style={styles.banner}>
-          <Banner
-            tone="warn"
-            icon="notify"
-            title="Notifications are off for Chef"
-            detail={access === "denied" ? "Turn them on in the phone’s settings." : undefined}
-            action={
-              <Button
-                label={access === "denied" ? "Settings" : "Allow"}
-                size="sm"
-                onPress={() =>
-                  void (access === "denied"
-                    ? Linking.openSettings()
-                    : askNotificationAccess().then(setAccess))
-                }
-              />
-            }
-          />
-        </View>
-      ) : null}
-      <SectionHeader title="Tell me when" />
-      <Group>
-        <SwitchRow
-          title="An agent needs you"
-          detail="Approvals and questions"
-          value={settings.notifyApprovals}
-          onChange={(notifyApprovals) => setPreferences({ notifyApprovals })}
-        />
-        <SwitchRow
-          title="A mission finishes"
-          value={settings.notifyFinished}
-          onChange={(notifyFinished) => setPreferences({ notifyFinished })}
-        />
-        <SwitchRow
-          title="A pull request changes"
-          detail="A check fails, a reviewer comments or it conflicts"
-          value={settings.notifyPullRequests}
-          onChange={(notifyPullRequests) => setPreferences({ notifyPullRequests })}
-        />
-        <SwitchRow
-          title="Sound"
-          value={settings.sounds}
-          onChange={(sounds) => setPreferences({ sounds })}
-        />
-      </Group>
-      <Note>
-        Chef connects straight to your servers, with nothing in between. Notifications arrive while
-        the app is open or was used a moment ago, not once the phone has put it to sleep.
-      </Note>
-      {all.length > 1 ? (
-        <>
-          <SectionHeader title="From" />
-          <Group>
-            {all.map(({ key, label }) => (
+    <NotificationsView
+      access={access}
+      approvals={settings.notifyApprovals}
+      finished={settings.notifyFinished}
+      pullRequests={settings.notifyPullRequests}
+      sounds={settings.sounds}
+      onAccess={() =>
+        void (access === "denied"
+          ? Linking.openSettings()
+          : askNotificationAccess().then(setAccess))
+      }
+      onApprovals={(notifyApprovals) => setPreferences({ notifyApprovals })}
+      onFinished={(notifyFinished) => setPreferences({ notifyFinished })}
+      onPullRequests={(notifyPullRequests) => setPreferences({ notifyPullRequests })}
+      onSounds={(sounds) => setPreferences({ sounds })}
+      servers={
+        all.length > 1
+          ? all.map(({ key, label }) => (
               <SwitchRow
                 key={key}
                 title={label}
@@ -96,12 +55,9 @@ export default function NotificationsScreen() {
                   })
                 }
               />
-            ))}
-          </Group>
-        </>
-      ) : null}
-    </Screen>
+            ))
+          : null
+      }
+    />
   );
 }
-
-const styles = StyleSheet.create({ banner: { paddingHorizontal: 16, paddingTop: 4 } });

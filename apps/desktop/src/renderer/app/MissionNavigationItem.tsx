@@ -1,37 +1,22 @@
 import { forgeCopy } from "@chef/client-runtime/forge-copy";
 import { missionOwner } from "@chef/client-runtime/mission-owner";
 import type { Mission, MissionActivity, PullRequest, WorkspacePullRequest } from "@chef/domain";
-import { Button } from "@chef/ui/components/button";
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuTrigger,
-} from "@chef/ui/components/context-menu";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-} from "@chef/ui/components/dropdown-menu";
-import { HoverCard, HoverCardContent, HoverCardTrigger } from "@chef/ui/components/hover-card";
-import { Kbd } from "@chef/ui/components/kbd";
-import { SidebarMenuButton, SidebarMenuItem, useSidebar } from "@chef/ui/components/sidebar";
-import { Speck, type SpeckState } from "@chef/ui/components/speck";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
-import { IconArchive } from "@pixilui/icons/react/archive";
-import { IconMore } from "@pixilui/icons/react/more";
-import { Link } from "@tanstack/react-router";
-import { useEffect, useId, useState } from "react";
+import { useSidebar } from "@chef/ui/components/sidebar";
+import type { SpeckState } from "@chef/ui/components/speck";
+import { useEffect, useId } from "react";
 
 import { missionStatus } from "../entities/mission";
 import { useDesktopState } from "../shared/api";
 import { usePullRequestStore, workspacesKey } from "../shared/model";
+import { MissionBadges, useHasMissionBadges } from "../shared/plugins";
 import {
   MissionContextMenuItems,
   MissionDropdownMenuItems,
   useMissionMenu,
 } from "../widgets/mission-actions";
 import { MissionHoverCard } from "./MissionHoverCard";
-import { pullRequestLook, pullRequestStates } from "./pull-request-state";
+import { MissionNavigationItemView, PullRequestIconView } from "./MissionNavigationItemView";
+import { pullRequestStates } from "./pull-request-state";
 import { useSidebarSelection } from "./sidebar-selection";
 import { SelectionMenuItems } from "./SidebarSelection";
 
@@ -60,13 +45,6 @@ const foundPullRequests = (
       : [],
   );
 
-function PullRequestIcon({ pullRequest }: { pullRequest: FoundPullRequest | undefined }) {
-  if (!pullRequest) return null;
-  const { color, Icon } = pullRequestLook(pullRequest);
-
-  return <Icon aria-hidden="true" className={`size-3.5 shrink-0 ${color}`} />;
-}
-
 // SAFETY: a row shows only the Mission's status glyph, title and first change request; its hover card and accessible description spell out the owner, repositories and the reason it needs attention.
 export function MissionNavigationItem({
   mission,
@@ -82,11 +60,10 @@ export function MissionNavigationItem({
 }) {
   const { setOpenMobile } = useSidebar();
   const { selected, bulk } = useSidebarSelection(`mission:${mission.id}`);
-  const descriptionId = useId();
+  const badgesId = useId();
+  const hasBadges = useHasMissionBadges();
   const workspacePullRequests = useMissionPullRequests(mission);
   const pullRequests = foundPullRequests(workspacePullRequests);
-  const [dropdownOpen, setDropdownOpen] = useState(false);
-  const [contextMenuOpen, setContextMenuOpen] = useState(false);
   const { view, server } = useDesktopState();
   const menu = useMissionMenu(mission);
   const { unread } = menu;
@@ -129,134 +106,41 @@ export function MissionNavigationItem({
     .join(" · ");
 
   return (
-    <SidebarMenuItem
-      className="group/mission-row"
-      data-menu-open={dropdownOpen || contextMenuOpen ? "" : undefined}
-    >
-      <ContextMenu onOpenChange={setContextMenuOpen}>
-        <HoverCard>
-          <SidebarMenuButton
-            size="sm"
-            isActive={current}
-            isSelected={selected}
-            aria-describedby={descriptionId}
-            render={
-              <HoverCardTrigger
-                delay={1000}
-                render={
-                  <ContextMenuTrigger
-                    render={
-                      <Link
-                        to="/missions/$missionId"
-                        params={{ missionId: mission.id }}
-                        data-selection-key={`mission:${mission.id}`}
-                        aria-current={current ? "page" : undefined}
-                        aria-label={owner ? `${mission.name}, owned by ${owner.name}` : undefined}
-                        onClick={() => setOpenMobile(false)}
-                      />
-                    }
-                  />
-                }
-              />
-            }
-          >
-            {offline ? (
-              <span className="flex shrink-0 opacity-50">
-                <Speck state={glyph} />
-              </span>
-            ) : (
-              <Speck state={glyph} />
-            )}
-            <span
-              className={
-                offline
-                  ? "min-w-0 flex-1 truncate text-sidebar-foreground/40"
-                  : attention
-                    ? "min-w-0 flex-1 truncate font-medium"
-                    : current || selected
-                      ? "min-w-0 flex-1 truncate"
-                      : "min-w-0 flex-1 truncate text-sidebar-foreground/60"
-              }
-            >
-              {mission.name}
-            </span>
-            {server && (
-              <span
-                aria-hidden="true"
-                className={
-                  offline
-                    ? "max-w-20 shrink-0 truncate text-xs text-sidebar-foreground/40"
-                    : "max-w-20 shrink-0 truncate text-xs text-sidebar-foreground/60"
-                }
-              >
-                {server.name}
-              </span>
-            )}
-            <span
-              aria-hidden="true"
-              className="flex shrink-0 items-center justify-end gap-1.5 group-focus-within/mission-row:invisible group-focus-within/mission-row:w-10 group-hover/mission-row:invisible group-hover/mission-row:w-10 group-data-menu-open/mission-row:invisible group-data-menu-open/mission-row:w-10"
-            >
-              <PullRequestIcon pullRequest={pullRequest} />
-            </span>
-          </SidebarMenuButton>
-          <HoverCardContent side="right" align="start" sideOffset={12} className="w-72">
-            <MissionHoverCard
-              mission={mission}
-              state={glyph}
-              owner={owner}
-              pullRequests={workspacePullRequests}
-            />
-          </HoverCardContent>
-        </HoverCard>
-        <ContextMenuContent>
-          {bulk ? (
-            <SelectionMenuItems />
-          ) : (
-            <MissionContextMenuItems mission={mission} menu={menu} />
-          )}
-        </ContextMenuContent>
-      </ContextMenu>
-      <span id={descriptionId} hidden>
-        {description}
-      </span>
-      <div className="absolute top-0.5 right-1 hidden items-center gap-0.5 group-focus-within/mission-row:flex group-hover/mission-row:flex group-data-menu-open/mission-row:flex">
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                aria-label={`Archive ${mission.name}`}
-                {...menu.archiveClick}
-              />
-            }
-          >
-            <IconArchive aria-hidden="true" />
-          </TooltipTrigger>
-          <TooltipContent>
-            Archive · <Kbd>{menu.quickArchiveLabel}</Kbd> skips confirmation
-          </TooltipContent>
-        </Tooltip>
-        <DropdownMenu onOpenChange={setDropdownOpen}>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                aria-label={`More actions for ${mission.name}`}
-              />
-            }
-          >
-            <IconMore aria-hidden="true" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent className="w-44">
-            <MissionDropdownMenuItems mission={mission} menu={menu} />
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-      {menu.dialogs}
-    </SidebarMenuItem>
+    <MissionNavigationItemView
+      missionId={mission.id}
+      name={mission.name}
+      state={glyph}
+      current={current}
+      selected={selected}
+      attention={attention !== undefined}
+      offline={offline}
+      serverName={server?.name}
+      ownerName={owner?.name}
+      description={description}
+      quickArchiveLabel={menu.quickArchiveLabel}
+      badges={<MissionBadges mission={mission} id={badgesId} icons />}
+      badgesId={hasBadges ? badgesId : undefined}
+      pullRequestIcon={
+        pullRequest && (
+          <PullRequestIconView state={pullRequest.state} mergeable={pullRequest.mergeable} />
+        )
+      }
+      hoverCard={
+        <MissionHoverCard
+          mission={mission}
+          state={glyph}
+          owner={owner}
+          pullRequests={workspacePullRequests}
+        />
+      }
+      contextMenu={
+        bulk ? <SelectionMenuItems /> : <MissionContextMenuItems mission={mission} menu={menu} />
+      }
+      dropdownMenu={<MissionDropdownMenuItems mission={mission} menu={menu} />}
+      dialogs={menu.dialogs}
+      onOpen={() => setOpenMobile(false)}
+      onArchive={menu.archiveClick.onClick}
+      onArchiveContextMenu={menu.archiveClick.onContextMenu}
+    />
   );
 }

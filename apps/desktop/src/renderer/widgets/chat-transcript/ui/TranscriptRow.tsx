@@ -6,7 +6,7 @@ export type TranscriptIndent = "avatar" | "bubble";
 export const transcriptIndent = (agent: AgentReference | null): TranscriptIndent =>
   agent !== null && agent.botId !== null ? "avatar" : "bubble";
 
-export const textInsets: Record<TranscriptIndent, string> = {
+const textInsets: Record<TranscriptIndent, string> = {
   avatar: "ps-11.5",
   bubble: "ps-3.5",
 };

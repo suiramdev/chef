@@ -540,46 +540,97 @@ type ComposerMentionIconRenderer = (mention: ComposerMentionData) => React.React
 
 const ComposerMentionIcon = React.createContext<ComposerMentionIconRenderer | null>(null)
 
+type ComposerMentionOpener = (mention: ComposerMentionData) => (() => void) | undefined
+
+const ComposerMentionOpen = React.createContext<ComposerMentionOpener | null>(null)
+
 type ComposerMentionProps = Omit<React.ComponentProps<"span">, "title" | "children"> & {
   mention: ComposerMentionData
   focusable?: boolean
   animateIn?: boolean
 }
 
-function ComposerMention({
+function ComposerMention({ mention, ...props }: ComposerMentionProps) {
+  const renderIcon = React.useContext(ComposerMentionIcon)
+  const open = React.useContext(ComposerMentionOpen)?.(mention)
+
+  return (
+    <ComposerMentionView
+      kind={mention.kind}
+      icon={renderIcon?.(mention)}
+      prefix={mention.text.startsWith("@") && !mention.label.startsWith("@") ? "@" : undefined}
+      label={mention.label}
+      title={mention.title}
+      description={mention.description}
+      onOpen={open}
+      {...props}
+    />
+  )
+}
+
+type ComposerMentionViewProps = Omit<ComposerMentionProps, "mention" | "prefix"> & {
+  kind: ComposerMentionKind
+  icon?: React.ReactNode
+  prefix?: string
+  label: string
+  title?: string
+  description?: string
+  onOpen?: () => void
+}
+
+function ComposerMentionView({
   className,
-  mention,
+  kind,
+  icon,
+  prefix,
+  label,
+  title,
+  description,
+  onOpen,
   focusable = true,
   animateIn = false,
   ...props
-}: ComposerMentionProps) {
-  const hasTooltip = mention.title != null || mention.description != null
-  const renderIcon = React.useContext(ComposerMentionIcon)
+}: ComposerMentionViewProps) {
+  const hasTooltip = title != null || description != null
 
   const chip = (
     <motion.span
       data-slot="composer-mention"
-      data-kind={mention.kind}
-      tabIndex={focusable && hasTooltip ? 0 : undefined}
+      data-kind={kind}
+      role={onOpen ? "button" : undefined}
+      tabIndex={onOpen || (focusable && hasTooltip) ? 0 : undefined}
       initial={animateIn ? { opacity: 0, scale: 0.96 } : false}
       animate={{ opacity: 1, scale: 1 }}
       transition={spring.moderate}
       className={cn(
         "inline-flex max-w-full items-baseline gap-1 rounded-md bg-active px-1 py-px align-baseline leading-[1.25] whitespace-nowrap text-foreground ring-1 ring-foreground/10 outline-none ring-inset select-none focus-visible:ring-ring",
         "[&_svg]:pointer-events-none [&_svg]:size-[1.0625em] [&_svg]:shrink-0 [&_svg]:self-center [&_svg:not([class*='text-'])]:text-foreground/70",
+        onOpen && "cursor-pointer transition-shadow duration-80 hover:ring-foreground/40",
         className,
       )}
-      {...motionSafeProps(props)}
+      {...motionSafeProps(
+        onOpen
+          ? mergeProps<"span">(
+              {
+                onClick: onOpen,
+                onKeyDown: (event) => {
+                  if (event.repeat || (event.key !== "Enter" && event.key !== " ")) return
+                  event.preventDefault()
+                  onOpen()
+                },
+              },
+              props,
+            )
+          : props,
+      )}
     >
-      {renderIcon?.(mention) ?? mentionIcons[mention.kind]}
+      {icon ?? mentionIcons[kind]}
       <span data-slot="composer-mention-label" className="max-w-64 min-w-0 truncate">
-        {mention.text.startsWith("@") && !mention.label.startsWith("@") ? "@" : null}
-        {mention.label}
-        {mention.kind === "skill" ? <span className="text-muted-foreground"> skill</span> : null}
+        {prefix}
+        {label}
+        {kind === "skill" ? <span className="text-muted-foreground"> skill</span> : null}
       </span>
-      {mention.description != null ? (
-        <span className="sr-only">, {mention.description}</span>
-      ) : null}
+      {description != null ? <span className="sr-only">, {description}</span> : null}
     </motion.span>
   )
 
@@ -589,11 +640,11 @@ function ComposerMention({
     <Tooltip>
       <TooltipTrigger render={chip} />
       <TooltipContent className="max-w-sm flex-col items-start gap-0.5">
-        {mention.title != null ? (
-          <span style={{ fontVariationSettings: fontWeights.semibold }}>{mention.title}</span>
+        {title != null ? (
+          <span style={{ fontVariationSettings: fontWeights.semibold }}>{title}</span>
         ) : null}
-        {mention.description != null ? (
-          <span className="wrap-anywhere opacity-80">{mention.description}</span>
+        {description != null ? (
+          <span className="wrap-anywhere opacity-80">{description}</span>
         ) : null}
       </TooltipContent>
     </Tooltip>
@@ -1017,6 +1068,8 @@ export {
   ComposerFooterStart,
   ComposerMention,
   ComposerMentionIcon,
+  ComposerMentionOpen,
+  ComposerMentionView,
   ComposerMenu,
   ComposerMenuGroup,
   ComposerMenuItem,
@@ -1036,7 +1089,9 @@ export type {
   ComposerMentionData,
   ComposerMentionIconRenderer,
   ComposerMentionKind,
+  ComposerMentionOpener,
   ComposerMentionProps,
+  ComposerMentionViewProps,
   ComposerMenuGroupProps,
   ComposerMenuItemProps,
   ComposerMenuPopoverProps,

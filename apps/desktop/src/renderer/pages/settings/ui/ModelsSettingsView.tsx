@@ -1,0 +1,117 @@
+import { Button } from "@chef/ui/components/button";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@chef/ui/components/empty";
+import { LoadingText } from "@chef/ui/components/spinner";
+import { IconAdd } from "@pixilui/icons/react/add";
+import { IconArrowLeft } from "@pixilui/icons/react/arrow-left";
+import { IconKey } from "@pixilui/icons/react/key";
+import { Link } from "@tanstack/react-router";
+import type { ReactNode } from "react";
+
+import { SettingsCard, SettingsPage } from "./SettingsLayout";
+
+export function ModelsSettingsView({
+  onAdd,
+  dialog,
+  children,
+}: {
+  onAdd?(): void;
+  dialog?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <SettingsPage
+      title="Models"
+      description="What Chef runs on, and what it switches to when a quota runs out."
+      actions={
+        onAdd && (
+          <Button type="button" onClick={onAdd}>
+            <IconAdd aria-hidden="true" data-icon="inline-start" />
+            Add account
+          </Button>
+        )
+      }
+    >
+      {children}
+      {dialog}
+    </SettingsPage>
+  );
+}
+
+export function ModelsUnavailable() {
+  return <p className="text-sm text-muted-foreground">Models aren't available on this server.</p>;
+}
+
+export function AccountsLoading() {
+  return (
+    <p role="status" className="text-sm">
+      <LoadingText>Loading your accounts…</LoadingText>
+    </p>
+  );
+}
+
+export function AccountsError({
+  message,
+  loading,
+  onRetry,
+}: {
+  message: string;
+  loading: boolean;
+  onRetry(): void;
+}) {
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+      <span className="min-w-0 flex-1">Unable to load your accounts. {message}</span>
+      <Button type="button" variant="outline" size="sm" disabled={loading} onClick={onRetry}>
+        Try again
+      </Button>
+    </div>
+  );
+}
+
+export function NoAccounts({ onAdd }: { onAdd(): void }) {
+  return (
+    <SettingsCard>
+      <Empty>
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <IconKey aria-hidden="true" />
+          </EmptyMedia>
+          <EmptyTitle>Connect your first account</EmptyTitle>
+          <EmptyDescription>
+            Sign in to a plan you already pay for, or add an API key.
+          </EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button type="button" onClick={onAdd}>
+            <IconAdd aria-hidden="true" data-icon="inline-start" />
+            Add account
+          </Button>
+        </EmptyContent>
+      </Empty>
+    </SettingsCard>
+  );
+}
+
+export function AvailableModelsView({ children }: { children: ReactNode }) {
+  return (
+    <SettingsPage
+      back={
+        <Button variant="ghost" size="sm" render={<Link to="/settings/models" />}>
+          <IconArrowLeft aria-hidden="true" data-icon="inline-start" />
+          Models
+        </Button>
+      }
+      title="Available models"
+      description="Choose which models appear in the model picker, their order and your favorites."
+    >
+      {children}
+    </SettingsPage>
+  );
+}

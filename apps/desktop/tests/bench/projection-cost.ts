@@ -4,7 +4,7 @@ import { projectThread } from "@chef/client-runtime/thread-projection";
 import { ThreadEvent } from "@chef/domain";
 import { Schema } from "effect";
 
-const historyPage = 128;
+const historyPage = 512;
 
 function timed(work: () => void, runs = 5): number {
   const times: number[] = [];
@@ -21,7 +21,7 @@ function timed(work: () => void, runs = 5): number {
 
 export function cost(events: readonly ThreadEvent[]): string {
   const lines = [
-    "| Events | One projectThread | Projection work to open (one flush per 128-event page) | Schema decode of every event |",
+    "| Events | One projectThread | Projection work to open (one flush per 512-event page) | Schema decode of every event |",
     "| ---: | ---: | ---: | ---: |",
   ];
 

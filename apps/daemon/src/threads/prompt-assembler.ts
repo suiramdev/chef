@@ -418,7 +418,7 @@ export class PromptAssembler {
 
         meanings.set(
           key,
-          `- ${text} means the Chef agent ${bot ? `${bot.name} (${bot.title})` : "that was deleted"}; in a Mission it doesn't own, it answers as a collaborator, and elsewhere mentioning it doesn't send it this message`,
+          `- ${text} means the Chef agent ${bot ? `${bot.name} (${bot.title})` : "that was deleted"}; mentioning it doesn't send it this message`,
         );
       } else if (target.type === "pi") {
         meanings.set(

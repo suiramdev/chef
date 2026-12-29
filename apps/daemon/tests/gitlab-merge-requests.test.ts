@@ -27,6 +27,7 @@ import {
   updatePullRequest,
 } from "../src/forge/pull-request-actions";
 import { missionPullRequests } from "../src/forge/pull-requests";
+import { setOperationOverrides } from "../src/plugins/operations";
 
 const fixture = fileURLToPath(new URL("./fixtures/fake-glab.mjs", import.meta.url));
 const saved = { ...process.env };
@@ -177,6 +178,8 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
+  setOperationOverrides(new Map());
+
   process.env.PATH = `${bin}${path.delimiter}${saved.PATH ?? ""}`;
   await rm(log, { force: true });
 });
@@ -391,6 +394,44 @@ test("creating a GitLab merge request pushes the branch and opens it on the proj
       encoding: "utf8",
     }).trim(),
   ).toBe(execFileSync("git", ["-C", workspace, "rev-parse", "HEAD"], { encoding: "utf8" }).trim());
+});
+
+test("an override changes a mission's merge request, and refuses one before anything is pushed", async () => {
+  await serve("ok", {
+    [`${host} projects/group%2Fsub%2Fapp`]: mergeableProject,
+    [`${host} POST projects/42/merge_requests`]: { ...mergeRequest, head_pipeline: null },
+  });
+
+  const seen: unknown[] = [];
+
+  setOperationOverrides(
+    new Map([
+      [
+        "pull-request.open",
+        async (input, next) => {
+          seen.push(input);
+
+          if (Object(input).title === "Burn") throw new Error("Nothing burns here");
+
+          seen.push(await next({ ...Object(input), title: "feat: Add login" }));
+        },
+      ],
+    ]),
+  );
+
+  const create = (title: string) =>
+    createPullRequest(mission(), [repository], { repositoryId, title, body: "Body" }, signal);
+
+  await expect(create("Burn")).rejects.toThrow("Nothing burns here");
+  expect(await glabWrites()).toEqual([]);
+
+  expect(await create("Add login")).toMatchObject({ number: 87 });
+  expect((await glabWrites())[0]).toContain("title=feat: Add login");
+
+  expect(seen.slice(1)).toEqual([
+    { from: "mission", missionId: mission().id, repositoryId, title: "Add login", body: "Body" },
+    { number: 87, url: mergeRequest.web_url },
+  ]);
 });
 
 test("a fork's merge request is created from the fork into the parent project", async () => {

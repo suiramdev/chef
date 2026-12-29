@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 
 import type { ThreadEvent } from "@chef/domain";
 
-import { agentTrace, formatClock, formatDuration } from "../src/agent-trace";
+import { agentTrace, formatClock, formatDuration, traceBlocks } from "../src/agent-trace";
 import { projectThread, type PrimaryActivity } from "../src/thread-projection";
 
 type EventBody<Event = ThreadEvent> = Event extends ThreadEvent
@@ -201,7 +201,7 @@ describe("Agent Trace steps", () => {
     expect(formatDuration((view.endedAt! - view.startedAt) / 1000)).toBe("9s");
   });
 
-  test("a message sent to you and an effort change are actions of their own, with their summaries", () => {
+  test("an effort change is an action of its own, with its summary, and the message sent to you ends the time spent on it", () => {
     const { append, trace } = run();
 
     append(1, { type: "thinking-delta", text: "Plan the reply." });
@@ -223,10 +223,10 @@ describe("Agent Trace steps", () => {
     expect(view.steps.map((step) => [step.kind, step.title, step.summary])).toEqual([
       ["thought", "Thought", "Plan the reply."],
       ["effort", "Changed effort", "Medium → High"],
-      ["sent", "Sent you a message", "On it."],
     ]);
 
-    expect(view.kinds).toEqual(["thought", "effort", "sent"]);
+    expect(view.kinds).toEqual(["thought", "effort"]);
+    expect(formatDuration((view.endedAt! - view.startedAt) / 1000)).toBe("2s");
   });
 
   test("a sub-agent whose start is reported before the call that started it follows that call, and is the action in progress while it runs", () => {
@@ -250,6 +250,35 @@ describe("Agent Trace steps", () => {
 
     expect(view.steps.map((step) => step.title)).toEqual(["Running sub-agents", "Sub-agent"]);
     expect(view.current).toMatchObject({ title: "Sub-agent", summary: "Inspect the hinge" });
+  });
+
+  test("tool calls in a row read as one line that counts files once, says how many failed, and names the call in progress", () => {
+    const { append, tool, trace } = run();
+
+    tool(1, "alone", "read", "completed", { path: "/repo/a.ts" });
+    append(2, { type: "thinking-delta", text: "Now the fix." });
+    tool(3, "edit-a", "edit", "completed", { path: "/repo/a.ts" });
+    tool(4, "edit-b", "edit", "completed", { path: "/repo/a.ts" });
+    tool(5, "types", "bash", "failed", { command: "tsc" });
+    tool(6, "test", "bash", "running", { command: "bun test" });
+
+    const blocks = () =>
+      traceBlocks(trace().steps).map((block) =>
+        block.kind === "step"
+          ? block.step.title
+          : [block.label, block.failed, block.current?.summary ?? null],
+      );
+
+    expect(blocks()).toEqual([
+      "Read a.ts",
+      "Thought",
+      ["Edited 1 file, ran 2 commands", 1, "bun test"],
+    ]);
+
+    tool(7, "test", "bash", "completed", { command: "bun test" });
+    append(8, { type: "run-status", status: "completed", message: null });
+
+    expect(blocks().at(-1)).toEqual(["Edited 1 file, ran 2 commands", 1, null]);
   });
 
   test("durations and the live clock read the way people say them", () => {

@@ -1,31 +1,8 @@
-import { plural } from "@chef/client-runtime/plural";
 import type { AgentAccountProvider, ModelProviderLoginMethod, ProviderAccount } from "@chef/domain";
-import { Button } from "@chef/ui/components/button";
-import {
-  Combobox,
-  ComboboxContent,
-  ComboboxEmpty,
-  ComboboxInput,
-  ComboboxItem,
-  ComboboxList,
-} from "@chef/ui/components/combobox";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@chef/ui/components/dialog";
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@chef/ui/components/field";
-import { Input } from "@chef/ui/components/input";
-import { Label } from "@chef/ui/components/label";
-import { RadioGroup, RadioGroupItem } from "@chef/ui/components/radio-group";
-import { Spinner } from "@chef/ui/components/spinner";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useEnvironmentStore } from "../../../shared/model";
-import { ProviderMark } from "../../../shared/ui/provider-logo";
+import { AddAccountDialogView } from "./AddAccountDialogView";
 import { ProviderLoginPanel } from "./ProviderLogin";
 
 export type AccountDialogTarget =
@@ -43,7 +20,6 @@ export function AddAccountDialog({
   target: AccountDialogTarget;
   onClose(): void;
 }) {
-  const id = useId();
   const loginLoad = useEnvironmentStore((state) => state.accountLogins[agentAccountId]);
   const startProviderLogin = useEnvironmentStore((state) => state.startProviderLogin);
   const cancelLogin = useEnvironmentStore((state) => state.cancelLogin);
@@ -107,165 +83,56 @@ export function AddAccountDialog({
   const showForm = target.kind === "add" && !active;
 
   return (
-    <Dialog open onOpenChange={(open) => !open && close()}>
-      <DialogContent className="sm:max-w-lg">
-        <form
-          className="contents"
-          onSubmit={(event) => {
-            event.preventDefault();
-            start();
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>
-              {target.kind === "sign-in"
-                ? target.account.method === "api_key"
-                  ? `New key for ${target.account.name}`
-                  : `Sign in to ${target.account.name}`
-                : active && provider
-                  ? `Connect to ${provider.name}`
-                  : "Add an account"}
-            </DialogTitle>
-            <DialogDescription>
-              {target.kind === "sign-in"
-                ? `${target.provider.name}. Its name and place in the order stay the same.`
-                : "Add as many as you like, even from the same provider."}
-            </DialogDescription>
-          </DialogHeader>
-          {showForm && (
-            <FieldGroup>
-              <Field>
-                <FieldLabel htmlFor={`${id}-provider`}>Provider</FieldLabel>
-                <Combobox
-                  items={connectable}
-                  value={provider}
-                  onValueChange={setProvider}
-                  itemToStringLabel={(item: AgentAccountProvider) => item.name}
-                  isItemEqualToValue={(left: AgentAccountProvider, right: AgentAccountProvider) =>
-                    left.id === right.id
-                  }
-                >
-                  <ComboboxInput
-                    id={`${id}-provider`}
-                    placeholder="Search providers"
-                    autoComplete="off"
-                  />
-                  <ComboboxContent>
-                    <ComboboxEmpty>No providers found.</ComboboxEmpty>
-                    <ComboboxList>
-                      {(item: AgentAccountProvider) => (
-                        <ComboboxItem key={item.id} value={item}>
-                          <ProviderMark providerId={item.id} name={item.name} />
-                          {item.name}
-                        </ComboboxItem>
-                      )}
-                    </ComboboxList>
-                  </ComboboxContent>
-                </Combobox>
-                {provider && existing > 0 && (
-                  <FieldDescription>
-                    You already have {plural(existing, `${provider.name} account`)}. This one goes
-                    last in the order.
-                  </FieldDescription>
-                )}
-              </Field>
-              <Field>
-                <FieldLabel htmlFor={`${id}-name`}>Name</FieldLabel>
-                <Input
-                  id={`${id}-name`}
-                  autoComplete="off"
-                  maxLength={64}
-                  placeholder={fallbackName}
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                />
-                <FieldDescription>It tells this account apart from the others.</FieldDescription>
-              </Field>
-              {provider?.oauth && provider.apiKey && (
-                <Field>
-                  <FieldLabel id={`${id}-method`}>How to connect</FieldLabel>
-                  <RadioGroup
-                    aria-labelledby={`${id}-method`}
-                    value={method}
-                    onValueChange={(next) => setMethod(next === "api_key" ? "api_key" : "oauth")}
-                  >
-                    {(
-                      [
-                        {
-                          value: "oauth",
-                          label: provider.oauthLabel ?? "Sign in",
-                          help: "Uses the account you already have with them.",
-                        },
-                        {
-                          value: "api_key",
-                          label: "Use an API key",
-                          help: `Billed per use by ${provider.name}.`,
-                        },
-                      ] as const
-                    ).map((option) => (
-                      <div
-                        key={option.value}
-                        className="flex items-start gap-3 rounded-lg border p-3"
-                      >
-                        <RadioGroupItem
-                          id={`${id}-${option.value}`}
-                          value={option.value}
-                          aria-describedby={`${id}-${option.value}-help`}
-                        />
-                        <Label htmlFor={`${id}-${option.value}`} className="flex-1">
-                          <span>
-                            {option.label}
-                            <span
-                              id={`${id}-${option.value}-help`}
-                              className="mt-1 block text-xs font-normal text-muted-foreground"
-                            >
-                              {option.help}
-                            </span>
-                          </span>
-                        </Label>
-                      </div>
-                    ))}
-                  </RadioGroup>
-                </Field>
-              )}
-            </FieldGroup>
-          )}
-          {failure && (
-            <p role="alert" className="text-sm text-destructive">
-              {failure}
-            </p>
-          )}
-          {!active && (
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={close}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={!provider || pending === "start"}>
-                {pending === "start" && <Spinner data-icon="inline-start" aria-hidden />}
-                {failure ? "Try again" : "Continue"}
-              </Button>
-            </DialogFooter>
-          )}
-        </form>
-        {active && login && (
-          <div className="space-y-3">
-            {existing > 0 && method === "oauth" && target.kind === "add" && (
-              <p className="text-sm text-muted-foreground">
-                Your browser may still be signed in to another {provider?.name} account. Switch
-                accounts there before you approve.
-              </p>
-            )}
-            <ProviderLoginPanel
-              agentAccountId={agentAccountId}
-              login={login}
-              flow={active}
-              pending={pending}
-              error={loginLoad?.error}
-              onRetry={start}
-            />
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
+    <AddAccountDialogView
+      title={
+        target.kind === "sign-in"
+          ? target.account.method === "api_key"
+            ? `New key for ${target.account.name}`
+            : `Sign in to ${target.account.name}`
+          : active && provider
+            ? `Connect to ${provider.name}`
+            : "Add an account"
+      }
+      description={
+        target.kind === "sign-in"
+          ? `${target.provider.name}. Its name and place in the order stay the same.`
+          : "Add as many as you like, even from the same provider."
+      }
+      showForm={showForm}
+      providerIds={connectable.map((item) => item.id)}
+      providerId={provider?.id ?? null}
+      providerName={provider?.name ?? null}
+      providerLabel={(providerId) =>
+        connectable.find((item) => item.id === providerId)?.name ?? provider?.name ?? providerId
+      }
+      existing={existing}
+      name={name}
+      fallbackName={fallbackName}
+      oauthLabel={provider?.oauth && provider.apiKey ? (provider.oauthLabel ?? "Sign in") : null}
+      method={method}
+      failure={failure}
+      starting={pending === "start"}
+      switchAccounts={existing > 0 && method === "oauth" && target.kind === "add"}
+      login={
+        active &&
+        login && (
+          <ProviderLoginPanel
+            agentAccountId={agentAccountId}
+            login={login}
+            flow={active}
+            pending={pending}
+            error={loginLoad?.error}
+            onRetry={start}
+          />
+        )
+      }
+      onProviderChange={(providerId) =>
+        setProvider(connectable.find((item) => item.id === providerId) ?? null)
+      }
+      onNameChange={setName}
+      onMethodChange={setMethod}
+      onSubmit={start}
+      onClose={close}
+    />
   );
 }

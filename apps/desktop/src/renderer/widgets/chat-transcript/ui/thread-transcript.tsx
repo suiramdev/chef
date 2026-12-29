@@ -1,5 +1,24 @@
 import type { ReactNode } from "react";
 
+export function MessageBubble({
+  from,
+  wide = false,
+  children,
+}: {
+  from: "user" | "assistant" | "system";
+  wide?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      data-slot="message-bubble"
+      className={`min-w-0 rounded-2xl px-3.5 py-2 ${wide ? "w-full" : "w-fit"} ${from === "user" ? "max-w-11/12 bg-primary-tint text-primary-tint-foreground" : "max-w-full bg-card shadow-surface-1"}`}
+    >
+      {children}
+    </div>
+  );
+}
+
 // SAFETY: an embedded message sits inside a folded conversation between agents; it keeps the bubble but stays out of the thread's message navigation, whose entries must not come and go as folds open.
 export function Message({
   from,
@@ -8,6 +27,7 @@ export function Message({
   context,
   actions,
   embedded = false,
+  thinking,
   children,
 }: {
   from: "user" | "assistant" | "system";
@@ -21,22 +41,26 @@ export function Message({
   };
   context?: ReactNode;
   actions?: ReactNode;
-  children: ReactNode;
+  thinking?: (answer: ReactNode) => ReactNode;
+  children?: ReactNode;
 }) {
-  const bubble = (
-    <div
-      data-slot="message-content"
-      className={`min-w-0 rounded-2xl px-3.5 py-2 ${from === "user" ? "max-w-11/12 bg-primary-tint text-primary-tint-foreground" : "max-w-full space-y-2 bg-card shadow-surface-1"}`}
-    >
-      {children}
-    </div>
+  const bubble = thinking ? (
+    thinking(children)
+  ) : (
+    <MessageBubble from={from}>
+      <div data-slot="message-content" className={`min-w-0 ${from === "user" ? "" : "space-y-2"}`}>
+        {children}
+      </div>
+    </MessageBubble>
   );
+
+  const spoken = Boolean(children);
 
   return (
     <article
-      data-slot={embedded ? "embedded-message" : "message"}
-      data-from={from}
-      aria-label={`${label} message`}
+      data-slot={embedded ? "embedded-message" : spoken ? "message" : "thinking"}
+      data-from={spoken ? from : undefined}
+      aria-label={spoken ? `${label} message` : `${label} thinking`}
       className={`group/message flex w-full flex-col gap-1 ${embedded ? "" : "offscreen-entry"} ${from === "user" ? "items-end" : "items-start"} has-data-[slot=message-actions]:-mb-6`}
     >
       {context}

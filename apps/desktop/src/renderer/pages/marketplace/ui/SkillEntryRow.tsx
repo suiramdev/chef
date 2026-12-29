@@ -1,12 +1,10 @@
 import { outdated, type SkillEntry, skillsInstall } from "@chef/client-runtime/marketplace-entries";
 import type { MarketplaceCatalog } from "@chef/domain";
-import { Badge } from "@chef/ui/components/badge";
-import { Link } from "@tanstack/react-router";
 
-import { packIcon, skillIcon } from "../config/icons";
 import { entryKey, installSkills } from "../model/actions";
 import { useMarketplaceStore } from "../model/store";
-import { EntryAction, EntryIcon, EntryRow } from "./MarketplaceLayout";
+import { EntryAction } from "./MarketplaceLayout";
+import { SkillEntryRowView } from "./SkillEntryRowView";
 import { useEntryUpdate } from "./UpdateEntryDialog";
 
 export function SkillEntryRow({
@@ -21,16 +19,11 @@ export function SkillEntryRow({
   const busy = useMarketplaceStore((state) => state.running.has(entryKey(entry.kind, entry.slug)));
 
   return (
-    <EntryRow
-      media={<EntryIcon icon={entry.kind === "pack" ? packIcon : skillIcon(entry.category)} />}
-      name={entry.slug}
-      badges={entry.kind === "pack" && <Badge variant="secondary">Pack</Badge>}
-      description={entry.summary}
-      link={(children, className) => (
-        <Link to="/marketplace/skills/$name" params={{ name: entry.slug }} className={className}>
-          {children}
-        </Link>
-      )}
+    <SkillEntryRowView
+      slug={entry.slug}
+      kind={entry.kind}
+      category={entry.category}
+      summary={entry.summary}
     >
       <EntryAction
         name={entry.slug}
@@ -49,6 +42,6 @@ export function SkillEntryRow({
         }
       />
       {dialog}
-    </EntryRow>
+    </SkillEntryRowView>
   );
 }

@@ -683,11 +683,16 @@ test("opening a merge request goes ahead without a reviewer GitLab can't find", 
   await serve({
     "users?username=ada": [{ id: 5, username: "ada" }],
     "users?username=bob": [],
-    [`POST ${app}/merge_requests`]: { iid: 90, reviewers: [{ username: "ada" }] },
+    [`POST ${app}/merge_requests`]: {
+      iid: 90,
+      web_url: `${web}/merge_requests/90`,
+      reviewers: [{ username: "ada" }],
+    },
   });
 
   expect(await runPromise(gitlabAdapter.open(command))).toEqual({
     number: 90,
+    url: `${web}/merge_requests/90`,
     problems: ["Couldn't request a review from bob."],
   });
 
@@ -711,6 +716,7 @@ test("opening a merge request falls back to a plain one when GitLab rejects its 
 
   expect(await runPromise(gitlabAdapter.open({ ...command, reviewers: [] }))).toEqual({
     number: 90,
+    url: null,
     problems: ["Couldn't add the labels."],
   });
 });

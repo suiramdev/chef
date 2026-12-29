@@ -2,30 +2,24 @@ import type { ForgeProvider } from "@chef/domain";
 import type { ForgePage, RepositorySource } from "@chef/protocol";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
-import { StyleSheet, View } from "react-native";
 
 import { environments, type EnvironmentView } from "../../model/environments";
 import { messageOf, useRemote, useSend } from "../../model/remote";
+import {
+  AddProjectView,
+  ForgeSignedOutView,
+  ListedRepositoryView,
+  PickedRepositoryView,
+  RepositoryListView,
+  type SourceTab,
+} from "../../screens/settings/project-add-view";
 import { ServerPageScreen } from "../../settings/server-page";
-import { Button, Chip, ChipStrip, IconButton } from "../../ui/controls";
-import { Empty, Loading, Problem } from "../../ui/feedback";
-import { Field, SearchField } from "../../ui/field";
-import { Group, Note, PlainRows, Row, SectionHeader } from "../../ui/list";
+import { Button, Chip } from "../../ui/controls";
+import { Loading, Problem } from "../../ui/feedback";
 import { goBack } from "../../ui/screen";
 import { toast } from "../../ui/toast";
 
 type Picked = { readonly label: string; readonly source: RepositorySource };
-
-type Tab = ForgeProvider | "url" | "folder";
-
-const tabs: ReadonlyArray<{ readonly id: Tab; readonly label: string }> = [
-  { id: "github", label: "GitHub" },
-  { id: "gitlab", label: "GitLab" },
-  { id: "gitea", label: "Gitea / Codeberg" },
-  { id: "forgejo", label: "Forgejo" },
-  { id: "url", label: "Git URL" },
-  { id: "folder", label: "Folder" },
-];
 
 const keyOf = (source: RepositorySource) => (source.type === "local" ? source.path : source.url);
 
@@ -97,22 +91,9 @@ function Listing({
 
   if (!hostname)
     return (
-      <Empty
-        icon="lock"
-        title={
-          status.value.status.cli === "installed"
-            ? "Not signed in on this server"
-            : "Its command-line tool isn’t installed"
-        }
-        detail="Use a Git URL, or set it up under Source control."
-        action={
-          <Button
-            label="Source control"
-            size="sm"
-            tone="secondary"
-            onPress={() => router.push("/settings/source-control")}
-          />
-        }
+      <ForgeSignedOutView
+        installed={status.value.status.cli === "installed"}
+        onSourceControl={() => router.push("/settings/source-control")}
       />
     );
 
@@ -122,58 +103,43 @@ function Listing({
     .filter((repository) => repository.fullName.toLowerCase().includes(query.trim().toLowerCase()));
 
   return (
-    <>
-      {hosts.length > 1 ? (
-        <ChipStrip>
-          {hosts.map((host) => (
-            <Chip
-              key={host.hostname}
-              label={host.hostname}
-              active={host.hostname === hostname}
-              onPress={() => setHost(host.hostname)}
-            />
-          ))}
-        </ChipStrip>
-      ) : null}
-      <SearchField value={query} onChangeText={setQuery} placeholder="Search repositories" />
-      {error ? (
-        <Problem message={error} onRetry={() => void load(pages.length + 1)} />
-      ) : pages.length === 0 ? (
-        <Loading label="Loading repositories" />
-      ) : shown.length === 0 ? (
-        <Empty icon="git-branch" title="No repositories match" />
-      ) : (
-        <PlainRows>
-          {shown.map((repository) => (
-            <Row
-              key={repository.url}
-              icon="git-branch"
-              title={repository.name}
-              detail={repository.owner}
-              trail={
-                picked.some(({ source }) => keyOf(source) === repository.url) ? "check" : undefined
-              }
-              onPress={() =>
-                onToggle({
-                  label: repository.name,
-                  source: { type: "clone", provider, url: repository.url },
-                })
-              }
-            />
-          ))}
-        </PlainRows>
-      )}
-      {next !== null && pages.length > 0 && !error ? (
-        <View style={styles.search}>
-          <Button
-            label="Load more"
-            tone="secondary"
-            busy={loading}
-            onPress={() => void load(next)}
-          />
-        </View>
-      ) : null}
-    </>
+    <RepositoryListView
+      hosts={
+        hosts.length > 1
+          ? hosts.map((host) => (
+              <Chip
+                key={host.hostname}
+                label={host.hostname}
+                active={host.hostname === hostname}
+                onPress={() => setHost(host.hostname)}
+              />
+            ))
+          : null
+      }
+      query={query}
+      problem={error}
+      loading={pages.length === 0}
+      empty={shown.length === 0}
+      loadingMore={loading}
+      onQuery={setQuery}
+      onRetry={() => void load(pages.length + 1)}
+      onMore={next !== null && pages.length > 0 && !error ? () => void load(next) : undefined}
+    >
+      {shown.map((repository) => (
+        <ListedRepositoryView
+          key={repository.url}
+          name={repository.name}
+          owner={repository.owner}
+          picked={picked.some(({ source }) => keyOf(source) === repository.url)}
+          onPress={() =>
+            onToggle({
+              label: repository.name,
+              source: { type: "clone", provider, url: repository.url },
+            })
+          }
+        />
+      ))}
+    </RepositoryListView>
   );
 }
 
@@ -192,7 +158,7 @@ function AddProject({
   readonly name: string;
   readonly setName: (name: string) => void;
 }) {
-  const [tab, setTab] = useState<Tab>("github");
+  const [tab, setTab] = useState<SourceTab>("github");
   const [text, setText] = useState("");
 
   const toggle = (entry: Picked) => {
@@ -216,69 +182,32 @@ function AddProject({
   };
 
   return (
-    <>
-      {projectId ? null : (
-        <View style={styles.form}>
-          <Field
-            label="Name"
-            value={name}
-            onChangeText={setName}
-            placeholder={picked[0]?.label ?? "My product"}
-          />
-        </View>
-      )}
-      {picked.length > 0 ? (
-        <>
-          <SectionHeader title="Adding" count={picked.length} />
-          <Group>
-            {picked.map((entry) => (
-              <Row
-                key={keyOf(entry.source)}
-                icon="git-branch"
-                title={entry.label}
-                detail={keyOf(entry.source)}
-                detailLines={1}
-                control={
-                  <IconButton
-                    icon="close"
-                    label={`Remove ${entry.label}`}
-                    onPress={() => toggle(entry)}
-                  />
-                }
-              />
-            ))}
-          </Group>
-        </>
-      ) : null}
-      <SectionHeader title="Repositories" />
-      <ChipStrip>
-        {tabs.map(({ id, label }) => (
-          <Chip
-            key={id}
-            label={label}
-            active={tab === id}
-            onPress={() => {
-              setTab(id);
-              setText("");
-            }}
-          />
-        ))}
-      </ChipStrip>
-      {tab === "url" || tab === "folder" ? (
-        <View style={styles.form}>
-          <Field
-            label={tab === "url" ? "Git URL" : `Folder on ${environment.label}`}
-            mono
-            value={text}
-            onChangeText={setText}
-            autoCapitalize="none"
-            autoCorrect={false}
-            placeholder={tab === "url" ? "https://github.com/you/repo.git" : "~/code/my-repo"}
-            onSubmitEditing={add}
-          />
-          <Button label="Add" tone="secondary" disabled={!text.trim()} onPress={add} />
-        </View>
-      ) : (
+    <AddProjectView
+      named={!projectId}
+      name={name}
+      suggestedName={picked[0]?.label}
+      pickedCount={picked.length}
+      picked={picked.map((entry) => (
+        <PickedRepositoryView
+          key={keyOf(entry.source)}
+          name={entry.label}
+          place={keyOf(entry.source)}
+          onRemove={() => toggle(entry)}
+        />
+      ))}
+      tab={tab}
+      text={text}
+      server={environment.label}
+      folder={environment.snapshot?.projectsDirectory}
+      onName={setName}
+      onTab={(next) => {
+        setTab(next);
+        setText("");
+      }}
+      onText={setText}
+      onAdd={add}
+    >
+      {tab === "url" || tab === "folder" ? null : (
         <Listing
           key={tab}
           environment={environment}
@@ -287,12 +216,7 @@ function AddProject({
           onToggle={toggle}
         />
       )}
-      <Note>
-        {tab === "folder"
-          ? "A checkout that’s already on that computer."
-          : `Cloned into ${environment.snapshot?.projectsDirectory ?? "the projects folder"} on ${environment.label}.`}
-      </Note>
-    </>
+    </AddProjectView>
   );
 }
 
@@ -369,8 +293,3 @@ function SaveButton({
     />
   );
 }
-
-const styles = StyleSheet.create({
-  form: { paddingHorizontal: 16, paddingVertical: 8, gap: 10 },
-  search: { paddingHorizontal: 16, paddingVertical: 6 },
-});

@@ -100,47 +100,45 @@ export const WithCover: Story = {
   ),
 };
 
-const missions = [
-  {
-    id: "ship",
-    title: "Ship the release",
-    description: "Tag, changelog and notes",
-    icon: IconDeploy,
-  },
-  {
-    id: "research",
-    title: "Research agents",
-    description: "Compare planning loops",
-    icon: IconAiBrain,
-  },
-  {
-    id: "translate",
-    title: "Localize the docs",
-    description: "Seven languages left",
-    icon: IconBrowse,
-  },
-];
-
 function MissionPicker() {
   const [selected, setSelected] = useState<string | null>(null);
 
   return (
     <div className="flex w-96 flex-col gap-3">
       <CardGroup orientation="inline" border="outlined">
-        {missions.map((mission) => (
-          <Card
-            key={mission.id}
-            label={mission.title}
-            selected={selected === mission.id}
-            onClick={() => setSelected(mission.id)}
-          >
-            <CardMedia icon={mission.icon} />
-            <CardHeader>
-              <CardTitle>{mission.title}</CardTitle>
-              <CardDescription>{mission.description}</CardDescription>
-            </CardHeader>
-          </Card>
-        ))}
+        <Card
+          label="Ship the release"
+          selected={selected === "ship"}
+          onClick={() => setSelected("ship")}
+        >
+          <CardMedia icon={IconDeploy} />
+          <CardHeader>
+            <CardTitle>Ship the release</CardTitle>
+            <CardDescription>Tag, changelog and notes</CardDescription>
+          </CardHeader>
+        </Card>
+        <Card
+          label="Research agents"
+          selected={selected === "research"}
+          onClick={() => setSelected("research")}
+        >
+          <CardMedia icon={IconAiBrain} />
+          <CardHeader>
+            <CardTitle>Research agents</CardTitle>
+            <CardDescription>Compare planning loops</CardDescription>
+          </CardHeader>
+        </Card>
+        <Card
+          label="Localize the docs"
+          selected={selected === "translate"}
+          onClick={() => setSelected("translate")}
+        >
+          <CardMedia icon={IconBrowse} />
+          <CardHeader>
+            <CardTitle>Localize the docs</CardTitle>
+            <CardDescription>Seven languages left</CardDescription>
+          </CardHeader>
+        </Card>
       </CardGroup>
       <p role="status" className="text-sm text-muted-foreground">
         {selected ? `Selected ${selected}` : "Nothing selected"}

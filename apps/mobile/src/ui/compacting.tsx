@@ -1,8 +1,5 @@
-import { StyleSheet, View } from "react-native";
-
 import type { EnvironmentView } from "../model/environments";
-import { Spinner } from "./controls";
-import { Txt } from "./text";
+import { CompactingView } from "./compacting-view";
 
 export function Compacting({
   environment,
@@ -18,22 +15,5 @@ export function Compacting({
   )
     return null;
 
-  return (
-    <View style={styles.row} accessibilityRole="alert">
-      <Spinner size={14} />
-      <Txt variant="small" tone="mutedForeground">
-        Compacting the conversation…
-      </Txt>
-    </View>
-  );
+  return <CompactingView />;
 }
-
-const styles = StyleSheet.create({
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 20,
-    paddingVertical: 8,
-  },
-});

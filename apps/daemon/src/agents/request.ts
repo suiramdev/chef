@@ -3,6 +3,7 @@ import type {
   ApprovalQuestion,
   Bot,
   BotSkills,
+  CredentialRequest,
   EffortDirection,
   EffortLevel,
   HarnessId,
@@ -12,6 +13,7 @@ import type {
 
 import type { PiAccountRuntime } from "../engines/pi/account-runtime";
 import type { McpScope } from "../engines/pi/mcp";
+import type { AgentCredentials } from "./credentials";
 import type { SessionKeep } from "./live-sessions";
 
 type Json = string | number | boolean | null | readonly Json[] | { readonly [key: string]: Json };
@@ -25,6 +27,7 @@ export interface AgentApprovalRequest {
   input: string;
   callId?: string;
   questions?: readonly ApprovalQuestion[];
+  credentials?: CredentialRequest;
   action?: AgentApprovalAction;
   signal: AbortSignal;
 }
@@ -113,6 +116,10 @@ export interface AgentMessages {
   toMission(request: AgentMessageRequest & { mission: string }): Promise<AgentToolReply>;
 }
 
+export interface AgentCollaborators {
+  ask(agent: string): Promise<AgentToolReply>;
+}
+
 export interface AgentSubagentTask {
   readonly task: string;
   readonly readOnly: boolean;
@@ -124,6 +131,8 @@ export interface AgentSubagents {
     callId: string,
     signal: AbortSignal | undefined,
   ): Promise<AgentToolReply>;
+  begin(callId: string, index: number, task: AgentSubagentTask): void;
+  release(callId: string): void;
 }
 
 export interface AgentInterfaces {
@@ -151,6 +160,7 @@ export interface AgentRequest {
   effort: EffortLevel | null;
   approvalMode?: ApprovalMode;
   prompt: string;
+  standingContext?: string;
   // SAFETY: the user's own text, before Chef wraps it with context; an engine reads it only to recognize its own commands (a Pi extension's /name), never as the turn's prompt.
   userPrompt?: string;
   images?: ReadonlyArray<AgentImage>;
@@ -177,7 +187,9 @@ export interface AgentRequest {
   agentManager?: AgentManager;
   missions?: AgentMissions;
   messages?: AgentMessages;
+  collaborators?: AgentCollaborators;
   subagents?: AgentSubagents;
+  credentials?: AgentCredentials;
   rules?: AgentRules;
   agentSkills?: string;
   // SAFETY: a thread's run keeps its engine session open for the thread's next run; any other run closes its session when it ends.

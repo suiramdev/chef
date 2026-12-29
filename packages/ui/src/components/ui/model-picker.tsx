@@ -1,29 +1,24 @@
 "use client"
 
 import * as React from "react"
-import { IconAdd } from "@pixilui/icons/react/add"
-import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right"
-import { IconCheck } from "@pixilui/icons/react/check"
-import { IconReorder } from "@pixilui/icons/react/reorder"
-import { IconSearch } from "@pixilui/icons/react/search"
-import { IconSettings } from "@pixilui/icons/react/settings"
 import { Reorder, useDragControls } from "motion/react"
 
-import { fontWeights } from "../fluid/lib/font-weight"
-import { usePopupShape } from "../fluid/lib/shape-context"
-import { formatShortcut, matchesShortcut, parseShortcut, useIsMac } from "../fluid/lib/shortcut"
+import { matchesShortcut, parseShortcut, useIsMac } from "../fluid/lib/shortcut"
 import { spring } from "../fluid/lib/springs"
-import { SURFACE_BG } from "../fluid/lib/surface-classes"
-import { useSurface } from "../fluid/lib/surface-context"
-import { cn } from "../fluid/lib/utils"
 
-import { ActiveRowHighlight } from "./active-row-highlight"
-import { Button } from "./button"
-import { ComposerControl, type ComposerControlProps } from "./composer"
-import { KbdGroup } from "./kbd"
+import type { ComposerControlProps } from "./composer"
 import { scoreModelPickerSearch } from "./model-picker-search"
+import {
+  ModelPickerAction,
+  ModelPickerEmptyView,
+  ModelPickerHandleView,
+  ModelPickerLoadingView,
+  ModelPickerPanelView,
+  ModelPickerRowView,
+  ModelPickerTriggerView,
+  type ModelPickerRowViewProps,
+} from "./model-picker-view"
 import { Popover, PopoverContent, PopoverTrigger } from "./popover"
-import { Spinner } from "./spinner"
 
 export interface ModelPickerProvider {
   id: string
@@ -77,7 +72,6 @@ export interface ModelPickerProps {
 }
 
 const LOCKED_REASON = "Locked to this mission"
-const CYCLE_EFFORT = "mod+shift+/"
 
 interface Row {
   key: string
@@ -116,7 +110,6 @@ function ModelPicker({
   onCycleEffort,
 }: ModelPickerProps) {
   const [uncontrolledOpen, setUncontrolledOpen] = React.useState(false)
-  const detailId = React.useId()
   const open = openProp ?? uncontrolledOpen
   const searchRef = React.useRef<HTMLInputElement>(null)
   const setOpen = React.useCallback(
@@ -145,28 +138,15 @@ function ModelPicker({
 
   return (
     <Popover open={open} onOpenChange={(next) => setOpen(next)}>
-      <ComposerControl
+      <ModelPickerTriggerView
         aria-label={accessibleName}
         {...triggerProps}
-        aria-describedby={
-          [triggerProps?.["aria-describedby"], triggerDetail ? detailId : undefined]
-            .filter(Boolean)
-            .join(" ") || undefined
-        }
         render={<PopoverTrigger />}
         disabled={disabled}
         icon={provider?.icon}
-        chevron
-        data-slot="model-picker-trigger"
-      >
-        {modelLabel}
-        {triggerDetail ? (
-          <span className="font-normal text-muted-foreground">
-            <span aria-hidden="true"> · </span>
-            <span id={detailId}>{triggerDetail}</span>
-          </span>
-        ) : null}
-      </ComposerControl>
+        label={modelLabel}
+        detail={triggerDetail}
+      />
       <PopoverContent
         aria-label="Choose model"
         side="top"
@@ -240,13 +220,8 @@ function ModelPickerPanel({
   onSelect,
 }: PanelProps) {
   const baseId = React.useId()
-  const shape = usePopupShape()
-  const surface = Math.min(useSurface() + 1, 8)
   const mac = useIsMac()
-  const listRef = React.useRef<HTMLDivElement>(null)
-  const actionsRef = React.useRef<HTMLDivElement>(null)
   const listboxId = `${baseId}-listbox`
-  const reorderHintId = `${baseId}-reorder-hint`
   const [query, setQuery] = React.useState("")
   const [chosenKey, setActiveKey] = React.useState<string | null>(null)
   const [draftOrder, setDraftOrder] = React.useState<ReadonlyArray<string> | null>(null)
@@ -428,7 +403,11 @@ function ModelPickerPanel({
 
   const rowProps = (row: Row) => ({
     id: optionId(row.key),
-    row,
+    label: row.label,
+    detail: row.detail,
+    providerName: row.providerName,
+    icon: row.icon,
+    disabledReason: row.disabledReason,
     active: row.key === activeKey,
     selected: row.key === selectedKey,
     showProvider: sharedNames.has(row.label),
@@ -440,291 +419,93 @@ function ModelPickerPanel({
   })
 
   return (
-    <div
-      data-slot="model-picker-content"
-      className="flex min-h-0 w-full flex-col"
+    <ModelPickerPanelView
+      searchRef={searchRef}
+      query={query}
+      onQueryChange={(next) => {
+        setQuery(next)
+        setActiveKey(null)
+      }}
+      onSearchKeyDown={onSearchKeyDown}
       onKeyDown={onPanelKeyDown}
+      listboxId={listboxId}
+      listLabel={searching ? "Search results" : "Models"}
+      activeOptionId={activeKey ? optionId(activeKey) : undefined}
+      reorderable={reorderable}
+      announcement={announcement}
+      note={
+        loading ? (
+          <ModelPickerLoadingView />
+        ) : rows.length === 0 ? (
+          <ModelPickerEmptyView searching={searching} />
+        ) : null
+      }
+      options={options}
+      onAddModels={onAddModels}
+      onEdit={onEdit}
+      onCycleEffort={onCycleEffort}
     >
-      <div
-        className={cn(
-          "flex min-h-0 flex-col overflow-hidden border border-border/60",
-          SURFACE_BG[surface],
-          shape.item,
-        )}
+      {leading.map((row) => (
+        <ModelPickerRowView key={row.key} {...rowProps(row)} />
+      ))}
+      <Reorder.Group
+        as="div"
+        role="none"
+        axis="y"
+        values={pinned.map((row) => row.key)}
+        onReorder={setDraftOrder}
       >
-        <div className="mx-1 flex h-10 shrink-0 items-center gap-2.5 border-b border-border/60 px-2">
-          <IconSearch aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-          <input
-            ref={searchRef}
-            data-slot="model-picker-search"
-            type="text"
-            role="combobox"
-            aria-label="Search models"
-            aria-expanded="true"
-            aria-controls={listboxId}
-            aria-autocomplete="list"
-            aria-activedescendant={activeKey ? optionId(activeKey) : undefined}
-            aria-describedby={reorderable ? reorderHintId : undefined}
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="Search models"
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value)
-              setActiveKey(null)
+        {pinned.map((row) => (
+          <FavoriteRow
+            key={row.key}
+            {...rowProps(row)}
+            value={row.key}
+            reorderable={reorderable}
+            onDrop={() => {
+              if (draftOrder) void commitOrder(draftOrder)
             }}
-            onKeyDown={onSearchKeyDown}
-            className="h-full min-w-0 flex-1 rounded-none bg-transparent text-body text-foreground outline-none placeholder:text-muted-foreground"
           />
-          {reorderable ? (
-            <span id={reorderHintId} hidden>
-              Press Alt with the up or down arrow to move a favorite model.
-            </span>
-          ) : null}
-          <span role="status" className="sr-only">
-            {announcement}
-          </span>
-        </div>
-        <div
-          ref={listRef}
-          data-slot="model-picker-list"
-          className="relative max-h-72 min-h-16 overflow-y-auto overscroll-contain px-1 pt-1"
-        >
-          <ActiveRowHighlight
-            containerRef={listRef}
-            rowSelector="[data-slot=model-picker-row]"
-            activeSelector="[data-slot=model-picker-row][data-active]"
-            followPointer={false}
-            className={shape.bg}
-          />
-          <div
-            id={listboxId}
-            role="listbox"
-            aria-label={searching ? "Search results" : "Models"}
-            className="relative"
-          >
-            {leading.map((row) => (
-              <ModelPickerRow key={row.key} {...rowProps(row)} />
-            ))}
-            <Reorder.Group
-              as="div"
-              role="none"
-              axis="y"
-              values={pinned.map((row) => row.key)}
-              onReorder={setDraftOrder}
-            >
-              {pinned.map((row) => (
-                <FavoriteRow
-                  key={row.key}
-                  {...rowProps(row)}
-                  reorderable={reorderable}
-                  onDrop={() => {
-                    if (draftOrder) void commitOrder(draftOrder)
-                  }}
-                />
-              ))}
-            </Reorder.Group>
-            {others.map((row) => (
-              <ModelPickerRow key={row.key} {...rowProps(row)} />
-            ))}
-          </div>
-          {loading ? (
-            <div
-              role="status"
-              className="flex h-9 items-center gap-2 px-2 text-body text-muted-foreground"
-            >
-              <Spinner aria-hidden="true" role={undefined} className="size-4" />
-              Loading models…
-            </div>
-          ) : rows.length === 0 ? (
-            <div role="status" className="flex h-9 items-center px-2 text-body text-muted-foreground">
-              {searching ? "No models found" : "No models available"}
-            </div>
-          ) : null}
-        </div>
-        <div ref={actionsRef} className="relative flex shrink-0 flex-col p-1 pt-0">
-          <ActiveRowHighlight
-            containerRef={actionsRef}
-            rowSelector="[data-model-picker-action]"
-            className={shape.bg}
-          />
-          {onAddModels ? (
-            <ModelPickerAction onClick={onAddModels}>
-              <IconAdd aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-              <span className="flex-1 text-muted-foreground">Add models</span>
-              <IconArrowUpRight
-                aria-hidden="true"
-                className="size-4 shrink-0 text-muted-foreground"
-              />
-            </ModelPickerAction>
-          ) : null}
-          {options ? (
-            <>
-              <div aria-hidden="true" className="my-1 h-px bg-border/60" />
-              {options}
-            </>
-          ) : null}
-        </div>
-      </div>
-      {onEdit || onCycleEffort ? (
-        <div
-          data-slot="model-picker-footer"
-          className="flex shrink-0 items-center justify-between px-1 pt-1"
-        >
-          {onEdit ? (
-            <Button type="button" variant="ghost" size="sm" onClick={onEdit}>
-              <IconSettings aria-hidden="true" />
-              Edit
-            </Button>
-          ) : (
-            <span />
-          )}
-          {onCycleEffort ? (
-            <Button type="button" variant="ghost" size="sm" onClick={onCycleEffort}>
-              <KbdGroup keys={CYCLE_EFFORT} aria-hidden="true" />
-              Cycle effort
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-    </div>
+        ))}
+      </Reorder.Group>
+      {others.map((row) => (
+        <ModelPickerRowView key={row.key} {...rowProps(row)} />
+      ))}
+    </ModelPickerPanelView>
   )
-}
-
-function ModelPickerAction({ className, ...props }: React.ComponentProps<"button">) {
-  const shape = usePopupShape()
-  return (
-    <button
-      type="button"
-      {...props}
-      data-model-picker-action=""
-      className={cn(
-        "relative flex h-9 w-full cursor-pointer items-center gap-2 px-2 text-start text-body text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring",
-        shape.item,
-        className,
-      )}
-    />
-  )
-}
-
-interface ModelPickerRowProps {
-  id: string
-  row: Row
-  active: boolean
-  selected: boolean
-  showProvider: boolean
-  shortcut?: string
-  handle?: React.ReactNode
-  onActivate(): void
-  onSelect(): void
 }
 
 function FavoriteRow({
+  value,
   reorderable,
   onDrop,
   ...props
-}: ModelPickerRowProps & { reorderable: boolean; onDrop(): void }) {
+}: ModelPickerRowViewProps & { value: string; reorderable: boolean; onDrop(): void }) {
   const controls = useDragControls()
   return (
     <Reorder.Item
       as="div"
       role="none"
-      value={props.row.key}
+      value={value}
       dragListener={false}
       dragControls={controls}
       transition={spring.moderate}
       onDragEnd={onDrop}
       className="relative"
     >
-      <ModelPickerRow
+      <ModelPickerRowView
         {...props}
         handle={
           reorderable ? (
-            <span
-              aria-hidden="true"
-              data-slot="model-picker-handle"
+            <ModelPickerHandleView
               onPointerDown={(event) => {
                 event.preventDefault()
                 controls.start(event)
               }}
-              className="absolute inset-y-0 start-0 z-10 flex w-8 cursor-grab touch-none items-center justify-center text-muted-foreground active:cursor-grabbing"
-            >
-              <IconReorder className="size-4" />
-            </span>
+            />
           ) : null
         }
       />
     </Reorder.Item>
-  )
-}
-
-function ModelPickerRow({
-  id,
-  row,
-  active,
-  selected,
-  showProvider,
-  shortcut,
-  handle,
-  onActivate,
-  onSelect,
-}: ModelPickerRowProps) {
-  const shape = usePopupShape()
-  const mac = useIsMac()
-  const disabled = Boolean(row.disabledReason)
-  const detail = row.disabledReason ?? row.detail
-  return (
-    <div
-      role="none"
-      data-slot="model-picker-row"
-      data-active={active || undefined}
-      data-disabled={disabled || undefined}
-      onPointerMove={onActivate}
-      className={cn("relative", shape.item)}
-    >
-      {handle}
-      <div
-        id={id}
-        role="option"
-        aria-selected={selected}
-        aria-disabled={disabled || undefined}
-        aria-labelledby={`${id}-label`}
-        aria-describedby={`${id}-description`}
-        data-slot="model-picker-option"
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={onSelect}
-        className="flex h-9 cursor-pointer items-center gap-2 ps-8 pe-2 text-body aria-disabled:cursor-not-allowed aria-disabled:opacity-55"
-      >
-        {row.icon ? (
-          <span aria-hidden="true" className="inline-flex shrink-0 [&_svg]:size-4">
-            {row.icon}
-          </span>
-        ) : null}
-        <span
-          id={`${id}-label`}
-          className="truncate text-foreground"
-          style={{ fontVariationSettings: selected ? fontWeights.semibold : fontWeights.normal }}
-        >
-          {row.label}
-        </span>
-        <span id={`${id}-description`} className="min-w-0 truncate text-caption text-muted-foreground">
-          <span className={showProvider ? undefined : "sr-only"}>{row.providerName}</span>
-          {detail ? (
-            <>
-              <span className={showProvider ? undefined : "sr-only"}> · </span>
-              {detail}
-            </>
-          ) : null}
-        </span>
-        <span aria-hidden="true" className="ms-auto shrink-0 text-caption text-muted-foreground">
-          {selected ? (
-            <IconCheck className="size-4 text-foreground" />
-          ) : shortcut && !disabled ? (
-            formatShortcut(shortcut, mac).join(mac ? "" : "+")
-          ) : null}
-        </span>
-      </div>
-    </div>
   )
 }
 

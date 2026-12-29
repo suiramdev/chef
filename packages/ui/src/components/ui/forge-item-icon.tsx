@@ -3,17 +3,19 @@ import { IconIssue } from "@pixilui/icons/react/issue"
 import { IconPullRequest } from "@pixilui/icons/react/pull-request"
 import { IconPullRequestClosed } from "@pixilui/icons/react/pull-request-closed"
 
-type ForgeItemIconProps = {
-  item: {
-    kind: "issue" | "pull-request"
-    state: "open" | "merged" | "closed"
-    draft: boolean
-  }
+type ForgeItemIconViewProps = {
+  kind: "issue" | "pull-request"
+  state: "open" | "merged" | "closed"
+  draft: boolean
 }
 
-function ForgeItemIcon({
-  item: { kind, state, draft },
-}: ForgeItemIconProps) {
+type ForgeItemIconProps = { item: ForgeItemIconViewProps }
+
+function ForgeItemIcon({ item: { kind, state, draft } }: ForgeItemIconProps) {
+  return <ForgeItemIconView kind={kind} state={state} draft={draft} />
+}
+
+function ForgeItemIconView({ kind, state, draft }: ForgeItemIconViewProps) {
   if (kind === "issue")
     return (
       <IconIssue
@@ -35,4 +37,4 @@ function ForgeItemIcon({
   )
 }
 
-export { ForgeItemIcon, type ForgeItemIconProps }
+export { ForgeItemIcon, ForgeItemIconView, type ForgeItemIconProps, type ForgeItemIconViewProps }

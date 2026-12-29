@@ -1,33 +1,27 @@
-import { plural } from "@chef/client-runtime/plural";
 import type { ForgeHost, ForgeProvider, LocalTool } from "@chef/domain";
 import type { SnapshotCommand } from "@chef/protocol";
-import { Badge } from "@chef/ui/components/badge";
-import { Button } from "@chef/ui/components/button";
-import { LoadingText, Spinner } from "@chef/ui/components/spinner";
-import { Switch } from "@chef/ui/components/switch";
-import { IconBack } from "@pixilui/icons/react/back";
-import { IconProgress } from "@pixilui/icons/react/progress";
-import { IconRegenerate } from "@pixilui/icons/react/regenerate";
-import { IconWarning } from "@pixilui/icons/react/warning";
-import { Link } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { useEffect } from "react";
 import { toast } from "sonner";
 
-import { RepositoryIcon } from "../../../entities/repository";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { useEnvironmentStore, type ForgeStatusLoad } from "../../../shared/model";
 import { forgePages, type ForgePage } from "../config/sections";
-import { releaseNumber, ToolStatusBadge, ToolStatusIcon } from "../lib/tools";
+import { releaseNumber, ToolStatusBadge } from "../lib/tools";
 import {
-  SettingsPage,
-  SettingsRow,
-  SettingsRowChevron,
-  SettingsSection,
-  SettingsCard,
-  settingsLinkRow,
-} from "./SettingsLayout";
-
-const code = (text: string) => <code className="rounded bg-muted px-1 font-mono">{text}</code>;
+  CliVersionBadge,
+  ForgeHostList,
+  ForgeHostRow,
+  ForgeHostsNotice,
+  ForgeHostsView,
+  ForgeNotFound,
+  ForgeRow,
+  ForgeSettingsView,
+  GitTool,
+  RefreshSourceControl,
+  SourceControlSettingsView,
+  ToolsNotice,
+  UnavailableCli,
+} from "./ForgesSettingsView";
 
 function useSourceControl() {
   const statuses = useEnvironmentStore((state) => state.forgeStatuses);
@@ -47,34 +41,17 @@ function useSourceControl() {
   const checking = forgePages.some(({ forge }) => statuses[forge] === undefined) || toolsLoading;
 
   const refresh = (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      disabled={checking}
-      onClick={() => {
+    <RefreshSourceControl
+      checking={checking}
+      onRefresh={() => {
         refreshForges();
         refreshTools();
       }}
-    >
-      <IconRegenerate aria-hidden="true" />
-      Refresh source control
-    </Button>
+    />
   );
 
   const toolsNotice = (
-    <>
-      {tools === undefined && toolsError === undefined && (
-        <p role="status" className="text-sm">
-          <LoadingText>Looking for installed tools…</LoadingText>
-        </p>
-      )}
-      {toolsError && (
-        <p role="alert" className="text-sm text-destructive">
-          {toolsError}
-        </p>
-      )}
-    </>
+    <ToolsNotice loading={tools === undefined && toolsError === undefined} error={toolsError} />
   );
 
   return { statuses, tools, refresh, toolsNotice };
@@ -113,12 +90,13 @@ function forgeSummary(
 function CliBadge({ cli, tool }: { cli: string; tool: LocalTool | undefined }) {
   if (!tool) return null;
   if (tool.status !== "installed") return <ToolStatusBadge status={tool.status} />;
-  const version = releaseNumber(tool.version ?? null);
 
   return (
-    <Badge variant="secondary" title={tool.version ?? undefined}>
-      {cli} {version ? `v${version}` : "Installed"}
-    </Badge>
+    <CliVersionBadge
+      cli={cli}
+      release={releaseNumber(tool.version ?? null)}
+      version={tool.version ?? undefined}
+    />
   );
 }
 
@@ -135,76 +113,31 @@ export function SourceControlSettings() {
   }, 0);
 
   return (
-    <SettingsPage
-      eyebrow="Workspace"
-      title="Source control"
-      description="Chef uses your local Git and reuses the sign-ins of gh, glab, tea and fj. It never stores a token."
+    <SourceControlSettingsView
+      signedIn={signedIn}
       actions={refresh}
+      notice={toolsNotice}
+      git={git && <GitTool status={git.status} version={git.version ?? undefined} />}
     >
-      {toolsNotice}
-      {git && (
-        <SettingsSection title="Git" description="Local repositories and cloning from a Git URL.">
-          <SettingsCard>
-            <article aria-label="git" className="flex items-start gap-3 px-4 py-3">
-              <ToolStatusIcon status={git.status} className="mt-0.5 size-4 shrink-0" />
-              <div className="min-w-0 flex-1">
-                <h3 className="font-mono text-sm font-medium">git</h3>
-                {git.version && (
-                  <p className="mt-0.5 font-mono text-xs break-all text-muted-foreground">
-                    {git.version}
-                  </p>
-                )}
-                {git.status === "missing" && (
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    Install Git, then refresh. It must be on the local service’s PATH.
-                  </p>
-                )}
-                {git.status === "error" && (
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    Git was found but did not answer its version command correctly.
-                  </p>
-                )}
-              </div>
-              <ToolStatusBadge status={git.status} />
-            </article>
-          </SettingsCard>
-        </SettingsSection>
-      )}
-      <SettingsSection
-        title="Hosting services"
-        description={`Pull requests, issues and the Clone / Open repository picker. ${plural(signedIn, "account")} signed in.`}
-      >
-        <SettingsCard render={<ul aria-label="Hosting services" />}>
-          {forgePages.map((page) => {
-            const tool = tools?.find((entry) => entry.id === page.cli);
+      {forgePages.map((page) => {
+        const tool = tools?.find((entry) => entry.id === page.cli);
 
-            return (
-              <li key={page.forge}>
-                <Link
-                  to="/settings/source-control/$forge"
-                  params={{ forge: page.forge }}
-                  className={settingsLinkRow}
-                >
-                  <SettingsRow
-                    icon={<RepositoryIcon repository={{ provider: page.forge, avatarUrl: null }} />}
-                    title={page.label}
-                    description={forgeSummary(
-                      page,
-                      statuses[page.forge],
-                      tool,
-                      view.snapshot.disabledForgeHosts,
-                    )}
-                  >
-                    <CliBadge cli={page.cli} tool={tool} />
-                    <SettingsRowChevron />
-                  </SettingsRow>
-                </Link>
-              </li>
-            );
-          })}
-        </SettingsCard>
-      </SettingsSection>
-    </SettingsPage>
+        return (
+          <ForgeRow
+            key={page.forge}
+            forge={page.forge}
+            label={page.label}
+            summary={forgeSummary(
+              page,
+              statuses[page.forge],
+              tool,
+              view.snapshot.disabledForgeHosts,
+            )}
+            badge={<CliBadge cli={page.cli} tool={tool} />}
+          />
+        );
+      })}
+    </SourceControlSettingsView>
   );
 }
 
@@ -215,26 +148,7 @@ export function ForgeSettings({ forge }: { forge: ForgeProvider | undefined }) {
 
   if (view.status !== "ready") return null;
 
-  const back = (
-    <Button
-      variant="ghost"
-      size="sm"
-      render={<Link to="/settings/source-control" aria-label="Back to source control" />}
-      className="text-muted-foreground"
-    >
-      <IconBack aria-hidden="true" />
-      Source control
-    </Button>
-  );
-
-  if (!page)
-    return (
-      <SettingsPage back={back} title="Service not found">
-        <p role="alert" className="text-sm text-muted-foreground">
-          Chef doesn’t support this hosting service. Pick one from Source control.
-        </p>
-      </SettingsPage>
-    );
+  if (!page) return <ForgeNotFound />;
 
   const tool = tools?.find((entry) => entry.id === page.cli);
 
@@ -247,27 +161,13 @@ export function ForgeSettings({ forge }: { forge: ForgeProvider | undefined }) {
   }
 
   return (
-    <SettingsPage
-      back={back}
-      eyebrow="Source control"
-      title={page.label}
-      description={
-        <>
-          Chef reuses the hosts you signed in to with {code(page.cli)}. Sign in or out with the CLI,
-          then refresh.
-        </>
-      }
-      icon={
-        <span
-          aria-hidden="true"
-          className="grid size-10 shrink-0 place-items-center rounded-lg border bg-muted/40 [&_img]:size-6 [&_svg]:size-5"
-        >
-          <RepositoryIcon repository={{ provider: page.forge, avatarUrl: null }} />
-        </span>
-      }
+    <ForgeSettingsView
+      forge={page.forge}
+      label={page.label}
+      cli={page.cli}
       actions={refresh}
+      notice={toolsNotice}
     >
-      {toolsNotice}
       <ForgeHosts
         page={page}
         status={statuses[page.forge]}
@@ -277,7 +177,7 @@ export function ForgeSettings({ forge }: { forge: ForgeProvider | undefined }) {
           void save({ type: "set-forge-host-enabled", host, enabled })
         }
       />
-    </SettingsPage>
+    </ForgeSettingsView>
   );
 }
 
@@ -295,122 +195,54 @@ function ForgeHosts({
   onEnabledChange(host: ForgeHost, enabled: boolean): void;
 }) {
   const { forge: provider, label: title, cli } = page;
-  const notice = (icon: ReactNode, heading: string, description: ReactNode) => (
-    <SettingsRow icon={icon} title={heading} description={description} />
-  );
-
-  const signIn = code(signInCommand(page));
+  const signIn = signInCommand(page);
 
   return (
-    <SettingsSection
-      title="Hosts"
-      description="Each switch only controls the Clone / Open repository picker — not pull requests already in your projects."
-      action={
-        tool && (
-          <div className="shrink-0 self-start">
-            <CliBadge cli={cli} tool={tool} />
-          </div>
-        )
-      }
-    >
-      <SettingsCard>
-        {tool !== undefined && tool.status !== "installed" && (
-          <SettingsRow
-            icon={<ToolStatusIcon status={tool.status} />}
-            title={<span className="font-mono">{cli}</span>}
-            description={
-              tool.status === "missing" ? (
-                <>
-                  {cli} isn’t installed. Install the {title} CLI, sign in with {signIn}, then
-                  refresh.
-                </>
-              ) : (
-                `${cli} was found but didn’t answer its version command.`
-              )
-            }
-          />
-        )}
-
-        {status === undefined && (
-          <div role="status">
-            {notice(<Spinner />, `Checking ${cli}…`, "Reading the hosts you signed in to.")}
-          </div>
-        )}
-
-        {status?.cli === "missing" &&
-          tool === undefined &&
-          notice(
-            <IconProgress />,
-            `${cli} isn’t installed`,
-            <>
-              Install the {title} CLI, sign in with {signIn}, then refresh.
-            </>,
-          )}
-
-        {(status?.cli === "unavailable" || status?.cli === "failed") &&
-          notice(
-            <IconWarning />,
-            `Couldn’t read your ${cli} sign-ins`,
-            status.cli === "failed"
-              ? status.message
-              : `Check your CLI configuration or update ${cli}, then refresh.`,
-          )}
-
-        {status?.cli === "installed" &&
-          status.signIns.length === 0 &&
-          notice(
-            <IconProgress />,
-            "Not signed in",
-            <>Sign in with {signIn} in a terminal, then refresh.</>,
-          )}
-
-        {status?.cli === "installed" && status.signIns.length > 0 && (
-          <ul aria-label={`${title} hosts`} className="divide-y">
-            {status.signIns.map(({ hostname, login }) => {
-              const enabled = !disabled.some(
-                (host) => host.provider === provider && host.hostname === hostname,
-              );
-
-              return (
-                <li key={hostname}>
-                  <SettingsRow
-                    icon={<RepositoryIcon repository={{ provider, avatarUrl: null }} />}
-                    title={hostname}
-                    description={
-                      login ? (
-                        `Signed in as ${login}. Off = hide from Clone / Open; sign-in kept.`
-                      ) : (
-                        <>
-                          Couldn’t verify this sign-in. Run{" "}
-                          {provider === "gitea"
-                            ? signIn
-                            : provider === "forgejo"
-                              ? code(`fj --host ${hostname} auth login`)
-                              : code(`${cli} auth login --hostname ${hostname}`)}
-                          .
-                        </>
-                      )
-                    }
-                  >
-                    <div className="flex flex-col items-end gap-1">
-                      <span aria-hidden="true" className="text-xs text-muted-foreground">
-                        Show in repository picker
-                      </span>
-                      <Switch
-                        aria-label={`Show ${hostname} in the repository picker`}
-                        checked={enabled}
-                        onCheckedChange={(checked) =>
-                          onEnabledChange({ provider, hostname }, checked)
-                        }
-                      />
-                    </div>
-                  </SettingsRow>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </SettingsCard>
-    </SettingsSection>
+    <ForgeHostsView badge={tool && <CliBadge cli={cli} tool={tool} />}>
+      {tool !== undefined && tool.status !== "installed" && (
+        <UnavailableCli status={tool.status} title={title} cli={cli} signInCommand={signIn} />
+      )}
+      {status === undefined && (
+        <ForgeHostsNotice state="checking" title={title} cli={cli} signInCommand={signIn} />
+      )}
+      {status?.cli === "missing" && tool === undefined && (
+        <ForgeHostsNotice state="missing" title={title} cli={cli} signInCommand={signIn} />
+      )}
+      {(status?.cli === "unavailable" || status?.cli === "failed") && (
+        <ForgeHostsNotice
+          state="failed"
+          title={title}
+          cli={cli}
+          signInCommand={signIn}
+          problem={status.cli === "failed" ? status.message : undefined}
+        />
+      )}
+      {status?.cli === "installed" && status.signIns.length === 0 && (
+        <ForgeHostsNotice state="signed-out" title={title} cli={cli} signInCommand={signIn} />
+      )}
+      {status?.cli === "installed" && status.signIns.length > 0 && (
+        <ForgeHostList title={title}>
+          {status.signIns.map(({ hostname, login }) => (
+            <ForgeHostRow
+              key={hostname}
+              forge={provider}
+              hostname={hostname}
+              login={login}
+              signInCommand={
+                provider === "gitea"
+                  ? signIn
+                  : provider === "forgejo"
+                    ? `fj --host ${hostname} auth login`
+                    : `${cli} auth login --hostname ${hostname}`
+              }
+              enabled={
+                !disabled.some((host) => host.provider === provider && host.hostname === hostname)
+              }
+              onEnabledChange={(enabled) => onEnabledChange({ provider, hostname }, enabled)}
+            />
+          ))}
+        </ForgeHostList>
+      )}
+    </ForgeHostsView>
   );
 }

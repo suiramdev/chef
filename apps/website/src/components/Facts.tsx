@@ -1,5 +1,4 @@
-import shared from "../styles/shared.module.css";
-import styles from "./Facts.module.css";
+import { FactsView, FactView } from "./FactsView";
 
 export function Facts({
   title,
@@ -9,16 +8,10 @@ export function Facts({
   facts: ReadonlyArray<{ name: string; detail: string }>;
 }) {
   return (
-    <section className={`${shared.wrap} ${shared.section} ${styles.facts}`}>
-      <h2>{title}</h2>
-      <dl>
-        {facts.map(({ name, detail }) => (
-          <div key={name} className={styles.fact}>
-            <dt className={styles.name}>{name}</dt>
-            <dd className={styles.detail}>{detail}</dd>
-          </div>
-        ))}
-      </dl>
-    </section>
+    <FactsView title={title}>
+      {facts.map(({ name, detail }) => (
+        <FactView key={name} name={name} detail={detail} />
+      ))}
+    </FactsView>
   );
 }

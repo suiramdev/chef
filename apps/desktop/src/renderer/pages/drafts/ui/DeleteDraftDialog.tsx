@@ -1,17 +1,8 @@
 import type { Draft } from "@chef/domain";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@chef/ui/components/alert-dialog";
 import { toast } from "sonner";
 
 import { desktop, userMessage } from "../../../shared/api";
+import { DeleteDraftDialogView } from "./DeleteDraftDialogView";
 
 export function DeleteDraftDialog({
   draft,
@@ -39,21 +30,11 @@ export function DeleteDraftDialog({
   }
 
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Delete “{title}”?</AlertDialogTitle>
-          <AlertDialogDescription>
-            The draft is removed for good. Missions it already started stay.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" onClick={remove}>
-            Delete
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <DeleteDraftDialogView
+      title={title}
+      open={open}
+      onOpenChange={onOpenChange}
+      onDelete={remove}
+    />
   );
 }

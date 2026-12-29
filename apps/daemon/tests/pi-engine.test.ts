@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
+import type { StoredCredential } from "@chef/database";
 import {
   type ApprovalRule,
   type Mission,
@@ -37,7 +38,13 @@ import {
 } from "@earendil-works/pi-ai";
 import { Cause, Effect, Exit, Option, Schema, Stream } from "effect";
 
-import type { AgentApprovalRequest, AgentManager, AgentRequest } from "../src/agents/request";
+import { CredentialVault } from "../src/agents/credentials";
+import type {
+  AgentApprovalRequest,
+  AgentManager,
+  AgentMissions,
+  AgentRequest,
+} from "../src/agents/request";
 import { runAgent } from "../src/agents/run";
 import {
   EngineProtocolError,
@@ -46,10 +53,11 @@ import {
   type EngineEvent,
   type OpenSessionInput,
   type GenerateInput,
+  type ResumeToken,
 } from "../src/engines/engine";
 import { EngineOptionUnsupported } from "../src/engines/options";
 import type { PiAccountRuntime } from "../src/engines/pi/account-runtime";
-import { messagingGuidance } from "../src/engines/pi/chef-tools";
+import { messagingGuidance, messagingReminder } from "../src/engines/pi/chef-tools";
 import { piDriver } from "../src/engines/pi/driver";
 import { PiRuntime } from "../src/engines/pi/runtime";
 import { openPiSession, PiResultMissing, type PiSession } from "../src/engines/pi/session";
@@ -93,7 +101,12 @@ const withPi = (
   {
     providers = true,
     stallWindows,
-  }: { readonly providers?: boolean; readonly stallWindows?: StallWindows } = {},
+    compat = {},
+  }: {
+    readonly providers?: boolean;
+    readonly stallWindows?: StallWindows;
+    readonly compat?: Readonly<Record<string, Readonly<Record<string, boolean>>>>;
+  } = {},
 ) =>
   withTemporaryDirectory("chef-pi-engine-", async (directory) => {
     const cwd = path.join(directory, "workspace");
@@ -111,6 +124,8 @@ const withPi = (
       ],
       tokenSize: { min: 100_000, max: 100_000 },
     });
+
+    for (const model of faux.models) Object.assign(model, { compat: compat[model.id] });
 
     const runtime = new PiRuntime({
       dataDirectory,
@@ -177,10 +192,12 @@ const thread = (call: ModelCall | undefined) =>
     return text === undefined ? [] : [`${message.role}: ${text}`];
   });
 
-const systemText = (call: ModelCall | undefined) =>
-  (call?.messages ?? [])
-    .flatMap((message) => (message.role === "system" ? [getSystemMessageText(message)] : []))
-    .join("\n");
+const systemMessages = (call: ModelCall | undefined) =>
+  (call?.messages ?? []).flatMap((message) =>
+    message.role === "system" ? [getSystemMessageText(message)] : [],
+  );
+
+const systemText = (call: ModelCall | undefined) => systemMessages(call).join("\n");
 
 function activeTools(call: ModelCall | undefined): string[] {
   const tools = new Set<string>();
@@ -204,11 +221,11 @@ const toolResults = (call: ModelCall | undefined) =>
 
 type During = (session: PiSession, event: EngineEvent) => Effect.Effect<void, unknown>;
 
-const consume = (session: PiSession, prompt: string, during?: During) =>
+const consume = (session: PiSession, prompt: string, during?: During, standingContext?: string) =>
   Effect.gen(function* () {
     const events: EngineEvent[] = [];
 
-    yield* session.startTurn({ prompt });
+    yield* session.startTurn({ prompt, standingContext });
 
     const exit = yield* session.events.pipe(
       Stream.tap((event) =>
@@ -229,12 +246,12 @@ const allow: During = (session, event) =>
     ? session.respond(event.requestId, Effect.succeed({ decision: "allow" }))
     : Effect.void;
 
-const turn = (input: OpenSessionInput, prompt: string, during?: During) =>
+const turn = (input: OpenSessionInput, prompt: string, during?: During, standingContext?: string) =>
   runPromise(
     Effect.scoped(
       Effect.gen(function* () {
         const session = yield* openPiSession(input);
-        const result = yield* consume(session, prompt, during);
+        const result = yield* consume(session, prompt, during, standingContext);
 
         return { ...result, resumeToken: yield* session.resumeToken };
       }),
@@ -330,6 +347,7 @@ function withBroker(
     run: (missionId) => (missionId === run.mission.id ? run : undefined),
     lease: () => null,
     mode: async (run) => run.approvalMode,
+    saveCredentials: async () => {},
     emit: async (_run, events) => {
       for (const event of events) {
         if (event.type !== "approval-requested") continue;
@@ -1345,6 +1363,270 @@ describe("Pi approvals", () => {
     }));
 });
 
+describe("Pi credentials", () => {
+  const secret = "sk_live_p4ntry/basil+9";
+
+  function vaultIn(directory: string) {
+    let rows: ReadonlyArray<StoredCredential> = [];
+
+    return new CredentialVault(
+      {
+        credentials: async () => rows,
+        saveCredentials: async (saved, supersedes) => {
+          const names = new Set(saved.map(({ name }) => name));
+          const shared = new Set(saved.map(({ sharedId }) => sharedId));
+          const holders = new Set([supersedes, ...saved.map(({ holderId }) => holderId)]);
+
+          rows = [
+            ...rows.filter(
+              (row) =>
+                !shared.has(row.sharedId) && (!names.has(row.name) || !holders.has(row.holderId)),
+            ),
+            ...saved,
+          ];
+        },
+        deleteCredential: async (id) => {
+          const kept = rows.filter((row) => row.sharedId !== id);
+          const deleted = kept.length < rows.length;
+          rows = kept;
+
+          return deleted;
+        },
+      },
+      new SecretStore({ directory, backend: "file", hasSealedSecrets: async () => false }),
+    );
+  }
+
+  const saving =
+    (vault: CredentialVault, value: string): During =>
+    (session, event) =>
+      event.type !== "approval.requested"
+        ? Effect.void
+        : attempt(async () => {
+            const { credentials } = event.request;
+
+            if (credentials)
+              await vault.save(null, credentials, {
+                values: Object.fromEntries(credentials.fields.map(({ name }) => [name, value])),
+                audience: "agent",
+              });
+          }).pipe(
+            Effect.andThen(
+              session.respond(event.requestId, Effect.succeed({ decision: "allow" as const })),
+            ),
+          );
+
+  const ask = calling("request_credential", {
+    reason: "To list your invoices.",
+    credentials: [{ name: "BILLING_KEY", label: "Billing key" }],
+  });
+
+  test("a requested credential reaches only the commands that name it, and no value reaches the model, the events or the session file", () =>
+    withPi(async (pi) => {
+      const vault = vaultIn(pi.dataDirectory);
+      const basic = Buffer.from(`api:${secret}`).toString("base64");
+
+      pi.faux.setResponses([
+        answer(pi.calls, ask),
+        answer(
+          pi.calls,
+          calling("bash", {
+            command:
+              'printf %s "$BILLING_KEY" > got; echo "plain $BILLING_KEY"; printf "api:%s" "$BILLING_KEY" | base64; for part in "${BILLING_KEY:0:9}" "${BILLING_KEY:9}"; do printf %s "$part"; sleep 0.1; done',
+          }),
+        ),
+        answer(pi.calls, calling("bash", { command: "env | grep -c BILLING || true" })),
+        answer(pi.calls, calling("read", { path: "got" })),
+        answer(pi.calls, calling("bash", { command: "printf 'reads: '; cat got; exit 3" })),
+        answer(pi.calls, ask),
+        answer(pi.calls, calling("list_credentials", {})),
+        answer(pi.calls, fauxAssistantMessage("Done.")),
+      ]);
+
+      const { failure, events, resumeToken } = await turn(
+        pi.input({ credentials: vault.forAgent(null) }),
+        "List my invoices.",
+        saving(vault, secret),
+      );
+
+      expect(failure).toBeUndefined();
+      expect(await readFile(path.join(pi.cwd, "got"), "utf8")).toBe(secret);
+
+      const results = toolResults(pi.calls.at(-1));
+
+      expect(results[0]).toContain("The user saved BILLING_KEY.");
+      expect(results[1]).toContain("plain [hidden: BILLING_KEY]");
+      expect(results[1]).toEndWith("[hidden: BILLING_KEY]");
+      // SAFETY: grep names BILLING, which is not the whole variable name, so the variable is absent.
+      expect(results[2]!.trim()).toBe("0");
+      expect(results[3]).toContain("[hidden: BILLING_KEY]");
+      expect(results[4]).toContain("reads: [hidden: BILLING_KEY]");
+      expect(results[5]).toContain("already saved BILLING_KEY");
+      expect(results[6]).toContain('"name":"BILLING_KEY"');
+
+      const asked = events.flatMap((event) =>
+        event.type === "approval.requested" && event.request.credentials ? [event.request] : [],
+      );
+
+      expect(asked.map(({ credentials }) => credentials)).toEqual([
+        {
+          reason: "To list your invoices.",
+          fields: [{ name: "BILLING_KEY", label: "Billing key", saved: false }],
+        },
+      ]);
+
+      const session = await readFile(Option.getOrThrow(resumeToken).value, "utf8");
+      const sealed = JSON.stringify(await vault.list());
+
+      for (const seen of [JSON.stringify(pi.calls), JSON.stringify(events), session, sealed]) {
+        expect(seen).not.toContain(secret);
+        expect(seen).not.toContain(basic.slice(8, -4));
+      }
+    }));
+
+  test("an agent can't use another agent's credential, and a denied request leaves it without one", () =>
+    withPi(async (pi) => {
+      const vault = vaultIn(pi.dataDirectory);
+      const request = {
+        reason: "To sign in.",
+        fields: [{ name: "BILLING_KEY", label: "Billing key", saved: false }],
+      };
+
+      await vault.save(randomUUID(), request, {
+        values: { BILLING_KEY: secret },
+        audience: "agent",
+      });
+
+      await writeFile(path.join(pi.cwd, "found"), secret);
+
+      pi.faux.setResponses([
+        answer(pi.calls, ask),
+        answer(pi.calls, calling("bash", { command: 'echo "key:$BILLING_KEY."; cat found' })),
+        answer(pi.calls, fauxAssistantMessage("I can't list them.")),
+      ]);
+
+      await turn(
+        pi.input({ credentials: vault.forAgent(null) }),
+        "List my invoices.",
+        (session, event) =>
+          event.type === "approval.requested"
+            ? session.respond(
+                event.requestId,
+                Effect.succeed({ decision: event.request.credentials ? "deny" : "allow" }),
+              )
+            : Effect.void,
+      );
+
+      const results = toolResults(pi.calls.at(-1));
+
+      expect(results[0]).toContain("You don't have BILLING_KEY. Don't ask for it in the chat");
+      expect(results[1]).toContain("key:.");
+      expect(results[1]).toContain("[hidden: BILLING_KEY]");
+    }));
+
+  test("sharing a credential with all agents replaces the asking agent's own, and a deleted one is gone at once", () =>
+    withPi(async (pi) => {
+      const vault = vaultIn(pi.dataDirectory);
+      const request = {
+        reason: "To sign in.",
+        fields: [{ name: "BILLING_KEY", label: "Billing key", saved: false }],
+      };
+
+      const save = (value: string, audience: "agent" | "all") =>
+        vault.save(null, request, { values: { BILLING_KEY: value }, audience });
+
+      const mine = vault.forAgent(null);
+      const others = vault.forAgent(randomUUID());
+
+      await save("first-value", "agent");
+
+      expect(await others.environment("echo $BILLING_KEY")).toEqual({});
+
+      await save("second-value", "all");
+
+      expect(await mine.environment("echo $BILLING_KEY")).toEqual({ BILLING_KEY: "second-value" });
+      expect(await others.environment("echo ${BILLING_KEY}")).toEqual({
+        BILLING_KEY: "second-value",
+      });
+
+      expect(await mine.environment("echo $BILLING_KEY_2 $OLD_BILLING_KEY")).toEqual({});
+      await expect(save("abc", "agent")).rejects.toThrow("too short");
+
+      const [saved] = await vault.list();
+
+      await vault.remove(saved!.id);
+
+      expect(await mine.environment("echo $BILLING_KEY")).toEqual({});
+    }));
+
+  test("a credential added in Settings reaches only the agents it is shared with, and a system variable is refused", () =>
+    withPi(async (pi) => {
+      const vault = vaultIn(pi.dataDirectory);
+      const [first, second] = [randomUUID(), randomUUID()];
+      const holderIds = [first, second];
+      const credential = { name: "BILLING_KEY", label: "Billing key", value: secret, holderIds };
+
+      await vault.add(credential);
+
+      for (const holderId of holderIds)
+        expect(await vault.forAgent(holderId).environment("echo $BILLING_KEY")).toEqual({
+          BILLING_KEY: secret,
+        });
+
+      expect(await vault.list()).toMatchObject([{ name: "BILLING_KEY", holderIds }]);
+
+      expect(await vault.forAgent(null).environment("echo $BILLING_KEY")).toEqual({});
+
+      await expect(vault.add({ ...credential, name: "NODE_OPTIONS" })).rejects.toThrow(
+        "system variable",
+      );
+
+      await expect(vault.add({ ...credential, value: "  " })).rejects.toThrow("Enter a value");
+
+      await vault.add({ ...credential, value: "rotated-value", holderIds: [second] });
+
+      const saved = await vault.list();
+
+      expect(saved.map((item) => item.holderIds)).toEqual([[first], [second]]);
+
+      await vault.remove(saved[0]!.id);
+
+      expect(await vault.forAgent(first).environment("echo $BILLING_KEY")).toEqual({});
+      expect(await vault.forAgent(second).environment("echo $BILLING_KEY")).toEqual({
+        BILLING_KEY: "rotated-value",
+      });
+    }));
+
+  test("editing a credential renames and shares it while keeping its value, unless a new one is given", () =>
+    withPi(async (pi) => {
+      const vault = vaultIn(pi.dataDirectory);
+      const holderId = randomUUID();
+
+      await vault.add({ name: "OLD_KEY", label: "Key", value: secret, holderIds: ["pi"] });
+
+      const [saved] = await vault.list();
+      const edited = { name: "NEW_KEY", label: "Renamed", holderIds: [holderId] };
+
+      await vault.update(saved!.id, { ...edited, value: null });
+
+      expect(await vault.list()).toMatchObject([{ id: saved!.id, ...edited }]);
+      expect(await vault.forAgent(null).environment("echo $OLD_KEY $NEW_KEY")).toEqual({});
+      expect(await vault.forAgent(holderId).environment("echo $NEW_KEY")).toEqual({
+        NEW_KEY: secret,
+      });
+
+      await vault.update(saved!.id, { ...edited, value: "rotated-value" });
+
+      expect(await vault.forAgent(holderId).environment("echo $NEW_KEY")).toEqual({
+        NEW_KEY: "rotated-value",
+      });
+
+      await vault.remove(saved!.id);
+
+      await expect(vault.update(saved!.id, { ...edited, value: null })).rejects.toThrow("deleted");
+    }));
+});
+
 describe("Pi questions and delegation", () => {
   test("the user's answers to a question reach the model", () =>
     withPi(async (pi) => {
@@ -1385,7 +1667,77 @@ describe("Pi questions and delegation", () => {
       expect(toolResults(pi.calls[1])).toEqual([expect.stringContaining('"Which flour?"="Rye"')]);
     }));
 
-  test("a messaging session talks through send_message: one message per call, the guidance on its prompt and no progress nudge during a long silence", () =>
+  test("the messaging rules and the context reach the model once, again only when the context changed, and survive a resume, a compaction and a rewind", () =>
+    withPi(async (pi) => {
+      const carrying = (call: ModelCall | undefined, text: string) =>
+        systemMessages(call).filter((message) => message.includes(text)).length;
+
+      const send = async (
+        prompt: string,
+        context: string,
+        resumeToken?: ResumeToken,
+        compaction: FauxResponseStep[] = [],
+      ) => {
+        pi.faux.setResponses([answer(pi.calls, fauxAssistantMessage("Done.")), ...compaction]);
+
+        const sent = await turn(
+          pi.input({ messaging: true, resume: Option.fromNullishOr(resumeToken) }),
+          prompt,
+          undefined,
+          context,
+        );
+
+        expect(sent.failure).toBeUndefined();
+
+        const checkpoint = sent.events.flatMap((event) =>
+          event.type === "session.checkpoint" ? [event.checkpoint] : [],
+        )[0];
+
+        return { token: Option.getOrThrow(sent.resumeToken), checkpoint, call: pi.calls.at(-1) };
+      };
+
+      const first = await send("Taste one.", "The pantry is /pantry.");
+      const second = await send("Taste two.", "The pantry is /pantry.", first.token);
+
+      expect(thread(second.call)).toEqual([
+        `user: Taste one.\n\n${messagingReminder}`,
+        "assistant: Done.",
+        `user: Taste two.\n\n${messagingReminder}`,
+      ]);
+
+      expect(systemMessages(second.call)).toHaveLength(1);
+      expect(carrying(second.call, messagingGuidance)).toBe(1);
+      expect(carrying(second.call, "The pantry is /pantry.")).toBe(1);
+
+      const moved = await send("Taste three.", "The pantry is /cellar.", second.token);
+
+      expect(moved.call?.messages.slice(0, 3)).toEqual(second.call?.messages.slice(0, 3));
+      expect(systemMessages(moved.call)).toHaveLength(2);
+      expect(carrying(moved.call, messagingGuidance)).toBe(1);
+      expect(systemMessages(moved.call)[1]).toContain("The pantry is /cellar.");
+
+      const rewound = await send("Taste again.", "The pantry is /pantry.", {
+        ...moved.token,
+        resumeAt: second.checkpoint,
+      });
+
+      expect(systemMessages(rewound.call)).toHaveLength(1);
+      expect(carrying(rewound.call, "The pantry is /pantry.")).toBe(1);
+
+      const long = await send("x".repeat(500_000), "The pantry is /cellar.", moved.token, [
+        fauxAssistantMessage("They tasted things."),
+      ]);
+
+      const { call } = await send("Taste five.", "The pantry is /cellar.", long.token);
+
+      expect(thread(call).join("\n")).toContain("compacted into the following summary");
+      expect(thread(call).join("\n")).not.toContain("Taste one.");
+      expect(carrying(call, messagingGuidance)).toBe(1);
+      expect(carrying(call, "The pantry is /cellar.")).toBe(1);
+      expect(carrying(call, "The pantry is /pantry.")).toBe(0);
+    }));
+
+  test("a messaging session talks through send_message: one message per call, the guidance in its system prompt and no progress nudge during a long silence", () =>
     withPi(async (pi) => {
       await writeFile(path.join(pi.cwd, "pantry.txt"), "basil\n");
 
@@ -1408,7 +1760,8 @@ describe("Pi questions and delegation", () => {
 
       expect(failure).toBeUndefined();
       expect(activeTools(pi.calls[0])).toContain("send_message");
-      expect(thread(pi.calls[0]).at(-1)).toBe(`user: Check the shelves.\n\n${messagingGuidance}`);
+      expect(thread(pi.calls[0])).toEqual([`user: Check the shelves.\n\n${messagingReminder}`]);
+      expect(systemText(pi.calls[0])).toContain(messagingGuidance);
       expect(
         events.filter((event) => event.type === "message.sent" || event.type === "message.delta"),
       ).toEqual([
@@ -1676,4 +2029,184 @@ describe("Pi questions and delegation", () => {
       expect(activeTools(pi.calls[5])).not.toContain("list_agents");
       expect(activeTools(pi.calls[5])).not.toContain("create_agent");
     }));
+
+  const managed = [
+    "create_agent",
+    "create_mission",
+    "delete_agent",
+    "hand_off_mission",
+    "list_agents",
+    "take_over_mission",
+    "update_agent",
+  ];
+
+  const loader = "load_chef_tools";
+  const addsTools = { supportsMidConvoSystemMessages: true, supportsMidConvoToolChanges: true };
+  const reply = async (text: string) => ({ text, isError: false });
+
+  const agentManager: AgentManager = {
+    list: () => reply("[]"),
+    create: ({ name }) => reply(`Created ${name}.`),
+    update: () => reply("Updated."),
+    remove: () => reply("Deleted."),
+  };
+
+  const missions: AgentMissions = {
+    start: () => reply("Started."),
+    handOff: () => reply("Handed off."),
+    takeOver: () => reply("Taken over."),
+  };
+
+  const offeredManagement = (call: ModelCall | undefined) =>
+    activeTools(call).filter((name) => name === loader || managed.includes(name));
+
+  test("a model that takes new tools mid-conversation loads the management tools on demand: the prompt stays the same, each change still asks and shows, and a resumed session keeps them", () =>
+    withPi(
+      async (pi) => {
+        const created: string[] = [];
+        const manager: AgentManager = {
+          ...agentManager,
+          create: ({ name }) => {
+            created.push(name);
+
+            return reply(`Created ${name}.`);
+          },
+        };
+
+        const sommelier = { name: "Sommelier", title: "Wine pairing" };
+
+        pi.faux.setResponses([
+          answer(pi.calls, calling(loader, { names: managed })),
+          answer(pi.calls, calling("create_agent", sommelier)),
+          answer(pi.calls, calling("create_agent", { ...sommelier, name: "Ghost" })),
+          answer(pi.calls, calling("create_mission", { prompt: "Pair the wine." })),
+          answer(pi.calls, fauxAssistantMessage("Done.")),
+          answer(pi.calls, fauxAssistantMessage("Still here.")),
+        ]);
+
+        const asked: AgentApprovalRequest[] = [];
+        const first = await turn(
+          pi.input({ agentManager: manager, missions, messaging: true }),
+          "Add a sommelier.",
+          (session, event) =>
+            event.type === "approval.requested"
+              ? Effect.andThen(
+                  Effect.sync(() => asked.push(event.request)),
+                  session.respond(
+                    event.requestId,
+                    Effect.succeed(
+                      event.request.input.includes("Ghost")
+                        ? { decision: "deny", message: "No ghosts." }
+                        : { decision: "allow" },
+                    ),
+                  ),
+                )
+              : Effect.void,
+          "The pantry is /pantry.",
+        );
+
+        expect(first.failure).toBeUndefined();
+        expect(offeredManagement(pi.calls[0])).toEqual([loader]);
+        expect(activeTools(pi.calls[1])).toEqual([...activeTools(pi.calls[0]), ...managed].sort());
+        expect(systemText(pi.calls[0])).toContain("The pantry is /pantry.");
+        expect(systemText(pi.calls[1]).trim()).toBe(systemText(pi.calls[0]).trim());
+
+        expect(asked.map((request) => request.toolName)).toEqual([
+          "create_agent",
+          "create_agent",
+          "create_mission",
+        ]);
+
+        expect(created).toEqual(["Sommelier"]);
+        expect(toolResults(pi.calls[4])).toEqual([
+          `Loaded ${managed.join(", ")}.`,
+          "Created Sommelier.",
+          "No ghosts.",
+          "Started.",
+        ]);
+
+        expect(
+          first.events.flatMap((event) =>
+            event.type === "tool.updated" && ["completed", "failed"].includes(event.activity.status)
+              ? [[event.activity.toolName, event.activity.status]]
+              : [],
+          ),
+        ).toEqual([
+          [loader, "completed"],
+          ["create_agent", "completed"],
+          ["create_agent", "failed"],
+          ["create_mission", "completed"],
+        ]);
+
+        const resumed = await turn(
+          pi.input({
+            agentManager: manager,
+            missions,
+            messaging: true,
+            resume: first.resumeToken,
+          }),
+          "Anyone else?",
+        );
+
+        expect(resumed.failure).toBeUndefined();
+        expect(activeTools(pi.calls[5])).toEqual(activeTools(pi.calls[1]));
+      },
+      { compat: { m1: addsTools } },
+    ));
+
+  test.each([
+    [{ supportsMidConvoSystemMessages: true, supportsMidConvoToolChanges: true }, true],
+    [{ supportsMidConvoSystemMessages: true, supportsMidConvoToolAdditions: true }, true],
+    [{ supportsMidConvoSystemMessages: true, supportsAdditionalTools: true }, true],
+    [{ supportsMidConvoSystemMessages: true, supportsToolSearch: true }, true],
+    [{ supportsMidConvoSystemMessages: true }, false],
+    [{ supportsToolSearch: true }, false],
+  ])("a model with %j holds back the management tools: %p", (compat, held) =>
+    withPi(
+      async (pi) => {
+        pi.faux.setResponses([
+          answer(pi.calls, fauxAssistantMessage("Full.")),
+          answer(pi.calls, fauxAssistantMessage("Restricted.")),
+          answer(pi.calls, fauxAssistantMessage("Unmanaged.")),
+        ]);
+
+        await turn(pi.input({ agentManager, missions }), "Hello.");
+        await turn(pi.input({ agentManager, missions, tools: ["Read"] }), "Hello.");
+        await turn(pi.input(), "Hello.");
+
+        expect(pi.calls.map(offeredManagement)).toEqual([held ? [loader] : managed, [], []]);
+      },
+      { compat: { m1: compat } },
+    ),
+  );
+
+  test("a thread that moves between models keeps a way to every management tool", () =>
+    withPi(
+      async (pi) => {
+        pi.faux.setResponses(
+          Array.from({ length: 3 }, () => answer(pi.calls, fauxAssistantMessage("Hello."))),
+        );
+
+        const onAddsTools = await turn(pi.input({ missions }), "One.");
+        const onPlain = await turn(
+          pi.input({
+            missions,
+            resume: onAddsTools.resumeToken,
+            options: { model: "faux/m2", effort: null },
+          }),
+          "Two.",
+        );
+
+        await turn(pi.input({ agentManager, missions, resume: onPlain.resumeToken }), "Three.");
+
+        const missionTools = ["create_mission", "hand_off_mission", "take_over_mission"];
+
+        expect(pi.calls.map(offeredManagement)).toEqual([
+          [loader],
+          missionTools,
+          [...missionTools, loader].sort(),
+        ]);
+      },
+      { compat: { m1: addsTools } },
+    ));
 });

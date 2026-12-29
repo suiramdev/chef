@@ -1,57 +1,10 @@
-import { Button } from "@chef/ui/components/button";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@chef/ui/components/empty";
-import { LoadingText } from "@chef/ui/components/spinner";
-import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 
 import { desktop, userMessage } from "../shared/api";
 import { ServerScope } from "../shared/ui/server-scope";
+import { MissionConnectingView, MissionUnavailableView } from "./RemoteMissionPageView";
 import { useServerOf } from "./ServerScope";
-
-function Unavailable({
-  title,
-  description,
-  serverId,
-}: {
-  title: string;
-  description: string;
-  serverId?: string;
-}) {
-  return (
-    <Empty role="region" aria-labelledby="mission-server-title">
-      <EmptyHeader>
-        <EmptyTitle>
-          <h1 id="mission-server-title">{title}</h1>
-        </EmptyTitle>
-        <EmptyDescription>{description}</EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent>
-        {serverId && (
-          <Button
-            type="button"
-            onClick={() =>
-              void desktop
-                .retryServer(serverId)
-                .catch((cause: unknown) => toast.error(userMessage(cause)))
-            }
-          >
-            Try again
-          </Button>
-        )}
-        <Button variant="outline" render={<Link to="/settings/connections" />}>
-          Connections settings
-        </Button>
-      </EmptyContent>
-    </Empty>
-  );
-}
 
 export function RemoteMissionPage({
   missionId,
@@ -66,7 +19,7 @@ export function RemoteMissionPage({
 
   if (server === undefined)
     return (
-      <Unavailable
+      <MissionUnavailableView
         title="Mission not found"
         description="This Mission's server isn't in Chef anymore. Add the server again in Settings to reach its Missions."
       />
@@ -76,7 +29,7 @@ export function RemoteMissionPage({
 
   if (info.status === "off")
     return (
-      <Unavailable
+      <MissionUnavailableView
         title={`${info.name} is off`}
         description="Turn the server on in Settings to open its Missions."
       />
@@ -84,7 +37,7 @@ export function RemoteMissionPage({
 
   if (info.status === "incompatible" || info.status === "refused")
     return (
-      <Unavailable
+      <MissionUnavailableView
         title={`Chef can't open Missions on ${info.name}`}
         description={info.detail ?? "Check the server in Settings."}
       />
@@ -92,14 +45,16 @@ export function RemoteMissionPage({
 
   if (server.snapshot === null)
     return info.status === "connecting" ? (
-      <div role="status" className="flex items-center justify-center p-6">
-        <LoadingText>Connecting to {info.name}…</LoadingText>
-      </div>
+      <MissionConnectingView server={info.name} />
     ) : (
-      <Unavailable
+      <MissionUnavailableView
         title={`${info.name} is offline`}
         description={info.detail ?? "Chef can't reach this server."}
-        serverId={info.id}
+        onRetry={() =>
+          void desktop
+            .retryServer(info.id)
+            .catch((cause: unknown) => toast.error(userMessage(cause)))
+        }
       />
     );
 

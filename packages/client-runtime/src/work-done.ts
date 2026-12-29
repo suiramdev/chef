@@ -72,6 +72,33 @@ export function workDoneStep(entry: WorkspacePullRequest, suggestion: WorkDoneSu
   return `${entry.repositoryId}:${suggestion.type}:${subject}`;
 }
 
+export type MergedPullRequest = Pick<WorkspacePullRequest, "repositoryId" | "provider"> & {
+  pullRequest: PullRequest;
+};
+
+export function mergedMission(
+  entries: ReadonlyArray<WorkspacePullRequest>,
+): ReadonlyArray<MergedPullRequest> {
+  const unfinished = entries.some(({ changed, result }) =>
+    result.status === "found" ? isOpen(result.pullRequest) : changed,
+  );
+
+  if (unfinished) return [];
+
+  return entries.flatMap(({ repositoryId, provider, result }) =>
+    result.status === "found" && result.pullRequest.state === "merged"
+      ? [{ repositoryId, provider, pullRequest: result.pullRequest }]
+      : [],
+  );
+}
+
+export function mergedStep(merged: ReadonlyArray<MergedPullRequest>): string {
+  return merged
+    .map(({ repositoryId, pullRequest }) => `${repositoryId}:${pullRequest.number}`)
+    .sort()
+    .join(",");
+}
+
 export function openPullRequestPrompt(
   { head, base }: Branches,
   provider: WorkspacePullRequest["provider"],

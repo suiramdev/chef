@@ -1,6 +1,7 @@
-import { ToggleGroup, ToggleGroupItem } from "@chef/ui/components/toggle-group";
 import { IconForward } from "@pixilui/icons/react/forward";
 import { useId, type ComponentType, type ReactNode } from "react";
+
+import { SettingsChoiceOption, SettingsChoiceView } from "./SettingsChoiceView";
 
 export { SettingsCard, SettingsRow } from "../../../shared/ui/settings-card";
 
@@ -85,25 +86,25 @@ export function SettingsChoice<Value extends string>({
   onChoose(next: Value): void;
 }) {
   return (
-    <ToggleGroup
-      variant="outline"
-      size="sm"
-      aria-label={label}
-      className="shrink-0"
-      value={value === undefined ? [] : [value]}
-      onValueChange={([chosen]) => {
+    <SettingsChoiceView
+      label={label}
+      value={value}
+      onChoose={(chosen) => {
         const next = options.find((option) => option.value === chosen);
 
         if (next) onChoose(next.value);
       }}
     >
       {options.map(({ value: option, label: text, icon: Icon }) => (
-        <ToggleGroupItem key={option} value={option}>
-          {Icon && <Icon aria-hidden="true" />}
+        <SettingsChoiceOption
+          key={option}
+          value={option}
+          icon={Icon && <Icon aria-hidden="true" />}
+        >
           {text}
-        </ToggleGroupItem>
+        </SettingsChoiceOption>
       ))}
-    </ToggleGroup>
+    </SettingsChoiceView>
   );
 }
 

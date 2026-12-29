@@ -10,7 +10,8 @@ import {
   AgentTraceDetail,
   AgentTraceDetails,
   AgentTraceField,
-  AgentTraceKinds,
+  AgentTraceGroup,
+  AgentTraceInset,
   AgentTraceMessage,
   AgentTraceOutcome,
   AgentTraceOutput,
@@ -19,6 +20,7 @@ import {
   AgentTraceSwap,
   AgentTraceThought,
   AgentTraceTrigger,
+  AgentTraceTyping,
 } from "@chef/ui/components/agent-trace";
 import { Bubble, BubbleContent } from "@chef/ui/components/bubble";
 import { Button } from "@chef/ui/components/button";
@@ -51,7 +53,7 @@ import { IconTerminal } from "@pixilui/icons/react/terminal";
 import { IconUsers } from "@pixilui/icons/react/users";
 import { IconWarning } from "@pixilui/icons/react/warning";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useState } from "react";
 import { expect, userEvent, waitFor } from "storybook/test";
 
 const phrases = [
@@ -108,9 +110,11 @@ function Bot({
   );
 }
 
-const lead = { name: "Lead", avatar: <Bot color="#6366f1" mouth /> };
-const reviewer = { name: "Reviewer", avatar: <Bot color="#f59e0b" ink="#3b2304" /> };
-const dev = { name: "Dev", avatar: <Bot color="#10b981" ink="#03291c" mouth /> };
+const leadAvatar = <Bot color="#6366f1" mouth />;
+
+const reviewerAvatar = <Bot color="#f59e0b" ink="#3b2304" />;
+
+const devAvatar = <Bot color="#10b981" ink="#03291c" mouth />;
 
 function Chips() {
   return (
@@ -119,7 +123,7 @@ function Chips() {
       <AgentTraceChip icon={<IconFile />}>5 files read</AgentTraceChip>
       <AgentTraceChip icon={<IconEdit />}>2 files edited</AgentTraceChip>
       <AgentTraceChip
-        icon={<span className="inline-flex size-3 *:size-full">{reviewer.avatar}</span>}
+        icon={<span className="inline-flex size-3 *:size-full">{reviewerAvatar}</span>}
       >
         Reviewer
       </AgentTraceChip>
@@ -130,24 +134,24 @@ function Chips() {
 function ReviewerConversation({ live = false }: { live?: boolean }) {
   return (
     <AgentTraceConversation aria-label="Conversation between Lead and Reviewer">
-      <AgentTraceMessage author={lead.name} avatar={lead.avatar} meta="asked · 10:42">
+      <AgentTraceMessage author="Lead" avatar={leadAvatar} meta="asked · 10:42">
         <p>
           Can you check whether the projection still orders delegated replies after the tool steps
           they belong to? Focus on <code className="font-mono text-xs">thread-projection.ts</code>.
         </p>
       </AgentTraceMessage>
-      <AgentTraceMessage author={reviewer.name} avatar={reviewer.avatar} meta="asked Dev">
+      <AgentTraceMessage author="Reviewer" avatar={reviewerAvatar} meta="asked Dev">
         <p>Do replays still go through the projector on reconnect?</p>
       </AgentTraceMessage>
-      <AgentTraceMessage author={dev.name} avatar={dev.avatar} meta="answered Reviewer · 9s">
+      <AgentTraceMessage author="Dev" avatar={devAvatar} meta="answered Reviewer · 9s">
         <p>
           Yes, every event is replayed in sequence order, so the fix only has to hold in the
           projector.
         </p>
       </AgentTraceMessage>
       <AgentTraceMessage
-        author={reviewer.name}
-        avatar={reviewer.avatar}
+        author="Reviewer"
+        avatar={reviewerAvatar}
         meta={live ? "is working…" : "answered · 38s"}
         live={live}
       >
@@ -216,7 +220,7 @@ function CompletedSteps() {
         </AgentTraceCodes>
       </AgentTraceStep>
       <AgentTraceStep
-        avatar={reviewer.avatar}
+        avatar={reviewerAvatar}
         title={<>Talked to Reviewer</>}
         meta="2 messages · 38s"
         collapsible
@@ -292,7 +296,7 @@ export const Completed: Story = {
   render: () => (
     <AgentTrace defaultOpen>
       <AgentTraceTrigger>
-        <AgentTraceAgent avatar={lead.avatar}>Lead</AgentTraceAgent>
+        <AgentTraceAgent avatar={leadAvatar}>Lead</AgentTraceAgent>
         <span>worked for 1m 12s</span>
         <Chips />
       </AgentTraceTrigger>
@@ -325,11 +329,6 @@ export const Actions: Story = {
     <AgentTrace>
       <AgentTraceTrigger>
         <span>Worked for 12s</span>
-        <AgentTraceKinds role="img" aria-label="Actions: thinking, commands, messages to agents">
-          <IconReasoning />
-          <IconTerminal />
-          <IconChat />
-        </AgentTraceKinds>
       </AgentTraceTrigger>
       <AgentTraceContent>
         <AgentTraceSteps>
@@ -401,89 +400,203 @@ export const Actions: Story = {
   },
 };
 
-type LiveStep = {
-  title: string;
-  live: string;
-  icon?: ReactNode;
-  avatar?: ReactNode;
-  meta?: ReactNode;
-  body?: (active: boolean) => ReactNode;
-  status?: "waiting";
-  sends?: string;
+function ThinkingBubble({ answer }: { answer?: string }) {
+  return (
+    <AgentTrace>
+      <AgentTraceTrigger>{answer ? "Thought for 48s" : "Thinking"}</AgentTraceTrigger>
+      <Bubble variant="muted">
+        <BubbleContent>
+          <AgentTraceInset divided={answer !== undefined}>
+            <AgentTraceThought>The page paints before anything reads the theme.</AgentTraceThought>
+            <AgentTraceGroup
+              icon={<IconChecklist />}
+              title="Edited 1 file, ran 1 command"
+              failed={1}
+            >
+              <AgentTraceSteps>
+                <AgentTraceStep icon={<IconEdit />} title="Edited theme.ts" />
+                <AgentTraceStep
+                  icon={<IconTerminal />}
+                  status="failed"
+                  title="Ran a command"
+                  summary="bun test theme"
+                />
+              </AgentTraceSteps>
+            </AgentTraceGroup>
+          </AgentTraceInset>
+          {answer ?? <AgentTraceTyping>Lead is working</AgentTraceTyping>}
+        </BubbleContent>
+      </Bubble>
+    </AgentTrace>
+  );
+}
+
+export const Thinking: Story = {
+  render: () => (
+    <div className="grid gap-6">
+      <ThinkingBubble />
+      <AgentTraceTyping still>Lead is waiting for your approval</AgentTraceTyping>
+    </div>
+  ),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText("Lead is working")).toBeInTheDocument();
+    const trigger = canvas.getByRole("button", { name: "Thinking" });
+    await userEvent.click(trigger);
+    await expect(canvas.getByRole("region", { name: "Thinking" })).toBeVisible();
+
+    const tools = canvas.getByRole("button", { name: /Edited 1 file, ran 1 command.*1 failed/ });
+    await expect(tools).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(tools);
+    await waitFor(() => expect(canvas.getByText("bun test theme")).toBeVisible());
+
+    trigger.focus();
+    await userEvent.keyboard("{Enter}");
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await expect(canvas.queryByRole("region", { name: "Thinking" })).toBeNull();
+  },
 };
 
-const liveSteps: LiveStep[] = [
-  {
-    title: "Thought",
-    live: "Thinking",
-    icon: <IconReasoning />,
-    meta: "4s",
-    sends: "On it: I'll find where late replies split the turn, check with Reviewer, then fix it.",
-    body: () => (
-      <AgentTraceThought>
-        The flaky test fails only when a delegated reply streams after the tool step settles.
-      </AgentTraceThought>
-    ),
+export const Answered: Story = {
+  render: () => <ThinkingBubble answer="Found it: the theme is applied after the first paint." />,
+  play: async ({ canvas }) => {
+    const answer = canvas.getByText(/^Found it/);
+    await userEvent.click(canvas.getByRole("button", { name: "Thought for 48s" }));
+    await waitFor(() => expect(canvas.getByText(/^The page paints/)).toBeVisible());
+    await expect(answer).toBeVisible();
   },
-  {
-    title: "Searched the code",
-    live: "Searching for settled",
-    icon: <IconSearch />,
-    meta: "3 matches",
-    body: () => (
-      <AgentTraceCodes>
-        <AgentTraceCode>settled</AgentTraceCode>
-      </AgentTraceCodes>
-    ),
-  },
-  {
-    title: "Read thread-projection.ts",
-    live: "Reading thread-projection.ts",
-    icon: <IconFile />,
-    meta: "0.2s",
-  },
-  {
-    title: "Talked to Reviewer",
-    live: "Waiting for Reviewer",
-    avatar: reviewer.avatar,
-    meta: "2 messages · 38s",
-    sends:
-      "Reviewer confirmed the cause: a reply after the tool step lands in a new turn. Fixing it now.",
-    body: (active) => <ReviewerConversation live={active} />,
-  },
-  {
-    title: "Edited thread-projection.ts",
-    live: "Editing thread-projection.ts",
-    icon: <IconEdit />,
-    meta: "0.3s",
-  },
-  {
-    title: "Ran the projection tests",
-    live: "Running bun test",
-    icon: <IconTerminal />,
-    meta: "exit 0 · 2.1s",
-    body: () => (
-      <AgentTraceCodes>
-        <AgentTraceCode>bun test thread-projection</AgentTraceCode>
-      </AgentTraceCodes>
-    ),
-  },
-  {
-    title: "You approved a command",
-    live: "Waiting for your approval",
-    icon: <IconGuardrail />,
-    meta: "after 6s",
-    status: "waiting",
-    sends: "Fixed: late replies now stay in the open turn, and the projection tests pass.",
-    body: () => (
-      <AgentTraceCodes>
-        <AgentTraceCode>
-          git commit -m "fix(thread): keep late replies in the open turn"
-        </AgentTraceCode>
-      </AgentTraceCodes>
-    ),
-  },
+};
+
+const activities = [
+  "Thinking",
+  "Searching for settled",
+  "Reading thread-projection.ts",
+  "Waiting for Reviewer",
+  "Editing thread-projection.ts",
+  "Running bun test",
+  "Waiting for your approval",
 ];
+
+const finalOutput = "Fixed: late replies now stay in the open turn, and the projection tests pass.";
+
+type LiveStepProps = Pick<ComponentProps<typeof AgentTraceStep>, "icon" | "avatar" | "children"> & {
+  position: number;
+  index: number;
+  title: string;
+  meta: string;
+  waiting?: boolean;
+  sent?: string;
+};
+
+function LiveStep({
+  position,
+  index,
+  title,
+  meta,
+  waiting = false,
+  sent,
+  avatar,
+  ...step
+}: LiveStepProps) {
+  if (position > index) return null;
+  const active = position === index;
+
+  return (
+    <>
+      <AgentTraceStep
+        {...step}
+        avatar={avatar}
+        status={active ? (waiting ? "waiting" : "active") : "complete"}
+        title={active ? activities[position] : title}
+        meta={active ? undefined : meta}
+        collapsible={avatar != null}
+        defaultOpen
+      />
+      {sent && !active ? (
+        <AgentTraceStep icon={<IconChat />} title="Sent you a message" meta={sent} />
+      ) : null}
+    </>
+  );
+}
+
+function LiveSteps({ index }: { index: number }) {
+  return (
+    <>
+      <LiveStep
+        position={0}
+        index={index}
+        icon={<IconReasoning />}
+        title="Thought"
+        meta="4s"
+        sent="shown above"
+      >
+        <AgentTraceThought>
+          The flaky test fails only when a delegated reply streams after the tool step settles.
+        </AgentTraceThought>
+      </LiveStep>
+      <LiveStep
+        position={1}
+        index={index}
+        icon={<IconSearch />}
+        title="Searched the code"
+        meta="3 matches"
+      >
+        <AgentTraceCodes>
+          <AgentTraceCode>settled</AgentTraceCode>
+        </AgentTraceCodes>
+      </LiveStep>
+      <LiveStep
+        position={2}
+        index={index}
+        icon={<IconFile />}
+        title="Read thread-projection.ts"
+        meta="0.2s"
+      />
+      <LiveStep
+        position={3}
+        index={index}
+        avatar={reviewerAvatar}
+        title="Talked to Reviewer"
+        meta="2 messages · 38s"
+        sent="shown above"
+      >
+        <ReviewerConversation live={index === 3} />
+      </LiveStep>
+      <LiveStep
+        position={4}
+        index={index}
+        icon={<IconEdit />}
+        title="Edited thread-projection.ts"
+        meta="0.3s"
+      />
+      <LiveStep
+        position={5}
+        index={index}
+        icon={<IconTerminal />}
+        title="Ran the projection tests"
+        meta="exit 0 · 2.1s"
+      >
+        <AgentTraceCodes>
+          <AgentTraceCode>bun test thread-projection</AgentTraceCode>
+        </AgentTraceCodes>
+      </LiveStep>
+      <LiveStep
+        position={6}
+        index={index}
+        icon={<IconGuardrail />}
+        title="You approved a command"
+        meta="after 6s"
+        waiting
+        sent="final output, below"
+      >
+        <AgentTraceCodes>
+          <AgentTraceCode>
+            git commit -m "fix(thread): keep late replies in the open turn"
+          </AgentTraceCode>
+        </AgentTraceCodes>
+      </LiveStep>
+    </>
+  );
+}
 
 function SentMessages({ run, texts, label }: { run: number; texts: string[]; label: string }) {
   if (!texts.length) return null;
@@ -491,7 +604,7 @@ function SentMessages({ run, texts, label }: { run: number; texts: string[]; lab
   return (
     <Message aria-label={label}>
       <MessageAvatar className="size-8">
-        <span className="flex size-8 *:size-full">{lead.avatar}</span>
+        <span className="flex size-8 *:size-full">{leadAvatar}</span>
       </MessageAvatar>
       <MessageContent>
         <MessageHeader>Lead</MessageHeader>
@@ -515,7 +628,7 @@ function LiveTrace() {
   const [index, setIndex] = useState(0);
   const [seconds, setSeconds] = useState(0);
   const [idle, setIdle] = useState(0);
-  const done = index >= liveSteps.length;
+  const done = index >= activities.length;
 
   useEffect(() => {
     if (done) return;
@@ -535,17 +648,20 @@ function LiveTrace() {
     };
   }, [done, run]);
 
-  const current = liveSteps[index];
-  const sent = liveSteps
-    .slice(0, Math.min(index, liveSteps.length))
-    .flatMap((step, position) =>
-      step.sends ? [{ text: step.sends, final: position === liveSteps.length - 1 }] : [],
-    );
+  const current = activities[index];
+  const waiting = index === activities.length - 1;
 
-  const midThought = sent.filter((message) => !message.final).map((message) => message.text);
-  const finalOutput = sent.filter((message) => message.final).map((message) => message.text);
+  const midThought = [
+    ...(index > 0
+      ? ["On it: I'll find where late replies split the turn, check with Reviewer, then fix it."]
+      : []),
+    ...(index > 3
+      ? [
+          "Reviewer confirmed the cause: a reply after the tool step lands in a new turn. Fixing it now.",
+        ]
+      : []),
+  ];
 
-  const waiting = current?.status === "waiting";
   const phrase = `${phrases[(index * 7 + idle + 3) % phrases.length]}…`;
 
   return (
@@ -556,13 +672,13 @@ function LiveTrace() {
           <AgentTraceSwap value={done ? "done" : waiting ? "waiting" : "working"}>
             {done ? (
               <>
-                <AgentTraceAgent avatar={lead.avatar}>Lead</AgentTraceAgent>
+                <AgentTraceAgent avatar={leadAvatar}>Lead</AgentTraceAgent>
                 <span>worked for {clock(seconds)}</span>
                 <AgentTraceChips>
                   <AgentTraceChip icon={<IconTerminal />}>1 command</AgentTraceChip>
                   <AgentTraceChip icon={<IconEdit />}>1 file edited</AgentTraceChip>
                   <AgentTraceChip
-                    icon={<span className="inline-flex size-3 *:size-full">{reviewer.avatar}</span>}
+                    icon={<span className="inline-flex size-3 *:size-full">{reviewerAvatar}</span>}
                   >
                     Reviewer
                   </AgentTraceChip>
@@ -576,43 +692,14 @@ function LiveTrace() {
               <>
                 <CookingStatus phrase={phrase} agent="Lead" />
                 <AgentTraceDetail>{clock(seconds)}</AgentTraceDetail>
-                {current ? <AgentTraceDetail>{current.live}</AgentTraceDetail> : null}
+                <AgentTraceDetail>{current}</AgentTraceDetail>
               </>
             )}
           </AgentTraceSwap>
         </AgentTraceTrigger>
         <AgentTraceContent>
           <AgentTraceSteps>
-            {liveSteps.slice(0, Math.min(index + 1, liveSteps.length)).flatMap((step, position) => {
-              const active = position === index;
-
-              return [
-                <AgentTraceStep
-                  key={`${run}-${step.title}`}
-                  icon={step.icon}
-                  avatar={step.avatar}
-                  status={active ? (step.status ?? "active") : "complete"}
-                  title={active ? step.live : step.title}
-                  meta={active ? undefined : step.meta}
-                  collapsible={step.avatar != null}
-                  defaultOpen
-                >
-                  {step.body?.(active)}
-                </AgentTraceStep>,
-                ...(step.sends && !active
-                  ? [
-                      <AgentTraceStep
-                        key={`${run}-${step.title}-sent`}
-                        icon={<IconChat />}
-                        title="Sent you a message"
-                        meta={
-                          position === liveSteps.length - 1 ? "final output, below" : "shown above"
-                        }
-                      />,
-                    ]
-                  : []),
-              ];
-            })}
+            <LiveSteps key={run} index={index} />
             {done ? (
               <AgentTraceStep
                 key={`${run}-done`}
@@ -624,7 +711,7 @@ function LiveTrace() {
           </AgentTraceSteps>
         </AgentTraceContent>
       </AgentTrace>
-      <SentMessages run={run} texts={finalOutput} label="Lead's final output" />
+      <SentMessages run={run} texts={done ? [finalOutput] : []} label="Lead's final output" />
       <Button
         variant="outline"
         className="justify-self-start"
@@ -675,7 +762,7 @@ export const StatusLines: Story = {
             <AgentTraceDetail>
               <span className="inline-flex items-center gap-1">
                 Waiting for
-                <span className="inline-flex size-3.5 *:size-full">{reviewer.avatar}</span>
+                <span className="inline-flex size-3.5 *:size-full">{reviewerAvatar}</span>
                 Reviewer
               </span>
             </AgentTraceDetail>
@@ -697,7 +784,7 @@ export const StatusLines: Story = {
       <Line label="Completed">
         <AgentTrace>
           <AgentTraceTrigger>
-            <AgentTraceAgent avatar={lead.avatar}>Lead</AgentTraceAgent>
+            <AgentTraceAgent avatar={leadAvatar}>Lead</AgentTraceAgent>
             <span>worked for 1m 12s</span>
             <Chips />
           </AgentTraceTrigger>
@@ -706,7 +793,7 @@ export const StatusLines: Story = {
       <Line label="Thought only, no tools">
         <AgentTrace>
           <AgentTraceTrigger>
-            <AgentTraceAgent avatar={dev.avatar}>Dev</AgentTraceAgent>
+            <AgentTraceAgent avatar={devAvatar}>Dev</AgentTraceAgent>
             <span>thought for 6s</span>
           </AgentTraceTrigger>
         </AgentTrace>
@@ -714,7 +801,7 @@ export const StatusLines: Story = {
       <Line label="Failed">
         <AgentTrace>
           <AgentTraceTrigger>
-            <AgentTraceAgent avatar={lead.avatar}>Lead</AgentTraceAgent>
+            <AgentTraceAgent avatar={leadAvatar}>Lead</AgentTraceAgent>
             <AgentTraceOutcome tone="failed" icon={<IconWarning aria-hidden="true" />}>
               failed after 24s
             </AgentTraceOutcome>
@@ -727,7 +814,7 @@ export const StatusLines: Story = {
       <Line label="Stopped">
         <AgentTrace>
           <AgentTraceTrigger>
-            <AgentTraceAgent avatar={lead.avatar}>Lead</AgentTraceAgent>
+            <AgentTraceAgent avatar={leadAvatar}>Lead</AgentTraceAgent>
             <AgentTraceOutcome tone="stopped" icon={<IconStopCircle aria-hidden="true" />}>
               stopped after 9s
             </AgentTraceOutcome>
@@ -742,16 +829,16 @@ export const AgentConversation: Story = {
   render: () => (
     <AgentTrace defaultOpen>
       <AgentTraceTrigger>
-        <AgentTraceAgent avatar={lead.avatar}>Lead</AgentTraceAgent>
+        <AgentTraceAgent avatar={leadAvatar}>Lead</AgentTraceAgent>
         <span>worked for 41s</span>
         <AgentTraceChips>
           <AgentTraceChip
-            icon={<span className="inline-flex size-3 *:size-full">{reviewer.avatar}</span>}
+            icon={<span className="inline-flex size-3 *:size-full">{reviewerAvatar}</span>}
           >
             Reviewer
           </AgentTraceChip>
           <AgentTraceChip
-            icon={<span className="inline-flex size-3 *:size-full">{dev.avatar}</span>}
+            icon={<span className="inline-flex size-3 *:size-full">{devAvatar}</span>}
           >
             Dev
           </AgentTraceChip>
@@ -765,7 +852,7 @@ export const AgentConversation: Story = {
             </AgentTraceThought>
           </AgentTraceStep>
           <AgentTraceStep
-            avatar={reviewer.avatar}
+            avatar={reviewerAvatar}
             title="Talked to Reviewer"
             meta="2 messages · 38s"
             collapsible
@@ -793,63 +880,41 @@ export const AgentConversation: Story = {
   ),
 };
 
-const kinds: {
-  icon: ReactNode;
-  title: string;
-  meta?: ReactNode;
-  status?: "complete" | "active" | "pending" | "waiting" | "failed";
-}[] = [
-  { icon: <IconReasoning />, title: "Thought", meta: "reasoning · 4s" },
-  { icon: <IconChat />, title: "Said", meta: "narration between tools" },
-  { icon: <IconChecklist />, title: "Planned 3 tasks", meta: "1 of 3 done" },
-  { icon: <IconSearch />, title: "Searched the code", meta: "grep · glob" },
-  { icon: <IconBrowse />, title: "Searched the web", meta: "4 sources" },
-  { icon: <IconFile />, title: "Read a file", meta: "0.2s" },
-  { icon: <IconFolderOpen />, title: "Explored 6 files", meta: "grouped reads" },
-  { icon: <IconEdit />, title: "Edited a file", meta: "0.3s" },
-  { icon: <IconFileEdit />, title: "Created a file", meta: "0.2s" },
-  { icon: <IconTerminal />, title: "Ran a command", meta: "exit 0 · 2.1s" },
-  { icon: <IconAi />, title: "Used a skill", meta: "ce-debug" },
-  { icon: <IconGauge />, title: "Changed effort", meta: "medium → high" },
-  { icon: <IconUsers />, title: "Delegated a mission", meta: "subagent" },
-  { icon: <IconGuardrail />, title: "Waiting for your approval", status: "waiting" },
-  { icon: <IconTerminal />, title: "Running a command", status: "active" },
-  {
-    icon: <IconWarning />,
-    title: "Failed to run a command",
-    meta: "exit 1",
-    status: "failed",
-  },
-  { icon: <IconProgress />, title: "Not started", status: "pending" },
-  { icon: <IconDone />, title: "Done", meta: "1m 12s" },
-];
-
 export const StepKinds: Story = {
   render: () => (
     <div className="grid gap-x-10 gap-y-4 sm:grid-cols-2">
       <AgentTraceSteps>
-        {kinds.slice(0, 9).map((kind) => (
-          <AgentTraceStep
-            key={kind.title}
-            icon={kind.icon}
-            title={kind.title}
-            meta={kind.meta}
-            status={kind.status}
-          />
-        ))}
+        <AgentTraceStep icon={<IconReasoning />} title="Thought" meta="reasoning · 4s" />
+        <AgentTraceStep icon={<IconChat />} title="Said" meta="narration between tools" />
+        <AgentTraceStep icon={<IconChecklist />} title="Planned 3 tasks" meta="1 of 3 done" />
+        <AgentTraceStep icon={<IconSearch />} title="Searched the code" meta="grep · glob" />
+        <AgentTraceStep icon={<IconBrowse />} title="Searched the web" meta="4 sources" />
+        <AgentTraceStep icon={<IconFile />} title="Read a file" meta="0.2s" />
+        <AgentTraceStep icon={<IconFolderOpen />} title="Explored 6 files" meta="grouped reads" />
+        <AgentTraceStep icon={<IconEdit />} title="Edited a file" meta="0.3s" />
+        <AgentTraceStep icon={<IconFileEdit />} title="Created a file" meta="0.2s" />
       </AgentTraceSteps>
       <AgentTraceSteps>
-        {kinds.slice(9).map((kind) => (
-          <AgentTraceStep
-            key={kind.title}
-            icon={kind.icon}
-            title={kind.title}
-            meta={kind.meta}
-            status={kind.status}
-          />
-        ))}
+        <AgentTraceStep icon={<IconTerminal />} title="Ran a command" meta="exit 0 · 2.1s" />
+        <AgentTraceStep icon={<IconAi />} title="Used a skill" meta="ce-debug" />
+        <AgentTraceStep icon={<IconGauge />} title="Changed effort" meta="medium → high" />
+        <AgentTraceStep icon={<IconUsers />} title="Delegated a mission" meta="subagent" />
         <AgentTraceStep
-          avatar={reviewer.avatar}
+          icon={<IconGuardrail />}
+          title="Waiting for your approval"
+          status="waiting"
+        />
+        <AgentTraceStep icon={<IconTerminal />} title="Running a command" status="active" />
+        <AgentTraceStep
+          icon={<IconWarning />}
+          title="Failed to run a command"
+          meta="exit 1"
+          status="failed"
+        />
+        <AgentTraceStep icon={<IconProgress />} title="Not started" status="pending" />
+        <AgentTraceStep icon={<IconDone />} title="Done" meta="1m 12s" />
+        <AgentTraceStep
+          avatar={reviewerAvatar}
           title="Talked to Reviewer"
           meta="avatar replaces the icon"
         />

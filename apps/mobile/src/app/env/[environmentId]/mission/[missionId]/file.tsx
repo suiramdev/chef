@@ -1,22 +1,19 @@
 import { formatByteSize } from "@chef/client-runtime/format-bytes";
 import * as Clipboard from "expo-clipboard";
-import { Image } from "expo-image";
 import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { ScrollView, StyleSheet, TextInput, View } from "react-native";
 
-import { fonts, themed, useColors } from "../../../../../lib/theme";
 import { useRemote, useSend } from "../../../../../model/remote";
 import { allows, useMission } from "../../../../../model/use-environments";
-import { Button, IconButton } from "../../../../../ui/controls";
-import { Empty, Loading, Problem } from "../../../../../ui/feedback";
-import { NavBar, Screen } from "../../../../../ui/screen";
-import { Txt } from "../../../../../ui/text";
+import {
+  FileScreenView,
+  FileStatusView,
+  ImageFileView,
+  TextFileView,
+} from "../../../../../screens/env/environmentId/mission/missionId/file-view";
 import { toast, toastError } from "../../../../../ui/toast";
 
 export default function FileScreen() {
-  const styles = useStyles();
-  const colors = useColors();
   const params = useLocalSearchParams<{
     environmentId: string;
     missionId: string;
@@ -79,129 +76,50 @@ export default function FileScreen() {
     toast("Saved");
   };
 
-  const lines = (draft ?? text ?? "").split("\n").length;
-
   return (
-    <Screen
+    <FileScreenView
+      path={path}
+      size={file ? formatByteSize(file.size) : null}
       scroll={content?.kind === "text"}
-      header={
-        <NavBar
-          title={path.split("/").at(-1)}
-          subtitle={[
-            path.split("/").slice(0, -1).join("/"),
-            file ? formatByteSize(file.size) : null,
-          ]
-            .filter(Boolean)
-            .join(", ")}
-          actions={
-            text === null ? null : (
-              <IconButton
-                icon="clipboard"
-                label="Copy file"
-                onPress={() =>
-                  void Clipboard.setStringAsync(draft ?? text).then(() => toast("Copied"))
-                }
-              />
-            )
-          }
-        />
+      changed={changed}
+      conflict={conflict !== null}
+      busy={busy}
+      onCopy={
+        text === null
+          ? undefined
+          : () => void Clipboard.setStringAsync(draft ?? text).then(() => toast("Copied"))
       }
-      footer={
-        changed ? (
-          <View style={styles.bar}>
-            <Txt variant="small" tone="mutedForeground" style={styles.fill}>
-              Unsaved changes
-            </Txt>
-            <Button
-              label="Discard"
-              size="sm"
-              tone="ghost"
-              disabled={busy}
-              onPress={() => {
-                setDraft(null);
-                setConflict(null);
-                void remote.refresh();
-              }}
-            />
-            <Button
-              label={conflict ? "Save anyway" : "Save"}
-              size="sm"
-              busy={busy}
-              onPress={() => void save()}
-            />
-          </View>
-        ) : undefined
-      }
+      onDiscard={() => {
+        setDraft(null);
+        setConflict(null);
+        void remote.refresh();
+      }}
+      onSave={() => void save()}
     >
-      {remote.error && !file ? (
-        <Problem message={remote.error} onRetry={() => void remote.refresh()} />
-      ) : !content ? (
-        <Loading label="Opening the file" />
-      ) : content.kind === "text" ? (
-        <ScrollView horizontal keyboardShouldPersistTaps="handled">
-          <View style={styles.editor}>
-            <Txt style={styles.numbers} tone="mutedForeground" accessible={false}>
-              {Array.from({ length: Math.min(lines, 5000) }, (_, index) => index + 1).join("\n")}
-            </Txt>
-            <TextInput
-              accessibilityLabel={`Contents of ${path}`}
-              multiline
-              scrollEnabled={false}
-              editable={editable}
-              value={draft ?? content.text}
-              onChangeText={setDraft}
-              autoCapitalize="none"
-              autoCorrect={false}
-              spellCheck={false}
-              smartInsertDelete={false}
-              selectionColor={colors.accent}
-              style={styles.text}
-            />
-          </View>
-        </ScrollView>
-      ) : content.kind === "image" ? (
-        <Image
-          source={{ uri: `data:${content.mediaType};base64,${content.data}` }}
-          style={styles.fill}
-          contentFit="contain"
-          accessibilityLabel={path}
+      {content?.kind === "text" ? (
+        <TextFileView
+          path={path}
+          text={draft ?? content.text}
+          editable={editable}
+          onText={setDraft}
         />
+      ) : content?.kind === "image" ? (
+        <ImageFileView path={path} source={`data:${content.mediaType};base64,${content.data}`} />
       ) : (
-        <Empty
-          icon="file"
-          title={
-            content.kind === "too-large"
-              ? "This file is too large to show"
-              : "No preview for this file"
+        <FileStatusView
+          state={
+            content
+              ? content.kind === "too-large"
+                ? "too-large"
+                : "binary"
+              : remote.error
+                ? "failed"
+                : "loading"
           }
-          detail="Open it on the computer."
+          error={remote.error}
+          onRetry={() => void remote.refresh()}
         />
       )}
-    </Screen>
+    </FileScreenView>
   );
 }
-
-const useStyles = themed((colors) =>
-  StyleSheet.create({
-    fill: { flex: 1 },
-    bar: { flexDirection: "row", alignItems: "center", gap: 8 },
-    editor: { flexDirection: "row", paddingVertical: 8, paddingRight: 24 },
-    numbers: {
-      width: 48,
-      paddingRight: 12,
-      textAlign: "right",
-      fontFamily: fonts.mono,
-      fontSize: 13,
-      lineHeight: 22,
-    },
-    text: {
-      minWidth: 320,
-      padding: 0,
-      color: colors.foreground,
-      fontFamily: fonts.mono,
-      fontSize: 13,
-      lineHeight: 22,
-      textAlignVertical: "top",
-    },
-  }),
-);

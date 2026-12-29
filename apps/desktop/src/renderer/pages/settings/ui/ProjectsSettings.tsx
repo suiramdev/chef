@@ -1,19 +1,5 @@
 import { plural } from "@chef/client-runtime/plural";
 import type { Mission, Project } from "@chef/domain";
-import { Button } from "@chef/ui/components/button";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@chef/ui/components/empty";
-import { Input } from "@chef/ui/components/input";
-import { IconAdd } from "@pixilui/icons/react/add";
-import { IconArchive } from "@pixilui/icons/react/archive";
-import { IconFolders } from "@pixilui/icons/react/folders";
-import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { ProjectIcon } from "../../../entities/project";
@@ -22,12 +8,14 @@ import { ProjectDrawer } from "../../../features/manage-project";
 import { useDesktopState } from "../../../shared/api";
 import { repositorySummary } from "../lib/repositories";
 import {
-  SettingsPage,
-  SettingsRow,
-  SettingsRowChevron,
-  SettingsCard,
-  settingsLinkRow,
-} from "./SettingsLayout";
+  ArchivedProjectsLink,
+  FoundProjects,
+  NewProjectButton,
+  NoProjects,
+  ProjectListView,
+  ProjectRow,
+  ProjectsSettingsView,
+} from "./ProjectsSettingsView";
 
 export function ProjectsSettings() {
   const { view } = useDesktopState();
@@ -48,74 +36,21 @@ export function ProjectsSettings() {
       )
     : active;
 
-  const newProject = (
-    <ProjectDrawer
-      trigger={
-        <Button type="button" size="sm">
-          <IconAdd aria-hidden="true" />
-          New project
-        </Button>
-      }
-    />
-  );
+  const newProject = <ProjectDrawer trigger={<NewProjectButton />} />;
 
   return (
-    <SettingsPage
-      eyebrow="Workspace"
-      title="Projects"
-      description="Group the repositories behind each product. Add local checkouts or clone them from Git."
-      actions={active.length > 0 && newProject}
-    >
+    <ProjectsSettingsView newProject={active.length > 0 && newProject}>
       {active.length === 0 ? (
-        <div className="rounded-lg border border-dashed">
-          <Empty>
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <IconFolders />
-              </EmptyMedia>
-              <EmptyTitle>No projects yet</EmptyTitle>
-              <EmptyDescription>
-                Start from a local repository, a Git remote, or an empty group.
-              </EmptyDescription>
-            </EmptyHeader>
-            <EmptyContent>{newProject}</EmptyContent>
-          </Empty>
-        </div>
+        <NoProjects newProject={newProject} />
       ) : (
-        <div className="space-y-3">
-          {active.length > 5 && (
-            <Input
-              type="search"
-              aria-label="Search projects"
-              placeholder="Search projects"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              className="max-w-xs"
-            />
-          )}
-          {visible.length === 0 ? (
-            <p role="status" className="px-1 py-4 text-sm text-muted-foreground">
-              No projects match “{query.trim()}”.
-            </p>
-          ) : (
+        <FoundProjects searchable={active.length > 5} query={query} onQueryChange={setQuery}>
+          {visible.length > 0 && (
             <ProjectList label="Projects" projects={visible} missions={missions} />
           )}
-        </div>
+        </FoundProjects>
       )}
-      {archivedCount > 0 && (
-        <SettingsCard>
-          <Link to="/settings/archive" className={settingsLinkRow}>
-            <SettingsRow
-              icon={<IconArchive />}
-              title={plural(archivedCount, "archived project")}
-              description="Hidden from the sidebar. Restore or delete them from the Archive."
-            >
-              <SettingsRowChevron />
-            </SettingsRow>
-          </Link>
-        </SettingsCard>
-      )}
-    </SettingsPage>
+      {archivedCount > 0 && <ArchivedProjectsLink count={archivedCount} />}
+    </ProjectsSettingsView>
   );
 }
 
@@ -129,45 +64,30 @@ export function ProjectList({
   missions: ReadonlyArray<Mission>;
 }) {
   return (
-    <SettingsCard render={<ul aria-label={label} />}>
+    <ProjectListView label={label}>
       {projects.map((project) => {
-        const summaryId = `project-${project.id}-summary`;
         const count = missions.filter(
           (mission) => mission.projectId === project.id && mission.archivedAt === null,
         ).length;
 
         return (
-          <li key={project.id}>
-            <Link
-              to="/settings/projects/$projectId"
-              params={{ projectId: project.id }}
-              aria-label={project.name}
-              aria-describedby={summaryId}
-              className={settingsLinkRow}
-            >
-              <SettingsRow
-                icon={
-                  <ProjectIcon project={project}>
-                    <RepositoryIcon
-                      repository={
-                        project.repositories.length === 1 ? project.repositories[0] : undefined
-                      }
-                    />
-                  </ProjectIcon>
-                }
-                title={project.name}
-                description={
-                  <span id={summaryId}>
-                    {repositorySummary(project)} · {plural(count, "mission")}
-                  </span>
-                }
-              >
-                <SettingsRowChevron />
-              </SettingsRow>
-            </Link>
-          </li>
+          <ProjectRow
+            key={project.id}
+            projectId={project.id}
+            name={project.name}
+            summary={`${repositorySummary(project)} · ${plural(count, "mission")}`}
+            icon={
+              <ProjectIcon project={project}>
+                <RepositoryIcon
+                  repository={
+                    project.repositories.length === 1 ? project.repositories[0] : undefined
+                  }
+                />
+              </ProjectIcon>
+            }
+          />
         );
       })}
-    </SettingsCard>
+    </ProjectListView>
   );
 }

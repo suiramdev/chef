@@ -1,9 +1,9 @@
 import type { InstalledSkill } from "@chef/domain";
-import { Switch } from "@chef/ui/components/switch";
 import { toast } from "sonner";
 
 import { userMessage } from "../../../shared/api";
 import { useMarketplaceStore } from "../model/store";
+import { EntrySwitch } from "./MarketplaceLayout";
 
 export function SkillSwitch({ skill }: { skill: InstalledSkill }) {
   const busy = useMarketplaceStore((state) => state.running.has("skills:toggle"));
@@ -22,12 +22,5 @@ export function SkillSwitch({ skill }: { skill: InstalledSkill }) {
       .catch((cause: unknown) => toast.error(userMessage(cause)));
   }
 
-  return (
-    <Switch
-      aria-label={`Enable ${skill.name}`}
-      checked={skill.enabled}
-      disabled={busy}
-      onCheckedChange={toggle}
-    />
-  );
+  return <EntrySwitch name={skill.name} enabled={skill.enabled} busy={busy} onToggle={toggle} />;
 }

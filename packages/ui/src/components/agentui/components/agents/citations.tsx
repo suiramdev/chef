@@ -108,33 +108,31 @@ export function CitationStack({ citations, limit = 3, className }: CitationStack
   );
 }
 
-function CitationRow({
-  citation,
-  index,
-  idPrefix,
-}: {
-  citation: CitationItem;
+export interface CitationRowViewProps {
+  id?: string;
   index: number;
-  idPrefix: string;
-}) {
+  title: ReactNode;
+  domain?: ReactNode;
+  url?: string;
+}
+
+export function CitationRowView({ id, index, title, domain, url }: CitationRowViewProps) {
   const content = (
     <>
-      <CitationFavicon url={citation.url} />
+      <CitationFavicon url={url} />
       <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
         <span className="truncate text-sm font-medium text-foreground/80 transition-colors group-hover/citation:text-foreground">
-          {citation.title}
+          {title}
         </span>
-        {citation.domain ? (
-          <span className="min-w-0 truncate text-xs text-muted-foreground/60">
-            {citation.domain}
-          </span>
+        {domain ? (
+          <span className="min-w-0 truncate text-xs text-muted-foreground/60">{domain}</span>
         ) : null}
       </span>
       <span className="flex shrink-0 items-center gap-1.5">
         <span className="grid size-5 place-items-center rounded-md bg-foreground/[0.05] text-[10px] font-semibold tabular-nums text-muted-foreground">
           {index}
         </span>
-        {citation.url ? (
+        {url ? (
           <IconArrowUpRight className="size-3.5 text-muted-foreground/40 transition-colors group-hover/citation:text-muted-foreground" />
         ) : null}
       </span>
@@ -142,10 +140,9 @@ function CitationRow({
   );
   const className =
     "group/citation flex items-center gap-2 rounded-md px-1.5 py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring";
-  const id = citationTargetId(idPrefix, citation.id);
 
-  return citation.url ? (
-    <a id={id} href={citation.url} target="_blank" rel="noreferrer noopener" className={className}>
+  return url ? (
+    <a id={id} href={url} target="_blank" rel="noreferrer noopener" className={className}>
       {content}
     </a>
   ) : (
@@ -180,7 +177,13 @@ export function CitationList({ citations, idPrefix, className }: CitationListPro
                   }
             }
           >
-            <CitationRow citation={citation} index={index + 1} idPrefix={resolvedPrefix} />
+            <CitationRowView
+              id={citationTargetId(resolvedPrefix, citation.id)}
+              index={index + 1}
+              title={citation.title}
+              domain={citation.domain}
+              url={citation.url}
+            />
           </motion.div>
         ))}
       </AnimatePresence>
@@ -197,7 +200,6 @@ export function Citations({
   idPrefix,
   className,
 }: CitationsProps) {
-  const reduce = useReducedMotion() ?? false;
   const baseId = useId();
   const contentId = `${baseId}-content`;
   const resolvedPrefix = idPrefix ?? `citation-${baseId.replace(/:/g, "")}`;
@@ -212,26 +214,59 @@ export function Citations({
   );
 
   return (
+    <CitationsView
+      contentId={contentId}
+      title={title}
+      count={citations.length}
+      open={currentOpen}
+      onOpenChange={setOpen}
+      className={className}
+    >
+      <CitationList citations={citations} idPrefix={resolvedPrefix} className="mt-1" />
+    </CitationsView>
+  );
+}
+
+export interface CitationsViewProps {
+  contentId: string;
+  title?: ReactNode;
+  count: number;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  className?: string;
+  children?: ReactNode;
+}
+
+export function CitationsView({
+  contentId,
+  title = "Sources",
+  count,
+  open,
+  onOpenChange,
+  className,
+  children,
+}: CitationsViewProps) {
+  return (
     <div className={cn("w-full text-sm", className)}>
       <button
         type="button"
-        aria-expanded={currentOpen}
+        aria-expanded={open}
         aria-controls={contentId}
-        onClick={() => setOpen(!currentOpen)}
+        onClick={() => onOpenChange(!open)}
         className="group -ml-1 flex min-h-8 items-center gap-2 rounded-lg px-1 text-left text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
       >
         <IconSources className="size-4" />
         <span className="font-medium">{title}</span>
         <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-semibold tabular-nums">
-          {citations.length}
+          {count}
         </span>
         <span aria-hidden="true" className="text-muted-foreground/60">
           <IconDisclosure className="size-3.5" />
         </span>
       </button>
 
-      <AgentDisclosure id={contentId} open={currentOpen}>
-        <CitationList citations={citations} idPrefix={resolvedPrefix} className="mt-1" />
+      <AgentDisclosure id={contentId} open={open}>
+        {children}
       </AgentDisclosure>
     </div>
   );

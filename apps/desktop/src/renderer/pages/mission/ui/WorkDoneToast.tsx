@@ -11,32 +11,23 @@ import type {
   Repository,
   WorkspacePullRequest,
 } from "@chef/domain";
-import { AlertDialogTrigger } from "@chef/ui/components/alert-dialog";
-import { Button } from "@chef/ui/components/button";
-import { ButtonGroup } from "@chef/ui/components/button-group";
-import { ComposerToast } from "@chef/ui/components/composer";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@chef/ui/components/dialog";
-import { Spinner } from "@chef/ui/components/spinner";
-import { IconDisclosure } from "@pixilui/icons/react/disclosure";
-import { IconPullRequest } from "@pixilui/icons/react/pull-request";
 import { useState, type ReactElement } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
 import { usePullRequestStore, workspacesKey } from "../../../shared/model";
 import type { MissionPrompt } from "../model/use-mission-prompt";
 import { MergePullRequestDialog } from "./pull-request-actions";
+import { CreatePullRequest, useConflictFix, useQuickPrompt } from "./pull-request-parts";
 import {
-  CreatePullRequest,
-  PullRequestStateIcon,
-  useConflictFix,
-  useQuickPrompt,
-} from "./pull-request-parts";
+  CreateManuallyTriggerView,
+  CreatePullRequestDialogView,
+  FixConflictsToastView,
+  MarkReadyToastView,
+  OpenPullRequestToastView,
+  OpenTriggerView,
+  SquashToastView,
+  SquashTriggerView,
+} from "./WorkDoneToastView";
 
 type Suggestion = {
   mission: Mission;
@@ -55,28 +46,27 @@ function CreatePullRequestDialog({
   const { request } = forgeCopy(entry.provider);
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      {trigger}
-      <DialogContent className="sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>{`Open a ${request}`}</DialogTitle>
-        </DialogHeader>
-        <CreatePullRequest
-          missionId={mission.id}
-          repositoryId={entry.repositoryId}
-          branches={branches}
-          provider={entry.provider}
-          defaultTitle={mission.name}
-          onCreated={(pullRequest) => {
-            setOpen(false);
-            usePullRequestStore
-              .getState()
-              .pullRequestCreated(mission.id, entry.repositoryId, pullRequest);
-          }}
-          onCancel={() => setOpen(false)}
-        />
-      </DialogContent>
-    </Dialog>
+    <CreatePullRequestDialogView
+      open={open}
+      onOpenChange={setOpen}
+      request={request}
+      trigger={trigger}
+    >
+      <CreatePullRequest
+        missionId={mission.id}
+        repositoryId={entry.repositoryId}
+        branches={branches}
+        provider={entry.provider}
+        defaultTitle={mission.name}
+        onCreated={(pullRequest) => {
+          setOpen(false);
+          usePullRequestStore
+            .getState()
+            .pullRequestCreated(mission.id, entry.repositoryId, pullRequest);
+        }}
+        onCancel={() => setOpen(false)}
+      />
+    </CreatePullRequestDialogView>
   );
 }
 
@@ -93,52 +83,31 @@ function OpenPullRequestToast({
 }) {
   const { entry, branches } = target;
   const { request } = forgeCopy(entry.provider);
-  const label = `Open a ${request}`;
   const quick = useQuickPrompt({
-    label,
+    label: `Open a ${request}`,
     message: openPullRequestPrompt(branches, entry.provider, repository),
     prompt,
   });
 
   return (
-    <ComposerToast
-      icon={<IconPullRequest />}
+    <OpenPullRequestToastView
       title={title}
+      request={request}
+      quickAction={quick?.button}
+      reason={quick?.reason}
       onDismiss={onDismiss}
-      action={
-        quick ? (
-          <ButtonGroup aria-label={label}>
-            {quick.button}
-            <CreatePullRequestDialog
-              {...target}
-              trigger={
-                <DialogTrigger
-                  render={
-                    <Button
-                      type="button"
-                      size="icon-sm"
-                      aria-label={`Create the ${request} manually`}
-                      title={`Create the ${request} manually`}
-                    />
-                  }
-                >
-                  <IconDisclosure aria-hidden="true" />
-                </DialogTrigger>
-              }
-            />
-          </ButtonGroup>
-        ) : (
-          <CreatePullRequestDialog
-            {...target}
-            trigger={
-              <DialogTrigger render={<Button type="button" size="sm" />}>{label}</DialogTrigger>
-            }
-          />
-        )
-      }
     >
-      {quick?.reason && <p className="pl-6 text-xs text-muted-foreground">{quick.reason}</p>}
-    </ComposerToast>
+      <CreatePullRequestDialog
+        {...target}
+        trigger={
+          quick ? (
+            <CreateManuallyTriggerView request={request} />
+          ) : (
+            <OpenTriggerView request={request} />
+          )
+        }
+      />
+    </OpenPullRequestToastView>
   );
 }
 
@@ -159,14 +128,15 @@ function FixConflictsToast({
   const fix = useConflictFix(pullRequest, repository, prompt, { variant: "primary" });
 
   return (
-    <ComposerToast
-      icon={<PullRequestStateIcon pullRequest={pullRequest} />}
-      title={`${title}. ${reference(suggestion)} conflicts with ${pullRequest.baseBranch}.`}
+    <FixConflictsToastView
+      title={title}
+      reference={reference(suggestion)}
+      state={pullRequest.state}
+      baseBranch={pullRequest.baseBranch}
       action={fix?.button}
+      reason={fix?.reason}
       onDismiss={suggestion.onDismiss}
-    >
-      {fix?.reason && <p className="pl-6 text-xs text-muted-foreground">{fix.reason}</p>}
-    </ComposerToast>
+    />
   );
 }
 
@@ -201,23 +171,15 @@ function MarkReadyToast({
   }
 
   return (
-    <ComposerToast
-      icon={<PullRequestStateIcon pullRequest={pullRequest} />}
-      title={`${title}. ${reference(suggestion)} is a draft.`}
+    <MarkReadyToastView
+      title={title}
+      reference={reference(suggestion)}
+      state={pullRequest.state}
+      busy={busy}
+      error={error}
+      onMarkReady={() => void markReady()}
       onDismiss={suggestion.onDismiss}
-      action={
-        <Button type="button" size="sm" disabled={busy} onClick={() => void markReady()}>
-          {busy && <Spinner data-icon="inline-start" aria-hidden />}
-          Mark as ready
-        </Button>
-      }
-    >
-      {error && (
-        <p role="alert" className="pl-6 text-xs text-destructive">
-          {error}
-        </p>
-      )}
-    </ComposerToast>
+    />
   );
 }
 
@@ -225,9 +187,10 @@ function SquashToast(suggestion: PullRequestSuggestion) {
   const { mission, entry, pullRequest, title } = suggestion;
 
   return (
-    <ComposerToast
-      icon={<PullRequestStateIcon pullRequest={pullRequest} />}
-      title={`${title}. ${reference(suggestion)} is open.`}
+    <SquashToastView
+      title={title}
+      reference={reference(suggestion)}
+      state={pullRequest.state}
       onDismiss={suggestion.onDismiss}
       action={
         <MergePullRequestDialog
@@ -236,11 +199,7 @@ function SquashToast(suggestion: PullRequestSuggestion) {
           pullRequest={pullRequest}
           provider={entry.provider}
           initialMethod="squash"
-          trigger={
-            <AlertDialogTrigger render={<Button type="button" size="sm" />}>
-              Squash & merge
-            </AlertDialogTrigger>
-          }
+          trigger={<SquashTriggerView />}
         />
       }
     />

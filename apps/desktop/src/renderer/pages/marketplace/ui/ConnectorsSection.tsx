@@ -7,54 +7,31 @@ import {
 import { matches } from "@chef/client-runtime/marketplace-entries";
 import type { MarketplaceConnector, McpServer } from "@chef/domain";
 import type { McpServerCommand } from "@chef/protocol";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogMedia,
-  AlertDialogTitle,
-} from "@chef/ui/components/alert-dialog";
-import { Badge } from "@chef/ui/components/badge";
-import { Button } from "@chef/ui/components/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@chef/ui/components/dropdown-menu";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@chef/ui/components/empty";
-import { Field, FieldContent, FieldDescription, FieldLabel } from "@chef/ui/components/field";
-import { Separator } from "@chef/ui/components/separator";
-import { Spinner } from "@chef/ui/components/spinner";
-import { Switch } from "@chef/ui/components/switch";
-import { IconAdd } from "@pixilui/icons/react/add";
-import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
-import { IconConnector } from "@pixilui/icons/react/connector";
-import { IconDelete } from "@pixilui/icons/react/delete";
-import { IconMore } from "@pixilui/icons/react/more";
-import { Link } from "@tanstack/react-router";
 import { Match } from "effect";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-import { CommandError } from "../../../shared/ui/command-error";
+import { connectorLogo } from "../config/icons";
 import type { SectionSearch } from "../lib/search";
 import { setConnectorUpdates } from "../model/actions";
 import { ready, useMarketplaceStore } from "../model/store";
 import { ConnectorDialog, useConnectorDialogSession } from "./ConnectorDialog";
 import { ConnectorEntry } from "./ConnectorEntry";
-import { ConnectorIcon, EntryRow, EntrySection } from "./MarketplaceLayout";
+import {
+  AddConnectorButton,
+  AutomaticUpdatesView,
+  ConnectorCategory,
+  ConnectorMenuView,
+  ConnectorRowView,
+  ConnectorsOutOfDate,
+  ConnectorStatusButton,
+  ConnectorStatusView,
+  NoConnectors,
+  OpenSignInPage,
+  RemoveConnectorDialogView,
+} from "./ConnectorsSectionView";
+import { EntrySection } from "./MarketplaceLayout";
 import { MarketplacePage, NothingFound } from "./MarketplacePage";
 
 type ServerAction = Exclude<McpServerCommand, { type: "list-mcp-servers" }>;
@@ -99,12 +76,7 @@ export function MarketplaceConnectors({ search }: { search: SectionSearch }) {
         section="connectors"
         search={search}
         installedCount={servers.length}
-        add={
-          <Button type="button" disabled={connectionLost} onClick={adding.show}>
-            <IconAdd data-icon="inline-start" aria-hidden="true" />
-            Add custom
-          </Button>
-        }
+        add={<AddConnectorButton disabled={connectionLost} onAdd={adding.show} />}
         browse={({ categories, connectors }) =>
           categories
             .map((category) => ({
@@ -113,19 +85,20 @@ export function MarketplaceConnectors({ search }: { search: SectionSearch }) {
             }))
             .filter((category) => category.connectors.length > 0)
             .map((category) => (
-              <div key={category.slug} className="space-y-6">
-                <Separator />
-                <EntrySection title={category.label} count={category.connectors.length}>
-                  {category.connectors.map((connector) => (
-                    <ConnectorEntry
-                      key={connector.slug}
-                      connector={connector}
-                      server={connectorServer(connector, servers)}
-                      offline={connectionLost}
-                    />
-                  ))}
-                </EntrySection>
-              </div>
+              <ConnectorCategory
+                key={category.slug}
+                label={category.label}
+                count={category.connectors.length}
+              >
+                {category.connectors.map((connector) => (
+                  <ConnectorEntry
+                    key={connector.slug}
+                    connector={connector}
+                    server={connectorServer(connector, servers)}
+                    offline={connectionLost}
+                  />
+                ))}
+              </ConnectorCategory>
             ))
         }
         installed={(query) => (
@@ -146,26 +119,14 @@ export function MarketplaceConnectors({ search }: { search: SectionSearch }) {
 }
 
 function AutomaticUpdates({ automatic, offline }: { automatic: boolean; offline: boolean }) {
-  const id = useId();
   const pending = useMarketplaceStore((state) => state.running.has("connectors:updates"));
 
   return (
-    <Field orientation="horizontal">
-      <FieldContent>
-        <FieldLabel htmlFor={id}>Update connectors automatically</FieldLabel>
-        <FieldDescription id={`${id}-description`}>
-          Chef checks for fixes every few hours. It asks you before a connector moves to another
-          host or changes how you sign in, and never changes one you edited or added yourself.
-        </FieldDescription>
-      </FieldContent>
-      <Switch
-        id={id}
-        aria-describedby={`${id}-description`}
-        checked={automatic}
-        disabled={offline || pending}
-        onCheckedChange={(next) => void setConnectorUpdates(next)}
-      />
-    </Field>
+    <AutomaticUpdatesView
+      automatic={automatic}
+      disabled={offline || pending}
+      onChange={(next) => void setConnectorUpdates(next)}
+    />
   );
 }
 
@@ -187,20 +148,7 @@ function Connectors({
         matches(query, server.name, connector?.name ?? "", server.description, address(server)),
     );
 
-  if (servers.length === 0)
-    return (
-      <Empty>
-        <EmptyHeader>
-          <EmptyMedia variant="stack">
-            <IconConnector />
-          </EmptyMedia>
-          <EmptyTitle>No connectors yet</EmptyTitle>
-          <EmptyDescription>
-            Connect one from Browse, or add your own MCP server with Add custom.
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    );
+  if (servers.length === 0) return <NoConnectors />;
 
   if (rows.length === 0)
     return <NothingFound query={query} hint="Try another word, or add a custom connector." />;
@@ -212,11 +160,7 @@ function Connectors({
 
   return (
     <>
-      {offline && (
-        <p role="status" className="text-sm text-muted-foreground">
-          Connector status may be out of date until Chef reconnects.
-        </p>
-      )}
+      {offline && <ConnectorsOutOfDate />}
       {groups.map((group) => (
         <EntrySection key={group.title} title={group.title} count={group.rows.length} layout="list">
           {group.rows.map(({ server, connector }) => (
@@ -272,30 +216,14 @@ export function ConnectorRow({
   const check = () => run({ type: "check-mcp-server", name: server.name });
 
   return (
-    <EntryRow
-      layout="list"
-      media={<ConnectorIcon connector={connector} />}
-      name={connector?.name ?? server.name}
-      badges={
-        <>
-          <Badge variant="outline">{server.transport.type === "stdio" ? "stdio" : "HTTP"}</Badge>
-          {awaitsConsent(server) && <Badge variant="secondary">Update to review</Badge>}
-        </>
-      }
+    <ConnectorRowView
+      slug={connector?.slug}
+      logo={connectorLogo(connector)}
+      name={label}
+      transport={server.transport.type}
+      review={awaitsConsent(server)}
       description={server.description || address(server)}
-      link={
-        connector &&
-        ((children, className) => (
-          <Link
-            to="/marketplace/connectors/$slug"
-            params={{ slug: connector.slug }}
-            className={className}
-          >
-            {children}
-          </Link>
-        ))
-      }
-      details={
+      status={
         <ConnectorStatus
           server={server}
           actions={{
@@ -307,60 +235,27 @@ export function ConnectorRow({
           }}
         />
       }
+      enabled={server.enabled}
+      busy={busy}
+      onToggle={(enabled) => run({ type: "set-mcp-server-enabled", name: server.name, enabled })}
     >
-      <Switch
-        aria-label={`Enable ${label}`}
-        checked={server.enabled}
-        disabled={busy}
-        onCheckedChange={(enabled) =>
-          run({ type: "set-mcp-server-enabled", name: server.name, enabled })
+      <ConnectorMenuView
+        name={label}
+        offline={offline}
+        pending={pending !== null}
+        busy={busy}
+        checkable={server.enabled && status !== "checking" && status !== "signing-in"}
+        canSignIn={status !== "signing-in"}
+        onEdit={editing.show}
+        onCheck={check}
+        onSignIn={oauth ? signIn : undefined}
+        onSignOut={
+          server.signedIn
+            ? () => run({ type: "sign-out-mcp-server", name: server.name })
+            : undefined
         }
+        onRemove={() => setRemoving(true)}
       />
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              disabled={offline}
-              aria-label={`More actions for ${label}`}
-            />
-          }
-        >
-          {pending === null ? <IconMore aria-hidden="true" /> : <Spinner aria-hidden />}
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-44">
-          <DropdownMenuItem disabled={busy} onClick={editing.show}>
-            Edit…
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            disabled={busy || !server.enabled || status === "checking" || status === "signing-in"}
-            onClick={check}
-          >
-            Check connection
-          </DropdownMenuItem>
-          {server.signedIn ? (
-            <DropdownMenuItem
-              disabled={busy}
-              onClick={() => run({ type: "sign-out-mcp-server", name: server.name })}
-            >
-              Sign out
-            </DropdownMenuItem>
-          ) : (
-            oauth && (
-              <DropdownMenuItem disabled={busy || status === "signing-in"} onClick={signIn}>
-                Sign in
-              </DropdownMenuItem>
-            )
-          )}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem variant="destructive" disabled={busy} onClick={() => setRemoving(true)}>
-            <IconDelete aria-hidden="true" />
-            Remove…
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
       <ConnectorDialog dialog={editing} server={server} />
       <RemoveConnectorDialog
         key={removing ? "open" : "closed"}
@@ -368,7 +263,7 @@ export function ConnectorRow({
         onOpenChange={setRemoving}
         server={server}
       />
-    </EntryRow>
+    </ConnectorRowView>
   );
 }
 
@@ -385,92 +280,48 @@ function ConnectorStatus({
     cancel(): void;
   };
 }) {
-  const view: { text: string; tone?: "error"; detail?: string; action?: ReactNode } = server.enabled
-    ? Match.value(server.status).pipe(
-        Match.discriminatorsExhaustive("type")({
-          unchecked: () => ({ text: "Not checked" }),
-          checking: () => ({ text: "Checking…" }),
-          connected: ({ tools }) => ({
-            text: tools.length === 1 ? "Connected · 1 tool" : `Connected · ${tools.length} tools`,
-          }),
-          "sign-in-required": () =>
-            actions.oauth
-              ? {
-                  text: "Sign-in needed",
-                  action: (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      disabled={actions.disabled}
-                      onClick={actions.signIn}
-                    >
-                      Sign in
-                    </Button>
-                  ),
-                }
-              : {
-                  text: "Sign-in needed",
-                  detail:
-                    "The server didn't accept the Authorization header. Edit it to update the value.",
-                },
-          "signing-in": ({ url }) => ({
-            text: "Waiting for sign-in",
-            action: (
-              <>
-                {url !== null && (
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    nativeButton={false}
-                    render={<a href={url} target="_blank" rel="noreferrer" />}
-                  >
-                    Open sign-in page
-                    <IconArrowUpRight data-icon="inline-end" aria-hidden="true" />
-                  </Button>
-                )}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  disabled={actions.disabled}
-                  onClick={actions.cancel}
-                >
-                  Cancel
-                </Button>
-              </>
-            ),
-          }),
-          failed: ({ message }) => ({
-            text: "Couldn’t connect",
-            tone: "error" as const,
-            detail: message,
-            action: (
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                disabled={actions.disabled}
-                onClick={actions.check}
-              >
-                Check again
-              </Button>
-            ),
-          }),
-        }),
-      )
-    : { text: "Off" };
+  if (!server.enabled) return <ConnectorStatusView text="Off" />;
 
-  return (
-    <>
-      <span className="flex flex-wrap items-center gap-2">
-        <span aria-live="polite" className={view.tone === "error" ? "text-destructive" : undefined}>
-          {view.text}
-        </span>
-        {view.action}
-      </span>
-      {view.detail && <span className="mt-1 block break-words">{view.detail}</span>}
-    </>
+  return Match.value(server.status).pipe(
+    Match.discriminatorsExhaustive("type")({
+      unchecked: () => <ConnectorStatusView text="Not checked" />,
+      checking: () => <ConnectorStatusView text="Checking…" />,
+      connected: ({ tools }) => (
+        <ConnectorStatusView
+          text={tools.length === 1 ? "Connected · 1 tool" : `Connected · ${tools.length} tools`}
+        />
+      ),
+      "sign-in-required": () =>
+        actions.oauth ? (
+          <ConnectorStatusView text="Sign-in needed">
+            <ConnectorStatusButton disabled={actions.disabled} onClick={actions.signIn}>
+              Sign in
+            </ConnectorStatusButton>
+          </ConnectorStatusView>
+        ) : (
+          <ConnectorStatusView
+            text="Sign-in needed"
+            detail="The server didn't accept the Authorization header. Edit it to update the value."
+          />
+        ),
+      "signing-in": ({ url }) => (
+        <ConnectorStatusView text="Waiting for sign-in">
+          <>
+            {url !== null && <OpenSignInPage url={url} />}
+            <ConnectorStatusButton quiet disabled={actions.disabled} onClick={actions.cancel}>
+              Cancel
+            </ConnectorStatusButton>
+          </>
+        </ConnectorStatusView>
+      ),
+      failed: ({ message }) => (
+        <ConnectorStatusView text="Couldn’t connect" failed detail={message}>
+          <ConnectorStatusButton disabled={actions.disabled} onClick={actions.check}>
+            Check again
+          </ConnectorStatusButton>
+        </ConnectorStatusView>
+      ),
+    }),
   );
 }
 
@@ -502,26 +353,13 @@ function RemoveConnectorDialog({
   }
 
   return (
-    <AlertDialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogMedia>
-            <IconDelete />
-          </AlertDialogMedia>
-          <AlertDialogTitle>Remove “{server.name}”?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Pi can no longer use its tools. Its saved values and sign-in are deleted.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        {error && <CommandError message={error} />}
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-          <Button type="button" variant="destructive" disabled={pending} onClick={remove}>
-            {pending && <Spinner data-icon="inline-start" aria-hidden />}
-            Remove
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <RemoveConnectorDialogView
+      name={server.name}
+      pending={pending}
+      error={error}
+      open={open}
+      onOpenChange={onOpenChange}
+      onRemove={remove}
+    />
   );
 }

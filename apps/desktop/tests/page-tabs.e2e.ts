@@ -134,3 +134,81 @@ test("page tabs keep the New mission and follow-up drafts while switching to Set
     await expect(tab("Settings")).toHaveAttribute("aria-selected", "true");
   });
 });
+
+test("only the conversations shown last stay loaded, and one left behind comes back with its draft", async () => {
+  test.setTimeout(120_000);
+  await withPiDesktop(async (_desktop, pi) => {
+    const { window, account } = await pi.launch();
+
+    const start = (prompt: string) =>
+      window.evaluate(
+        async ([text, agentAccountId]) => {
+          const reply = await globalThis.window.chef.request({
+            type: "start-mission",
+            projectId: null,
+            agentAccountId,
+            mode: "checkout",
+            prompt: text,
+            context: { mentions: [], attachmentIds: [] },
+            model: null,
+            effort: null,
+            approvalMode: "auto",
+          });
+
+          if (reply.type !== "mission-started") throw new Error(JSON.stringify(reply));
+
+          return reply.missionId;
+        },
+        [prompt, account.id] as const,
+      );
+
+    const show = async (missionId: string) => {
+      await window.evaluate((id) => {
+        location.hash = `/missions/${id}`;
+      }, missionId);
+
+      await expect(
+        window.getByText("Fixture streamed reply.").filter({ visible: true }),
+      ).toBeVisible({ timeout: 20_000 });
+    };
+
+    const loaded = window.locator('form[aria-label="Send message"]');
+    const message = window
+      .getByRole("form", { name: "Send message", exact: true })
+      .getByLabel("Message", { exact: true });
+
+    const transcript = window.getByRole("region", { name: "Conversation transcript", exact: true });
+    const scrollTop = () => transcript.evaluate((element) => element.scrollTop);
+
+    const drafted = await start("Simmer the stock");
+    const reading = await start(
+      Array.from({ length: 120 }, (_, step) => `Step ${step + 1}: stir.`).join("\n\n"),
+    );
+
+    await show(drafted);
+    await message.click();
+    await message.pressSequentially("Add bay leaves");
+
+    await show(reading);
+    await transcript.hover();
+    await window.mouse.wheel(0, -600);
+
+    await expect(window.getByRole("button", { name: "Jump to latest", exact: true })).toBeVisible();
+
+    const position = await scrollTop();
+
+    for (const dish of ["Bread", "Soup", "Salad", "Tart", "Tea"]) await show(await start(dish));
+
+    await expect(loaded).toHaveCount(6);
+
+    await show(reading);
+
+    await expect.poll(scrollTop).toBe(position);
+
+    await show(drafted);
+
+    await expect(transcript.getByText("Simmer the stock")).toBeVisible();
+    await expect(message).toHaveText("Add bay leaves");
+    await expect(loaded).toHaveCount(5);
+  });
+});

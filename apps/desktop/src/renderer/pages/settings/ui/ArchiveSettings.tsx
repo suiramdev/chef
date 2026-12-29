@@ -1,7 +1,7 @@
 import { useDesktopState } from "../../../shared/api";
 import { ArchivedMissionsSection } from "./ArchivedMissions";
+import { ArchiveSettingsView } from "./ArchiveSettingsView";
 import { ProjectList } from "./ProjectsSettings";
-import { SettingsPage, SettingsSection } from "./SettingsLayout";
 
 export function ArchiveSettings() {
   const { view } = useDesktopState();
@@ -10,24 +10,17 @@ export function ArchiveSettings() {
   const archivedProjects = view.snapshot.projects.filter((project) => project.archivedAt !== null);
 
   return (
-    <SettingsPage
-      eyebrow="Workspace"
-      title="Archive"
-      description="Archived missions are read-only and stay under Archived in the sidebar. Archived projects are hidden from it until you restore them."
-    >
-      <ArchivedMissionsSection />
-      {archivedProjects.length > 0 && (
-        <SettingsSection
-          title="Projects"
-          description="Open an archived project to restore it or delete it for good."
-        >
+    <ArchiveSettingsView
+      missions={<ArchivedMissionsSection />}
+      projects={
+        archivedProjects.length > 0 && (
           <ProjectList
             label="Archived projects"
             projects={archivedProjects}
             missions={view.snapshot.missions}
           />
-        </SettingsSection>
-      )}
-    </SettingsPage>
+        )
+      }
+    />
   );
 }

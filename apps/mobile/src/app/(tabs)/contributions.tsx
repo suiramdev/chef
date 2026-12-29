@@ -13,11 +13,9 @@ import { formatCompactRelativeTime } from "@chef/client-runtime/relative-time";
 import type { ForgeItem, ForgeItemKind, ForgeItemScope } from "@chef/domain";
 import { router } from "expo-router";
 import { useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
 
 import { forgeRepositories, openItem } from "../../contributions/forge";
-import { CheckMark, itemLook } from "../../contributions/parts";
-import { themed } from "../../lib/theme";
+import { itemLook } from "../../contributions/parts";
 import { useNow } from "../../model/clock";
 import { setPreferences } from "../../model/preferences";
 import { useRemote } from "../../model/remote";
@@ -27,14 +25,16 @@ import {
   useEnvironments,
   useSettingsServer,
 } from "../../model/use-environments";
-import { Button, Chip, ChipStrip, IconButton, Segmented } from "../../ui/controls";
-import { Banner, Empty, Loading, Problem } from "../../ui/feedback";
-import { SearchField } from "../../ui/field";
-import { Icon } from "../../ui/icon";
-import { SectionHeader } from "../../ui/list";
+import {
+  ContributionFiltersView,
+  ContributionGroupView,
+  ContributionRowView,
+  ContributionsView,
+  ForgeProblemView,
+  NoContributionsView,
+} from "../../screens/tabs/contributions-view";
+import { Loading, Problem } from "../../ui/feedback";
 import { MultiPickSheet, PickSheet } from "../../ui/pick-sheet";
-import { LargeTitle, Screen } from "../../ui/screen";
-import { Txt } from "../../ui/text";
 import { Welcome } from "../../ui/welcome";
 
 const reviews: Partial<Record<NonNullable<ForgeItem["review"]>, string>> = {
@@ -51,7 +51,6 @@ function ItemRow({
   readonly now: number;
   readonly onPress: () => void;
 }) {
-  const styles = useStyles();
   const look = itemLook(item);
   const review = item.review ? reviews[item.review] : undefined;
   const notes = [
@@ -61,42 +60,24 @@ function ItemRow({
   ].filter(Boolean);
 
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${look.label}. ${item.title}. ${item.repository} ${forgeItemReference(item)}`}
+    <ContributionRowView
+      icon={look.icon}
+      tone={look.tone}
+      state={look.label}
+      title={item.title}
+      repository={item.repository}
+      reference={forgeItemReference(item)}
+      author={item.author}
+      notes={notes.join(" · ")}
+      conflicting={item.conflicting}
+      updated={formatCompactRelativeTime(item.updatedAt, now)}
+      checks={item.checks}
       onPress={onPress}
-      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-    >
-      <View style={styles.mark}>
-        <Icon icon={look.icon} size={19} tone={look.tone} />
-      </View>
-      <View style={styles.text}>
-        <Txt variant="item" numberOfLines={2}>
-          {item.title}
-        </Txt>
-        <Txt variant="caption" tone="mutedForeground" numberOfLines={1}>
-          {[`${item.repository.split("/").at(-1)} ${forgeItemReference(item)}`, item.author]
-            .filter(Boolean)
-            .join(" · ")}
-        </Txt>
-        {notes.length > 0 ? (
-          <Txt variant="caption" tone={item.conflicting ? "removed" : "mutedForeground"}>
-            {notes.join(" · ")}
-          </Txt>
-        ) : null}
-      </View>
-      <View style={styles.side}>
-        <Txt variant="caption" tone="mutedForeground">
-          {formatCompactRelativeTime(item.updatedAt, now)}
-        </Txt>
-        {item.checks ? <CheckMark state={item.checks} size={16} /> : null}
-      </View>
-    </Pressable>
+    />
   );
 }
 
 export default function ContributionsScreen() {
-  const styles = useStyles();
   const all = useEnvironments();
   const environment = useSettingsServer();
   const now = useNow();
@@ -144,148 +125,124 @@ export default function ContributionsScreen() {
   const count = (wanted: ForgeItemKind) => filtered.filter((item) => item.kind === wanted).length;
 
   return (
-    <Screen
-      tabs
-      onRefresh={() => void remote.refresh()}
+    <ContributionsView
+      kind={kind}
+      requests={copy.Requests}
+      requestCount={loaded ? count("pull-request") : undefined}
+      issueCount={loaded ? count("issue") : undefined}
+      noun={noun}
+      query={query}
       refreshing={remote.loading && loaded !== undefined}
-      header={
-        <LargeTitle
-          title="Contributions"
-          actions={
-            <>
-              <IconButton
-                icon="search"
-                label="Search"
-                onPress={() => setQuery(query === null ? "" : null)}
-              />
-              {repositories.length > 0 && allows(environment, "git") ? (
-                <IconButton
-                  icon="add"
-                  label={`New ${copy.request}`}
-                  onPress={() =>
-                    router.push({
-                      pathname: "/env/[environmentId]/item/new",
-                      params: { environmentId: environmentParam(environment) },
-                    })
-                  }
-                />
-              ) : null}
-            </>
-          }
-        />
+      newLabel={`New ${copy.request}`}
+      onNew={
+        repositories.length > 0 && allows(environment, "git")
+          ? () =>
+              router.push({
+                pathname: "/env/[environmentId]/item/new",
+                params: { environmentId: environmentParam(environment) },
+              })
+          : undefined
       }
-    >
-      {query === null ? null : (
-        <SearchField
-          autoFocus
-          value={query}
-          onChangeText={setQuery}
-          placeholder={`Search ${noun}`}
-        />
-      )}
-      <Segmented
-        value={kind}
-        onChange={setKind}
-        options={[
-          {
-            id: "pull-request",
-            label: `${copy.Requests}${loaded ? ` ${count("pull-request")}` : ""}`,
-          },
-          { id: "issue", label: `Issues${loaded ? ` ${count("issue")}` : ""}` },
-        ]}
-      />
-      <ChipStrip>
-        {all.length > 1 ? (
-          <Chip icon="laptop" label={environment.label} onPress={() => setSheet("server")} />
-        ) : null}
-        <Chip
-          label="Involving you"
-          active={scope.involving}
-          onPress={() => setScope({ ...scope, involving: !scope.involving })}
-        />
-        <Chip
-          label="Closed"
-          active={scope.state === "closed"}
-          onPress={() => setScope({ ...scope, state: scope.state === "open" ? "closed" : "open" })}
-        />
-        <Chip
-          label={
+      onKind={setKind}
+      onQuery={setQuery}
+      onSearch={() => setQuery(query === null ? "" : null)}
+      onRefresh={() => void remote.refresh()}
+      filters={
+        <ContributionFiltersView
+          server={all.length > 1 ? environment.label : undefined}
+          involving={scope.involving}
+          closed={scope.state === "closed"}
+          repository={
             filters.repository
               ? (listed.get(filters.repository)?.split("/").at(-1) ?? "Repository")
-              : "Repository"
+              : null
           }
-          active={filters.repository !== null}
-          onPress={() => setSheet("repository")}
+          labels={filters.labels.size}
+          onServer={() => setSheet("server")}
+          onInvolving={() => setScope({ ...scope, involving: !scope.involving })}
+          onClosed={() => setScope({ ...scope, state: scope.state === "open" ? "closed" : "open" })}
+          onRepository={() => setSheet("repository")}
+          onLabels={() => setSheet("labels")}
         />
-        <Chip
-          label="Labels"
-          active={filters.labels.size > 0}
-          count={filters.labels.size || undefined}
-          onPress={() => setSheet("labels")}
+      }
+      problems={loaded?.problems.map((problem) => (
+        <ForgeProblemView
+          key={problem.hostname}
+          server={environment.label}
+          hostname={problem.hostname}
+          reason={problem.reason}
+          message={problem.message}
+          onFix={() => router.push("/settings/source-control")}
         />
-      </ChipStrip>
-      {loaded?.problems.map((problem) => (
-        <View key={problem.hostname} style={styles.banner}>
-          <Banner
-            tone="warn"
-            icon="warning"
-            title={
-              problem.reason === "sign-in"
-                ? `${environment.label} is signed out of ${problem.hostname}`
-                : `Couldn’t read ${problem.hostname}`
-            }
-            detail={problem.message}
-            action={
-              problem.reason === "failed" ? undefined : (
-                <Button
-                  label="Fix"
-                  size="sm"
-                  tone="secondary"
-                  onPress={() => router.push("/settings/source-control")}
-                />
-              )
-            }
-          />
-        </View>
       ))}
+      sheets={
+        <>
+          <PickSheet
+            open={sheet === "server"}
+            title="Server"
+            value={environment.key}
+            options={all.map((entry) => ({ value: entry.key, label: entry.label }))}
+            onClose={() => setSheet(null)}
+            onPick={(settingsServer) => {
+              setSheet(null);
+              setFilters(noFilters);
+              setPreferences({ settingsServer });
+            }}
+          />
+          <PickSheet<string | null>
+            open={sheet === "repository"}
+            title="Repository"
+            search="Search repositories"
+            value={filters.repository}
+            options={[
+              { value: null, label: "Every repository" },
+              ...[...listed].map(([value, label]) => ({ value, label })),
+            ]}
+            onClose={() => setSheet(null)}
+            onPick={(repository) => {
+              setSheet(null);
+              setFilters({ ...filters, repository });
+            }}
+          />
+          <MultiPickSheet
+            open={sheet === "labels"}
+            title="Labels"
+            search="Search labels"
+            empty="Nothing here has a label."
+            options={labels.map(({ name }) => ({ value: name, label: name }))}
+            values={[...filters.labels]}
+            onClose={(names) => {
+              setSheet(null);
+              setFilters({ ...filters, labels: new Set(names) });
+            }}
+          />
+        </>
+      }
+    >
       {!loaded && remote.error ? (
         <Problem message={remote.error} onRetry={() => void remote.refresh()} />
       ) : !loaded ? (
         <Loading label={environment.state === "connected" ? `Loading ${noun}` : "Connecting"} />
       ) : shown.length === 0 ? (
-        <Empty
-          icon={kind === "issue" ? "issue" : "pull-request"}
-          title={
-            narrowed
-              ? `No ${noun} match`
-              : loaded.repositories === 0
-                ? "No GitHub or GitLab repository yet"
-                : `No ${scope.state} ${noun}`
-          }
-          detail={
-            narrowed || loaded.repositories > 0
-              ? undefined
-              : "Add a project with one and its work shows up here."
-          }
-          action={
-            narrowed ? (
-              <Button
-                label="Clear filters"
-                tone="secondary"
-                size="sm"
-                onPress={() => {
-                  setFilters(noFilters);
-                  setQuery(null);
-                }}
-              />
-            ) : undefined
-          }
+        <NoContributionsView
+          kind={kind}
+          noun={noun}
+          narrowed={narrowed}
+          repositories={loaded.repositories}
+          state={scope.state}
+          onClear={() => {
+            setFilters(noFilters);
+            setQuery(null);
+          }}
         />
       ) : (
         groups.map((group) =>
           group.items.length === 0 ? null : (
-            <View key={group.relation}>
-              <SectionHeader title={group.title} count={group.items.length} />
+            <ContributionGroupView
+              key={group.relation}
+              title={group.title}
+              count={group.items.length}
+            >
               {group.items.map((item) => (
                 <ItemRow
                   key={forgeItemId(item)}
@@ -294,60 +251,10 @@ export default function ContributionsScreen() {
                   onPress={() => openItem(environment, item)}
                 />
               ))}
-            </View>
+            </ContributionGroupView>
           ),
         )
       )}
-      <PickSheet
-        open={sheet === "server"}
-        title="Server"
-        value={environment.key}
-        options={all.map((entry) => ({ value: entry.key, label: entry.label }))}
-        onClose={() => setSheet(null)}
-        onPick={(settingsServer) => {
-          setSheet(null);
-          setFilters(noFilters);
-          setPreferences({ settingsServer });
-        }}
-      />
-      <PickSheet<string | null>
-        open={sheet === "repository"}
-        title="Repository"
-        search="Search repositories"
-        value={filters.repository}
-        options={[
-          { value: null, label: "Every repository" },
-          ...[...listed].map(([value, label]) => ({ value, label })),
-        ]}
-        onClose={() => setSheet(null)}
-        onPick={(repository) => {
-          setSheet(null);
-          setFilters({ ...filters, repository });
-        }}
-      />
-      <MultiPickSheet
-        open={sheet === "labels"}
-        title="Labels"
-        search="Search labels"
-        empty="Nothing here has a label."
-        options={labels.map(({ name }) => ({ value: name, label: name }))}
-        values={[...filters.labels]}
-        onClose={(names) => {
-          setSheet(null);
-          setFilters({ ...filters, labels: new Set(names) });
-        }}
-      />
-    </Screen>
+    </ContributionsView>
   );
 }
-
-const useStyles = themed((colors) =>
-  StyleSheet.create({
-    banner: { paddingHorizontal: 16, paddingBottom: 8 },
-    row: { flexDirection: "row", gap: 12, paddingHorizontal: 16, paddingVertical: 11 },
-    pressed: { backgroundColor: colors.hover },
-    mark: { height: 21, justifyContent: "center" },
-    text: { flex: 1, minWidth: 0, gap: 2 },
-    side: { alignItems: "flex-end", gap: 6 },
-  }),
-);

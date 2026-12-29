@@ -523,6 +523,23 @@ test("an issue starts a mission with the issue tagged, shows it, hands off to an
     await expect(composer).toContainText("#12 Fix cache invalidation");
 
     await desktop.screenshot(test.info().outputPath("contributions-new-mission.png"));
+
+    await composer.getByRole("button", { name: /#12 Fix cache invalidation/ }).click();
+
+    await expect(
+      window.getByRole("heading", { name: /Fix cache invalidation/ }).first(),
+    ).toBeVisible();
+
+    const pages = window.getByRole("tablist", { name: "Open pages", exact: true });
+
+    await expect(
+      pages.getByRole("tab", { name: /#12 Fix cache invalidation/, selected: true }),
+    ).toBeVisible();
+
+    await pages.getByRole("tab", { name: "New mission", exact: true }).last().click();
+
+    await expect(composer).toContainText("#12 Fix cache invalidation");
+
     await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window.getByText("Fixture streamed reply.")).toBeVisible();

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { ChildRunParticipation, Database } from "@chef/database";
 import {
   type AgentReference,
+  askMentionedAgentToolName,
   type ApprovalMode,
   type Bot,
   type BotSkills,
@@ -11,6 +12,7 @@ import {
   type Author,
   type EffortLevel,
   type Mission,
+  nameList,
   type Recipient,
   subagentAnswerLimit,
   subagentParallelLimit,
@@ -20,6 +22,7 @@ import {
 import { Effect, Match, Stream } from "effect";
 
 import type { ResolvedAgentAccount } from "../agents/accounts";
+import type { CredentialVault } from "../agents/credentials";
 import type { LiveSessions } from "../agents/live-sessions";
 import {
   type AgentImage,
@@ -60,6 +63,7 @@ export interface AgentStage {
 export interface AgentHost {
   readonly database: Pick<Database, "beginChildRun" | "agentSession" | "setAgentSession">;
   readonly sessions: LiveSessions;
+  readonly credentials?: CredentialVault;
   readonly coalescing?: Coalescing;
   readonly runTurn: typeof runEngineTurn;
   readonly agentManager?: AgentManager;
@@ -144,6 +148,9 @@ export const messagingLine = `Message another agent's chat with message_agent (w
 const handOffLine =
   "Work another agent should own, and work that can ship as its own pull request, goes to a new Mission with create_mission, owned by the agent best suited to it. Only your own messages answer the user.";
 
+export const mentionedAgentsLine = (names: ReadonlyArray<string>) =>
+  `The user mentioned ${nameList(names)} in this message. You still answer this conversation, and none of them has received the message. When the user wants a mentioned agent to do work, hand it over yourself: start a Mission for each piece of work with create_mission, with that agent as its owner, and with subMission when the user asks for sub-missions. When the user wants a mentioned agent's view here, call ${askMentionedAgentToolName}. Give this Mission itself away with hand_off_mission only when the user asks for that agent to take this conversation over.`;
+
 export function botInstructions(
   bot: Bot,
   roster: ReadonlyArray<Bot>,
@@ -221,9 +228,15 @@ function subagentInstructions(readOnly: boolean): string {
 
 type SubagentOutcome = { readonly status: ThreadStatus; readonly message: string | null };
 
-function subagentReport(
-  results: ReadonlyArray<SubagentOutcome & { readonly answer: string }>,
-): string {
+type SubagentAnswer = SubagentOutcome & { readonly answer: string };
+
+interface StartedSubagent {
+  readonly task: AgentSubagentTask;
+  readonly controller: AbortController;
+  readonly outcome: Promise<SubagentAnswer>;
+}
+
+function subagentReport(results: ReadonlyArray<SubagentAnswer>): string {
   return results
     .map(({ status, message, answer }, index) => {
       const ended = Match.value(status).pipe(
@@ -298,7 +311,9 @@ export class AgentService {
               agent: bot.id,
             },
             instructions: collaboratorInstructions(bot, owner, stage.roster, stage.missions),
-            prompt: `${stage.context}${chatSection(chat, resume === null)}\n\nThe user mentioned you in this message.${stage.attached.section}\n\nUser prompt:\n${stage.prompt}`,
+            standingContext: stage.context,
+            prompt:
+              `${chatSection(chat, resume === null)}\n\nThe user mentioned you in this message.${stage.attached.section}\n\nUser prompt:\n${stage.prompt}`.trimStart(),
             userPrompt: stage.prompt,
             images: stage.attached.images,
           },
@@ -317,20 +332,90 @@ export class AgentService {
   }
 
   subagents(delegator: LiveRun, setup: SubagentSetup): AgentSubagents {
+    const root = delegator.parent ?? delegator;
+    const running = new Set<StartedSubagent>();
+    const early = new Map<string, Map<number, StartedSubagent>>();
+    const stopping = new Set<StartedSubagent>();
+
+    const start = (task: AgentSubagentTask, callId: string): StartedSubagent => {
+      const controller = new AbortController();
+      const started: StartedSubagent = {
+        task,
+        controller,
+        outcome: this.subagent(root, delegator, setup, task, callId, controller.signal).finally(
+          () => {
+            running.delete(started);
+            stopping.delete(started);
+          },
+        ),
+      };
+
+      running.add(started);
+
+      return started;
+    };
+
+    const take = (callId: string) => {
+      const started = early.get(callId) ?? new Map<number, StartedSubagent>();
+      early.delete(callId);
+
+      return started;
+    };
+
+    const discard = (discarded: Iterable<StartedSubagent>) => {
+      for (const started of discarded) {
+        if (running.has(started)) stopping.add(started);
+        started.controller.abort();
+      }
+    };
+
+    const stopped = () => Promise.all([...stopping].map(({ outcome }) => outcome));
+
     return {
+      begin: (callId, index, task) => {
+        if (running.size >= subagentParallelLimit) return;
+
+        const started = early.get(callId) ?? new Map<number, StartedSubagent>();
+
+        started.set(index, start(task, callId));
+        early.set(callId, started);
+      },
+      release: (callId) => {
+        discard(take(callId).values());
+      },
       run: async (tasks, callId, signal) => {
-        const root = delegator.parent ?? delegator;
-        const running = [...root.children.values()].filter(
-          (child) => child.delegator === delegator && !child.ended,
-        ).length;
+        const started = take(callId);
+        const stale = [...started].filter(
+          ([index, { task }]) =>
+            task.task !== tasks[index]?.task || task.readOnly !== tasks[index].readOnly,
+        );
 
-        if (running + tasks.length > subagentParallelLimit)
+        for (const [index] of stale) started.delete(index);
+        discard(stale.map(([, subagent]) => subagent));
+        await stopped();
+
+        const busy =
+          running.size - [...started.values()].filter((item) => running.has(item)).length;
+
+        if (busy + tasks.length > subagentParallelLimit) {
+          discard(started.values());
+          await stopped();
+
           return refuse(
-            `At most ${subagentParallelLimit} of your sub-agents run at once, and ${running} already ${running === 1 ? "runs" : "run"}. Wait for their answers, or pass fewer tasks.`,
+            `At most ${subagentParallelLimit} of your sub-agents run at once, and ${busy} already ${busy === 1 ? "runs" : "run"}. Wait for their answers, or pass fewer tasks.`,
           );
+        }
 
-        const results = await Promise.all(
-          tasks.map((task) => this.subagent(root, delegator, setup, task, callId, signal)),
+        const subagents = tasks.map((task, index) => started.get(index) ?? start(task, callId));
+        const stop = () => {
+          for (const { controller } of subagents) controller.abort();
+        };
+
+        if (signal?.aborted) stop();
+        else signal?.addEventListener("abort", stop, { once: true });
+
+        const results = await Promise.all(subagents.map(({ outcome }) => outcome)).finally(() =>
+          signal?.removeEventListener("abort", stop),
         );
 
         return {
@@ -347,8 +432,8 @@ export class AgentService {
     setup: SubagentSetup,
     task: AgentSubagentTask,
     callId: string,
-    signal: AbortSignal | undefined,
-  ): Promise<SubagentOutcome & { readonly answer: string }> {
+    signal: AbortSignal,
+  ): Promise<SubagentAnswer> {
     const readOnly = task.readOnly || delegator.readOnly === true || root.readOnly === true;
     const tools = readOnly ? readTools : allTools;
     const child = await this.open(root, {
@@ -376,8 +461,8 @@ export class AgentService {
 
     const stop = () => child.run.controller.abort(new ThreadError(`${subagentName} was stopped.`));
 
-    if (signal?.aborted) stop();
-    else signal?.addEventListener("abort", stop, { once: true });
+    if (signal.aborted) stop();
+    else signal.addEventListener("abort", stop, { once: true });
 
     let answer = "";
     const projector = makeEventProjector({
@@ -390,21 +475,24 @@ export class AgentService {
       coalescing: this.host.coalescing,
     });
 
-    const outcome = await this.drive(child, projector, () =>
-      this.host.runTurn(
+    const outcome = await this.drive(child, projector, async () => {
+      const { model, effort } = readOnly ? await this.explorer(setup) : setup;
+
+      await this.host.runTurn(
         {
           harnessId: setup.account.account.harnessId,
           pi: setup.account.pi,
           environment: setup.account.environment,
-          model: setup.model,
-          effort: setup.effort,
+          model,
+          effort,
           cwd: setup.cwd,
           protectedDirectories: setup.protectedDirectories,
           resume: null,
           signal: child.run.controller.signal,
           tools,
           mcp: readOnly ? undefined : setup.mcp,
-          skills: setup.skills,
+          credentials: this.host.credentials?.forAgent(delegator.agent?.botId ?? null),
+          skills: readOnly ? { type: "none" } : setup.skills,
           instructions: subagentInstructions(readOnly),
           prompt: `${setup.context}\n\nYour task, from the agent that started you:\n${task.task}`,
         },
@@ -420,10 +508,23 @@ export class AgentService {
               ),
             ),
           }),
-      ),
-    ).finally(() => signal?.removeEventListener("abort", stop));
+      );
+    }).finally(() => signal.removeEventListener("abort", stop));
 
     return { ...outcome, answer };
+  }
+
+  private async explorer(setup: SubagentSetup): Promise<Pick<SubagentSetup, "model" | "effort">> {
+    const { explorationModel, pi } = setup.account;
+    const offered =
+      explorationModel !== undefined &&
+      (await pi.offersModel(explorationModel).catch((cause: unknown) => {
+        this.host.reportError(cause);
+
+        return false;
+      }));
+
+    return offered ? { model: explorationModel, effort: null } : setup;
   }
 
   private launch(run: LiveRun, stage: AgentStage, bot: Bot) {
@@ -446,6 +547,7 @@ export class AgentService {
       skills,
       agentManager: agentManagerFor(skills, this.host.agentManager, bot.id),
       missions: this.host.missions(run),
+      credentials: this.host.credentials?.forAgent(bot.id),
     };
   }
 

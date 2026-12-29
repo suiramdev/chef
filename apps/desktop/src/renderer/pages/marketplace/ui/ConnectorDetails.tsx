@@ -1,24 +1,21 @@
 import { address, connectorServer } from "@chef/client-runtime/marketplace-connectors";
 import type { MarketplaceConnector, McpServer } from "@chef/domain";
-import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
-import { Button } from "@chef/ui/components/button";
-import { IconGuardrail } from "@pixilui/icons/react/guardrail";
-import { IconInfo } from "@pixilui/icons/react/info";
-import { Link } from "@tanstack/react-router";
 
 import { useDesktopState } from "../../../shared/api";
+import { connectorLogo } from "../config/icons";
 import { acceptConnectorUpdate, entryKey } from "../model/actions";
 import { useMarketplaceStore } from "../model/store";
+import {
+  AddressChange,
+  ConnectorDetailsView,
+  ConnectorUpdateNotice,
+  EditedConnector,
+  HostChange,
+  RetiredConnector,
+  SignInChange,
+} from "./ConnectorDetailsView";
 import { ConnectorAction } from "./ConnectorEntry";
 import { ConnectorRow, useConnectorChecks } from "./ConnectorsSection";
-import {
-  BackLabel,
-  ConnectorIcon,
-  DetailPage,
-  DetailSection,
-  EntrySection,
-  UpdateNotice,
-} from "./MarketplaceLayout";
 import { MissingEntry } from "./MissingEntry";
 
 export function MarketplaceConnectorDetails({ slug }: { slug: string }) {
@@ -62,28 +59,9 @@ function ConnectorNotice({
 
   const link = server.connector;
 
-  if (retired)
-    return (
-      <Alert role="note">
-        <IconInfo aria-hidden="true" />
-        <AlertTitle>No longer in the Marketplace</AlertTitle>
-        <AlertDescription>
-          Your connection keeps working, but Chef doesn’t update it anymore. If you remove it, you
-          can’t connect it from here again.
-        </AlertDescription>
-      </Alert>
-    );
+  if (retired) return <RetiredConnector />;
 
-  if (link?.edited)
-    return (
-      <Alert role="note">
-        <IconInfo aria-hidden="true" />
-        <AlertTitle>You edited this connector</AlertTitle>
-        <AlertDescription>
-          Chef doesn’t update it. To get updates again, remove it, then connect it from here.
-        </AlertDescription>
-      </Alert>
-    );
+  if (link?.edited) return <EditedConnector />;
 
   if (!link?.update) return null;
 
@@ -92,36 +70,18 @@ function ConnectorNotice({
   const to = new URL(update.url).host;
 
   return (
-    <UpdateNotice
-      title={`Review the ${connector.name} update`}
-      action={
-        <Button
-          type="button"
-          size="sm"
-          disabled={offline || pending}
-          onClick={() => void acceptConnectorUpdate(connector, server.name, update)}
-        >
-          Accept update
-        </Button>
-      }
+    <ConnectorUpdateNotice
+      name={connector.name}
+      disabled={offline || pending}
+      onAccept={() => void acceptConnectorUpdate(connector, server.name, update)}
     >
       {from === to ? (
-        update.url !== address(server) && <p>Its address changes to {update.url}.</p>
+        update.url !== address(server) && <AddressChange url={update.url} />
       ) : (
-        <p>
-          It moves from {from} to {to}. Agents will send your data to {update.url}. Your saved
-          sign-in is deleted, not sent there.
-        </p>
+        <HostChange from={from} to={to} url={update.url} />
       )}
-      {update.signIn !== link.signIn && (
-        <p>
-          {update.signIn
-            ? "It now asks you to sign in with your browser."
-            : "It no longer asks you to sign in."}
-        </p>
-      )}
-      <p>Nothing changes until you accept.</p>
-    </UpdateNotice>
+      {update.signIn !== link.signIn && <SignInChange signIn={update.signIn} />}
+    </ConnectorUpdateNotice>
   );
 }
 
@@ -139,15 +99,16 @@ function Details({
   useConnectorChecks(servers, connectionLost);
 
   return (
-    <DetailPage
-      back={
-        <Link to="/marketplace/connectors">
-          <BackLabel>Connectors</BackLabel>
-        </Link>
-      }
-      media={<ConnectorIcon connector={connector} large />}
+    <ConnectorDetailsView
+      logo={connectorLogo(connector)}
       name={connector.name}
       summary={connector.summary}
+      description={connector.description}
+      author={connector.author}
+      account={server?.connector?.signIn ?? connector.signIn}
+      address={server ? address(server) : connector.url}
+      setup={server?.status.type === "connected" ? undefined : connector.setup}
+      signIn={connector.signIn}
       actions={<ConnectorAction connector={connector} server={server} offline={connectionLost} />}
       notice={
         server && (
@@ -159,42 +120,9 @@ function Details({
           />
         )
       }
-      facts={[
-        ["Made by", connector.author],
-        [
-          "Account",
-          (server?.connector?.signIn ?? connector.signIn)
-            ? "Sign in with your browser"
-            : "Not needed",
-        ],
-        ["MCP server", server ? address(server) : connector.url],
-      ]}
-    >
-      <DetailSection title="What it does">
-        <p className="text-sm">{connector.description}</p>
-      </DetailSection>
-      {connector.setup && server?.status.type !== "connected" && (
-        <Alert role="note">
-          <IconInfo aria-hidden="true" />
-          <AlertTitle>Before you connect</AlertTitle>
-          <AlertDescription>{connector.setup}</AlertDescription>
-        </Alert>
-      )}
-      {server && (
-        <EntrySection title="Connection" layout="list">
-          <ConnectorRow server={server} connector={undefined} offline={connectionLost} />
-        </EntrySection>
-      )}
-      {connector.signIn && (
-        <Alert role="note">
-          <IconGuardrail aria-hidden="true" />
-          <AlertTitle>Agents act with your account</AlertTitle>
-          <AlertDescription>
-            They can read and change what you can in {connector.name}. Each tool call follows your
-            approval settings.
-          </AlertDescription>
-        </Alert>
-      )}
-    </DetailPage>
+      connection={
+        server && <ConnectorRow server={server} connector={undefined} offline={connectionLost} />
+      }
+    />
   );
 }

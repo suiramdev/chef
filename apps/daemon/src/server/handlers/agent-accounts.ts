@@ -17,6 +17,7 @@ const types = [
   "set-agent-account-models",
   "set-agent-account-default",
   "set-agent-account-title-model",
+  "set-agent-account-exploration-model",
   "set-agent-account-auto-effort-ceiling",
   "set-agent-account-fallbacks",
 ] as const;
@@ -121,6 +122,8 @@ export const agentAccountCommand: Handler<CommandOf<(typeof types)[number]>> = (
       );
     } else if (command.type === "set-agent-account-title-model") {
       yield* attempt(() => accounts.setTitleModel(command.agentAccountId, command.model));
+    } else if (command.type === "set-agent-account-exploration-model") {
+      yield* attempt(() => accounts.setExplorationModel(command.agentAccountId, command.model));
     } else if (command.type === "set-agent-account-fallbacks") {
       yield* attempt(() => accounts.setFallbacks(command.agentAccountId, command.fallbacks));
     } else {

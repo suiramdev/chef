@@ -1,10 +1,11 @@
 import type { ItemGroup } from "@chef/client-runtime/forge-item-groups";
 import { forgeItemId } from "@chef/client-runtime/forge-item-id";
 import type { ForgeItem } from "@chef/domain";
-import { useLayoutEffect, useRef, type KeyboardEvent, type RefObject } from "react";
+import { useLayoutEffect, useRef, type RefObject } from "react";
 
 import { enter } from "../lib/motion";
 import { rememberList } from "../model/list-position";
+import { ItemGroupView, ItemListView, ItemRowsView } from "./ItemListView";
 import { ItemRow } from "./ItemRow";
 
 const staggered = 8;
@@ -35,26 +36,8 @@ export function ItemList({
       .forEach((row, index) => index < staggered && enter(row, index * 30));
   }, [introduced]);
 
-  function move(event: KeyboardEvent<HTMLDivElement>) {
-    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-    const rows = Array.from(list.current?.querySelectorAll<HTMLElement>("[data-item-row]") ?? []);
-    const at = rows.findIndex((row) => row === document.activeElement);
-
-    if (at === -1) return;
-    event.preventDefault();
-    const next =
-      event.key === "Home"
-        ? 0
-        : event.key === "End"
-          ? rows.length - 1
-          : Math.min(rows.length - 1, Math.max(0, at + (event.key === "ArrowDown" ? 1 : -1)));
-
-    rows[next]?.focus();
-    rows[next]?.scrollIntoView({ block: "nearest" });
-  }
-
   const rows = (items: ReadonlyArray<ForgeItem>, name?: string) => (
-    <ul aria-label={name} className="flex flex-col">
+    <ItemRowsView label={name}>
       {items.map((item) => {
         const id = forgeItemId(item);
 
@@ -68,25 +51,23 @@ export function ItemList({
           />
         );
       })}
-    </ul>
+    </ItemRowsView>
   );
 
   return (
-    <div ref={list} onKeyDown={move} className="@container flex flex-col gap-6">
+    <ItemListView ref={list}>
       {flat
         ? rows(flat, label)
         : groups?.map((group) => (
-            <section key={group.relation} aria-labelledby={`forge-group-${group.relation}`}>
-              <h2
-                id={`forge-group-${group.relation}`}
-                className="mb-1 flex items-center gap-1.5 px-3 text-xs font-medium text-muted-foreground"
-              >
-                {group.title}
-                <span className="tabular-nums">{group.items.length}</span>
-              </h2>
+            <ItemGroupView
+              key={group.relation}
+              relation={group.relation}
+              title={group.title}
+              count={group.items.length}
+            >
               {rows(group.items)}
-            </section>
+            </ItemGroupView>
           ))}
-    </div>
+    </ItemListView>
   );
 }

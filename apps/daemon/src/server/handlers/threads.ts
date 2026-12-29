@@ -126,6 +126,7 @@ export const threadCommand: Handler<CommandOf<(typeof types)[number]>> = (
             approval.decision,
             approval.answers,
             approval.scope,
+            approval.credentials,
           ),
         ),
       ),

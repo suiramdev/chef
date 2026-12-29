@@ -1,33 +1,13 @@
 import { forgeCopy } from "@chef/client-runtime/forge-copy";
 import { forgeItemId } from "@chef/client-runtime/forge-item-id";
-import { plural } from "@chef/client-runtime/plural";
 import { pullRequestDescriptionLimit } from "@chef/protocol";
-import { Button } from "@chef/ui/components/button";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@chef/ui/components/empty";
-import { Input } from "@chef/ui/components/input";
-import { Label } from "@chef/ui/components/label";
-import { ScrollArea } from "@chef/ui/components/scroll-area";
-import { LoadingText, Spinner } from "@chef/ui/components/spinner";
-import { IconAi } from "@pixilui/icons/react/ai";
-import { IconArrowLeft } from "@pixilui/icons/react/arrow-left";
-import { IconArrowRight } from "@pixilui/icons/react/arrow-right";
-import { IconPullRequest } from "@pixilui/icons/react/pull-request";
-import { IconUndo } from "@pixilui/icons/react/undo";
-import { Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useId, useRef, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { OwnerIcon } from "../../../features/select-owner";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { usePageTab } from "../../../shared/model";
-import { MarkdownEditor } from "../../../shared/ui/markdown-editor";
 import { useWide } from "../lib/use-wide";
 import {
   missionBranches,
@@ -40,8 +20,26 @@ import { forgeItemsChanged } from "../model/use-forge-items";
 import { useItemMissions } from "../model/use-item-missions";
 import { useRepositoryChoices } from "../model/use-repository-choices";
 import { useWrittenDescription } from "../model/use-written-description";
-import { ChoiceSection, labelsNamed, type ChoiceField } from "./ChoiceSection";
-import { ForgeLogo, LabelBadge, LineCounts, Person } from "./item-parts";
+import { ChoiceSection, labelsNamed } from "./ChoiceSection";
+import {
+  LabelsView,
+  LabelView,
+  MilestoneView,
+  PeopleView,
+  type ChoiceField,
+} from "./ChoiceSectionView";
+import {
+  BranchesView,
+  ChooseBranchesView,
+  ComparingView,
+  ComparisonView,
+  FromMissionView,
+  NewPullRequestDetailsView,
+  NewPullRequestFormView,
+  NewPullRequestPageView,
+  NoRepositoryView,
+  ProblemWithRetryView,
+} from "./NewPullRequestPageView";
 import { BranchOption, PickField } from "./PickField";
 
 const wideFrom = 896;
@@ -49,29 +47,6 @@ const wideFrom = 896;
 type Picked = Record<ChoiceField, ReadonlyArray<string>>;
 
 const nothingPicked: Picked = { reviewers: [], assignees: [], labels: [], milestone: [] };
-
-function NoRepository() {
-  return (
-    <Empty className="m-auto">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <IconPullRequest />
-        </EmptyMedia>
-        <EmptyTitle>
-          <h1>No GitHub or GitLab repository yet</h1>
-        </EmptyTitle>
-        <EmptyDescription>
-          Add a project with one to open a pull request from here.
-        </EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent>
-        <Button variant="outline" size="sm" render={<Link to="/settings/projects" />}>
-          Open projects
-        </Button>
-      </EmptyContent>
-    </Empty>
-  );
-}
 
 function Comparison({
   load,
@@ -86,66 +61,34 @@ function Comparison({
 }) {
   const missionsOf = useItemMissions();
 
-  if (load.status === "idle")
-    return (
-      <p className="text-sm text-muted-foreground">
-        {base !== null && base === head
-          ? "Choose two different branches."
-          : "Choose the branch to merge."}
-      </p>
-    );
+  if (load.status === "idle") return <ChooseBranchesView same={base !== null && base === head} />;
 
-  if (load.status === "loading")
-    return (
-      <p role="status" className="text-sm">
-        <LoadingText>Comparing the branches…</LoadingText>
-      </p>
-    );
-
+  if (load.status === "loading") return <ComparingView />;
   if (load.status === "error")
-    return (
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <p role="alert" className="text-destructive">
-          {load.message}
-        </p>
-        <Button type="button" variant="outline" size="sm" onClick={onRetry}>
-          Retry
-        </Button>
-      </div>
-    );
+    return <ProblemWithRetryView message={load.message} onRetry={onRetry} />;
 
   const { commitCount, files, additions, deletions, unpublished, missionId } = load.comparison;
   const [mission] = missionsOf(missionId ? [missionId] : []);
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-sm">
-      <p role="status" className="flex flex-wrap items-center gap-x-2 text-muted-foreground">
-        {commitCount === 0 ? (
-          `Nothing to compare. ${base} already has everything from ${head}.`
-        ) : (
-          <>
-            <span className="text-foreground">
-              {`${plural(commitCount, "commit")}, ${plural(files, "file")}`}
-            </span>
-            <LineCounts additions={additions} deletions={deletions} />
-            {unpublished && <span>Creating it publishes this branch.</span>}
-          </>
-        )}
-      </p>
-      {mission && (
-        <p className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
-          {mission.owner && <OwnerIcon owner={mission.owner} className="size-4" />}
-          <span className="shrink-0">From the mission</span>
-          <Link
-            to="/missions/$missionId"
-            params={{ missionId: mission.mission.id }}
-            className="min-w-0 truncate font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-          >
-            {mission.mission.name}
-          </Link>
-        </p>
-      )}
-    </div>
+    <ComparisonView
+      base={base}
+      head={head}
+      commits={commitCount}
+      files={files}
+      additions={additions}
+      deletions={deletions}
+      unpublished={unpublished}
+      mission={
+        mission && (
+          <FromMissionView
+            missionId={mission.mission.id}
+            name={mission.mission.name}
+            agentIcon={mission.owner && <OwnerIcon owner={mission.owner} className="size-4" />}
+          />
+        )
+      }
+    />
   );
 }
 
@@ -156,7 +99,6 @@ function NewPullRequestForm({
   repositories: ReadonlyArray<ProjectForgeRepository>;
   initialRepository: ProjectForgeRepository;
 }) {
-  const id = useId();
   const navigate = useNavigate();
   const pageTab = usePageTab();
   const { view } = useDesktopState();
@@ -171,7 +113,6 @@ function NewPullRequestForm({
   const [error, setError] = useState<string>();
   const heading = useRef<HTMLHeadingElement>(null);
   const focused = useRef(false);
-  const field = useRef<HTMLTextAreaElement>(null);
   const choices = useRepositoryChoices();
   const chosen = repositories.find(({ key }) => key === repositoryKey) ?? initialRepository;
   const { target } = chosen;
@@ -277,11 +218,7 @@ function NewPullRequestForm({
   }
 
   const details = (
-    <aside
-      key="aside"
-      aria-label="Details"
-      className={`flex min-w-0 flex-col ${wide ? "w-76 shrink-0" : ""}`}
-    >
+    <NewPullRequestDetailsView wide={wide}>
       <ChoiceSection
         field="reviewers"
         names={picked.reviewers}
@@ -289,15 +226,7 @@ function NewPullRequestForm({
         choices={{ load, read }}
         onSave={pick("reviewers")}
       >
-        {(names) => (
-          <ul className="flex flex-col gap-2 text-sm">
-            {names.map((name) => (
-              <li key={name}>
-                <Person name={name} />
-              </li>
-            ))}
-          </ul>
-        )}
+        {(names) => <PeopleView names={names} />}
       </ChoiceSection>
       <ChoiceSection
         field="assignees"
@@ -306,15 +235,7 @@ function NewPullRequestForm({
         choices={{ load, read }}
         onSave={pick("assignees")}
       >
-        {(names) => (
-          <ul className="flex flex-col gap-2 text-sm">
-            {names.map((name) => (
-              <li key={name}>
-                <Person name={name} />
-              </li>
-            ))}
-          </ul>
-        )}
+        {(names) => <PeopleView names={names} />}
       </ChoiceSection>
       <ChoiceSection
         field="labels"
@@ -324,13 +245,11 @@ function NewPullRequestForm({
         onSave={pick("labels")}
       >
         {(names) => (
-          <ul className="flex flex-wrap gap-1.5">
-            {labelsNamed(names, offered?.labels ?? []).map((label) => (
-              <li key={label.name} className="max-w-full">
-                <LabelBadge label={label} />
-              </li>
+          <LabelsView>
+            {labelsNamed(names, offered?.labels ?? []).map(({ name, color }) => (
+              <LabelView key={name} name={name} color={color} />
             ))}
-          </ul>
+          </LabelsView>
         )}
       </ChoiceSection>
       <ChoiceSection
@@ -340,22 +259,15 @@ function NewPullRequestForm({
         choices={{ load, read }}
         onSave={pick("milestone")}
       >
-        {([milestone]) => <p className="text-sm wrap-break-word">{milestone}</p>}
+        {([milestone]) => <MilestoneView name={milestone} />}
       </ChoiceSection>
-    </aside>
+    </NewPullRequestDetailsView>
   );
 
-  const form = (
-    <form
-      key="form"
-      aria-label={`New ${copy.request}`}
-      className="flex min-w-0 flex-1 flex-col gap-5"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void create(false);
-      }}
-    >
-      <div className={`flex min-w-0 gap-3 ${wide ? "items-end" : "flex-col"}`}>
+  const branchFields = (
+    <BranchesView
+      wide={wide}
+      repository={
         <PickField
           label="Repository"
           placeholder="Choose a repository"
@@ -369,6 +281,8 @@ function NewPullRequestForm({
           }
           onChange={changeRepository}
         />
+      }
+      from={
         <PickField
           label="From"
           placeholder="Choose a branch"
@@ -379,14 +293,10 @@ function NewPullRequestForm({
           disabled={busy}
           onChange={setHead}
         >
-          {(branch) => <BranchOption branch={branch} mission={missions.get(branch)} />}
+          {(branch) => <BranchOption branch={branch} missionName={missions.get(branch)?.name} />}
         </PickField>
-        {wide && (
-          <IconArrowRight
-            aria-hidden="true"
-            className="mb-2.5 size-4 shrink-0 text-muted-foreground"
-          />
-        )}
+      }
+      into={
         <PickField
           label="Into"
           placeholder={load?.loading ? "Loading…" : "Choose a branch"}
@@ -399,162 +309,61 @@ function NewPullRequestForm({
         >
           {(branch) => <BranchOption branch={branch} />}
         </PickField>
-      </div>
-      {load?.error ? (
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <p role="alert" className="text-destructive">
-            {`Couldn’t read ${target.repository}. ${load.error}`}
-          </p>
-          <Button type="button" variant="outline" size="sm" onClick={() => read(target)}>
-            Retry
-          </Button>
-        </div>
-      ) : (
-        <Comparison load={comparison} base={base} head={head} onRetry={compare} />
-      )}
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`${id}-title`}>Title</Label>
-        <Input
-          id={`${id}-title`}
-          value={title}
-          disabled={busy || written.writing}
-          onChange={(event) => setTitle(event.target.value)}
-        />
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Label htmlFor={`${id}-description`}>Description</Label>
-          <span className="flex items-center gap-1">
-            {written.canUndo && !written.writing && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={busy}
-                onClick={written.undo}
-              >
-                <IconUndo aria-hidden="true" data-icon="inline-start" />
-                Undo
-              </Button>
-            )}
-            {written.writing ? (
-              <>
-                <span role="status" className="text-sm">
-                  <LoadingText>Reading the changes…</LoadingText>
-                </span>
-                <Button type="button" variant="ghost" size="sm" onClick={written.cancel}>
-                  Cancel
-                </Button>
-              </>
-            ) : (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                disabled={!comparable || busy || compared?.commitCount === 0}
-                onClick={() => {
-                  if (base !== null && head !== null)
-                    void written.write({
-                      repository: target,
-                      base,
-                      head,
-                      title: title.slice(0, 1024),
-                      body: description,
-                    });
-                }}
-              >
-                <IconAi aria-hidden="true" data-icon="inline-start" />
-                Write from the changes
-              </Button>
-            )}
-          </span>
-        </div>
-        <MarkdownEditor
-          id={`${id}-description`}
-          fieldRef={field}
-          value={description}
-          disabled={busy || written.writing}
-          invalid={false}
-          describedBy={undefined}
-          onChange={setDescription}
-        />
-        {written.error && (
-          <p role="alert" className="text-sm text-destructive">
-            {`Couldn’t write the description. ${written.error}`}
-          </p>
-        )}
-        {offered?.template && description === offered.template && (
-          <p className="text-xs text-muted-foreground">
-            {`Filled from the repository’s ${copy.request} template.`}
-          </p>
-        )}
-      </div>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button
-          variant="ghost"
-          disabled={busy}
-          render={
-            <Link
-              to="/contributions"
-              search={{ kind: "pull-request" }}
-              state={() => (pageTab ? { replacesTab: pageTab } : {})}
-            />
-          }
-        >
-          Cancel
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={!creatable}
-          onClick={() => void create(true)}
-        >
-          {creating === "draft" && <Spinner data-icon="inline-start" aria-hidden />}
-          Create as draft
-        </Button>
-        <Button type="submit" disabled={!creatable}>
-          {creating === "ready" && <Spinner data-icon="inline-start" aria-hidden />}
-          {`Create ${copy.request}`}
-        </Button>
-      </div>
-    </form>
+      }
+    />
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex min-h-11 min-w-0 shrink-0 items-center gap-2 border-b px-2">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Back to contributions"
-          render={<Link to="/contributions" search={{ kind: "pull-request" }} />}
-        >
-          <IconArrowLeft aria-hidden="true" />
-        </Button>
-        <ForgeLogo provider={target.provider} />
-        <span className="truncate text-sm font-medium">{target.repository}</span>
-      </div>
-      <ScrollArea className="min-h-0 flex-1">
-        <div ref={body} className="relative flex min-w-0 flex-col gap-6 px-6 pt-6 pb-16">
-          <h1
-            ref={heading}
-            tabIndex={-1}
-            className="text-xl font-semibold tracking-tight outline-none"
-          >
-            {`New ${copy.request}`}
-          </h1>
-          <div className={`flex min-w-0 ${wide ? "items-start gap-8" : "flex-col gap-6"}`}>
-            {form}
-            {details}
-          </div>
-        </div>
-      </ScrollArea>
-    </div>
+    <NewPullRequestPageView
+      bodyRef={body}
+      headingRef={heading}
+      wide={wide}
+      provider={target.provider}
+      repository={target.repository}
+      request={copy.request}
+    >
+      <NewPullRequestFormView
+        request={copy.request}
+        branches={branchFields}
+        comparison={
+          load?.error ? (
+            <ProblemWithRetryView
+              message={`Couldn’t read ${target.repository}. ${load.error}`}
+              onRetry={() => read(target)}
+            />
+          ) : (
+            <Comparison load={comparison} base={base} head={head} onRetry={compare} />
+          )
+        }
+        title={title}
+        description={description}
+        fromTemplate={Boolean(offered?.template) && description === offered?.template}
+        writing={written.writing}
+        writable={comparable && compared?.commitCount !== 0}
+        undoable={written.canUndo}
+        writingError={written.error}
+        creating={creating}
+        creatable={creatable}
+        error={error}
+        pageTab={pageTab}
+        onTitleChange={setTitle}
+        onDescriptionChange={setDescription}
+        onWrite={() => {
+          if (base !== null && head !== null)
+            void written.write({
+              repository: target,
+              base,
+              head,
+              title: title.slice(0, 1024),
+              body: description,
+            });
+        }}
+        onWritingCancel={written.cancel}
+        onUndo={written.undo}
+        onCreate={(draft) => void create(draft)}
+      />
+      {details}
+    </NewPullRequestPageView>
   );
 }
 
@@ -569,6 +378,6 @@ export function NewPullRequestPage({ repositoryId }: { repositoryId: string | un
   return initial ? (
     <NewPullRequestForm repositories={repositories} initialRepository={initial} />
   ) : (
-    <NoRepository />
+    <NoRepositoryView />
   );
 }

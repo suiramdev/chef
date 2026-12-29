@@ -1,11 +1,8 @@
 import { plural } from "@chef/client-runtime/plural";
-import { Button } from "@chef/ui/components/button";
-import { Spinner } from "@chef/ui/components/spinner";
-import { IconUpgrade } from "@pixilui/icons/react/upgrade";
 
 import { type AppUpdate, desktop, useBusyMissionIds } from "../../../shared/api";
 import { useAppUpdate } from "../../../shared/model";
-import { SettingsCard, SettingsRow, SettingsSection } from "./SettingsLayout";
+import { UpdateSettingsView, type UpdateStep } from "./UpdateSettingsView";
 
 function progress(update: AppUpdate, running: number): string {
   if (update.error) return update.error;
@@ -30,39 +27,19 @@ function progress(update: AppUpdate, running: number): string {
   }
 }
 
-function UpdateAction({ update }: { update: AppUpdate }) {
-  if (update.status === "disabled") return null;
-
-  if (update.status === "available" && update.manual)
-    return (
-      <Button
-        type="button"
-        size="sm"
-        onClick={() => window.open(update.url, "_blank", "noreferrer")}
-      >
-        Download
-      </Button>
-    );
-
-  if (update.status === "available" || update.status === "ready")
-    return (
-      <Button type="button" size="sm" onClick={desktop.applyAppUpdate}>
-        {update.status === "ready" ? "Restart to update" : "Update"}
-      </Button>
-    );
-
-  return (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      disabled={update.status !== "idle"}
-      onClick={desktop.checkForAppUpdate}
-    >
-      {update.status !== "idle" && <Spinner aria-hidden="true" role={undefined} />}
-      {update.status === "downloading" ? "Downloading" : "Check for updates"}
-    </Button>
-  );
+function stepOf(update: AppUpdate): UpdateStep {
+  switch (update.status) {
+    case "available":
+      return update.manual ? "download" : "update";
+    case "ready":
+      return "restart";
+    case "idle":
+      return "check";
+    case "disabled":
+    case "checking":
+    case "downloading":
+      return update.status;
+  }
 }
 
 export function UpdateSettings() {
@@ -72,16 +49,15 @@ export function UpdateSettings() {
   if (!update) return null;
 
   return (
-    <SettingsSection title="Updates" description="Chef tells you when a new version is out.">
-      <SettingsCard>
-        <SettingsRow
-          icon={<IconUpgrade />}
-          title={`Chef ${update.currentVersion}`}
-          description={<span role="status">{progress(update, running)}</span>}
-        >
-          <UpdateAction update={update} />
-        </SettingsRow>
-      </SettingsCard>
-    </SettingsSection>
+    <UpdateSettingsView
+      currentVersion={update.currentVersion}
+      progress={progress(update, running)}
+      step={stepOf(update)}
+      onDownload={() => {
+        if (update.status === "available") window.open(update.url, "_blank", "noreferrer");
+      }}
+      onApply={desktop.applyAppUpdate}
+      onCheck={desktop.checkForAppUpdate}
+    />
   );
 }

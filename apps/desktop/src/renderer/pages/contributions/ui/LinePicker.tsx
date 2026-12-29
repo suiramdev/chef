@@ -1,4 +1,3 @@
-import { findPatchLine, type PatchLine } from "@chef/client-runtime/patch-lines";
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
 import { Label } from "@chef/ui/components/label";
@@ -11,21 +10,19 @@ type Side = "old" | "new";
 
 export function LinePicker({
   path,
-  lines,
+  oldLines,
+  newLines,
   onPick,
 }: {
   path: string;
-  lines: ReadonlyArray<PatchLine>;
+  oldLines: ReadonlyArray<number>;
+  newLines: ReadonlyArray<number>;
   onPick(line: number, side: Side): void;
 }) {
   const id = useId();
   const sides: ReadonlyArray<{ value: Side; label: string }> = [
-    ...(lines.some((line) => line.kind !== "removed")
-      ? [{ value: "new" as const, label: "After the change" }]
-      : []),
-    ...(lines.some((line) => line.kind !== "added")
-      ? [{ value: "old" as const, label: "Before the change" }]
-      : []),
+    ...(newLines.length > 0 ? [{ value: "new" as const, label: "After the change" }] : []),
+    ...(oldLines.length > 0 ? [{ value: "old" as const, label: "Before the change" }] : []),
   ];
 
   const [open, setOpen] = useState(false);
@@ -62,7 +59,7 @@ export function LinePicker({
             event.preventDefault();
             const line = Number(number);
 
-            if (!findPatchLine(lines, side, line)) return setMissing(true);
+            if (!(side === "old" ? oldLines : newLines).includes(line)) return setMissing(true);
             setOpen(false);
             setNumber("");
             onPick(line, side);

@@ -47,6 +47,7 @@ function waitingText(environment: EnvironmentView, mission: Mission, owner: stri
 
   if (!waiting) return "Needs your approval";
   if (waiting.questions?.length) return `${owner} has a question`;
+  if (waiting.credentials) return `${owner} needs a credential`;
   if (commandTools.has(waiting.toolName)) return `${owner} wants to run a command`;
 
   return `${owner} needs your approval`;

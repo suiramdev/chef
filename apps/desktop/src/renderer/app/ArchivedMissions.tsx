@@ -1,35 +1,17 @@
 import type { Mission } from "@chef/domain";
-import { Button } from "@chef/ui/components/button";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@chef/ui/components/collapsible";
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuTrigger,
-} from "@chef/ui/components/context-menu";
-import { ScrollArea } from "@chef/ui/components/scroll-area";
-import {
-  SidebarGroupLabel,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  useSidebar,
-} from "@chef/ui/components/sidebar";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
-import { IconDelete } from "@pixilui/icons/react/delete";
-import { IconForward } from "@pixilui/icons/react/forward";
-import { IconUndo } from "@pixilui/icons/react/undo";
-import { Link, useLocation } from "@tanstack/react-router";
-import { useState } from "react";
+import { useSidebar } from "@chef/ui/components/sidebar";
+import { useLocation } from "@tanstack/react-router";
+import { useId, useState } from "react";
 
 import { useUnarchiveMission } from "../features/archive-mission";
 import { DeleteMissionDialog } from "../features/delete-mission";
 import { busyMissionIds, type DesktopView, useDesktopState } from "../shared/api";
+import { MissionBadges, useHasMissionBadges, useHasPluginMenuItems } from "../shared/plugins";
+import {
+  ArchivedMissionContextMenuItems,
+  ArchivedMissionMoreActions,
+} from "../widgets/mission-actions";
+import { ArchivedMissionItemView, ArchivedMissionsView } from "./ArchivedMissionsView";
 import { PruneAllArchived } from "./PruneAllArchived";
 import { InServer, listedServers } from "./ServerScope";
 import { useSidebarSelection } from "./sidebar-selection";
@@ -75,54 +57,27 @@ export function ArchivedMissions({ view }: { view: DesktopView }) {
   const archived = archivedMissions(snapshots);
 
   return (
-    <Collapsible
+    <ArchivedMissionsView
       open={open}
       onOpenChange={setOpen}
-      render={
-        <nav
-          aria-label="Archived missions"
-          className="flex max-h-1/2 shrink-0 flex-col group-data-[collapsible=icon]:hidden"
-        />
-      }
-    >
-      <div className="relative shrink-0 p-2">
-        <SidebarGroupLabel
-          className="group/archived-trigger h-7 w-full"
-          render={<CollapsibleTrigger />}
-        >
-          Archived
-          <span aria-hidden="true" className="tabular-nums">
-            {archived.length}
-          </span>
-          <IconForward aria-hidden="true" className="ml-auto size-2! text-sidebar-foreground" />
-        </SidebarGroupLabel>
+      count={archived.length}
+      prune={
         <PruneAllArchived
           missions={archived.map(({ mission }) => mission)}
           busy={busyMissionIds(snapshots)}
         />
-      </div>
-      <CollapsibleContent className="flex min-h-0 flex-col">
-        <ScrollArea className="flex min-h-0 flex-col">
-          <div className="px-2 pt-0.5 pb-2">
-            {archived.length === 0 ? (
-              <p className="px-2 py-1 text-xs text-sidebar-foreground/60">No archived missions</p>
-            ) : (
-              <SidebarMenu aria-label="Archived missions">
-                {archived.map(({ mission, projectName }) => (
-                  <InServer key={mission.id} id={mission.id}>
-                    <ArchivedMissionItem
-                      mission={mission}
-                      projectName={projectName}
-                      current={pathname === `/missions/${mission.id}`}
-                    />
-                  </InServer>
-                ))}
-              </SidebarMenu>
-            )}
-          </div>
-        </ScrollArea>
-      </CollapsibleContent>
-    </Collapsible>
+      }
+    >
+      {archived.map(({ mission, projectName }) => (
+        <InServer key={mission.id} id={mission.id}>
+          <ArchivedMissionItem
+            mission={mission}
+            projectName={projectName}
+            current={pathname === `/missions/${mission.id}`}
+          />
+        </InServer>
+      ))}
+    </ArchivedMissionsView>
   );
 }
 
@@ -140,97 +95,39 @@ function ArchivedMissionItem({
   const { selected, bulk } = useSidebarSelection(`archived:${mission.id}`);
   const { unarchive, pending } = useUnarchiveMission(mission);
   const [deleting, setDeleting] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const badgesId = useId();
+  const hasBadges = useHasMissionBadges();
+  const hasMore = useHasPluginMenuItems("mission-menu");
+  const menu = {
+    mission,
+    restoreLabel: "Unarchive",
+    disabled: pending,
+    onRestore: () => void unarchive(),
+    onDelete: () => setDeleting(true),
+  } as const;
 
   return (
-    <SidebarMenuItem className="group/archived-row" data-menu-open={menuOpen ? "" : undefined}>
-      <ContextMenu onOpenChange={setMenuOpen}>
-        <SidebarMenuButton
-          size="sm"
-          isActive={current}
-          isSelected={selected}
-          title={[mission.name, projectName, server?.name].filter(Boolean).join(" · ")}
-          render={
-            <ContextMenuTrigger
-              render={
-                <Link
-                  to="/missions/$missionId"
-                  params={{ missionId: mission.id }}
-                  aria-current={current ? "page" : undefined}
-                  data-selection-key={`archived:${mission.id}`}
-                  aria-label={mission.name}
-                  aria-description={selected ? "Selected" : undefined}
-                  onClick={() => setOpenMobile(false)}
-                />
-              }
-            />
-          }
-        >
-          <span className="min-w-0 flex-1 truncate">{mission.name}</span>
-          <span
-            aria-hidden="true"
-            className="shrink-0 group-focus-within/archived-row:w-12 group-hover/archived-row:w-12 group-data-menu-open/archived-row:w-12"
-          />
-        </SidebarMenuButton>
-        <ContextMenuContent>
-          {bulk ? (
-            <SelectionMenuItems />
-          ) : (
-            <>
-              <ContextMenuItem disabled={pending} onClick={() => void unarchive()}>
-                <IconUndo aria-hidden="true" />
-                Unarchive
-              </ContextMenuItem>
-              <ContextMenuSeparator />
-              <ContextMenuItem
-                variant="destructive"
-                disabled={pending}
-                onClick={() => setDeleting(true)}
-              >
-                <IconDelete aria-hidden="true" />
-                Delete permanently
-              </ContextMenuItem>
-            </>
-          )}
-        </ContextMenuContent>
-      </ContextMenu>
-      <div className="absolute top-0.5 right-1 flex items-center gap-0.5 opacity-0 group-focus-within/archived-row:opacity-100 group-hover/archived-row:opacity-100 group-data-menu-open/archived-row:opacity-100">
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                aria-label={`Unarchive ${mission.name}`}
-                disabled={pending}
-                onClick={() => void unarchive()}
-              />
-            }
-          >
-            <IconUndo aria-hidden="true" />
-          </TooltipTrigger>
-          <TooltipContent>Unarchive</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                aria-label={`Delete ${mission.name}`}
-                disabled={pending}
-                onClick={() => setDeleting(true)}
-              />
-            }
-          >
-            <IconDelete aria-hidden="true" />
-          </TooltipTrigger>
-          <TooltipContent>Delete permanently</TooltipContent>
-        </Tooltip>
-      </div>
-      <DeleteMissionDialog mission={mission} open={deleting} onOpenChange={setDeleting} />
-    </SidebarMenuItem>
+    <ArchivedMissionItemView
+      missionId={mission.id}
+      name={mission.name}
+      title={[mission.name, projectName, server?.name].filter(Boolean).join(" · ")}
+      current={current}
+      selected={selected}
+      pending={pending}
+      badges={<MissionBadges mission={mission} id={badgesId} icons />}
+      badgesId={hasBadges ? badgesId : undefined}
+      contextMenu={bulk ? <SelectionMenuItems /> : <ArchivedMissionContextMenuItems {...menu} />}
+      renderMoreActions={
+        hasMore
+          ? (onOpenChange) => (
+              <ArchivedMissionMoreActions {...menu} size="icon-xs" onOpenChange={onOpenChange} />
+            )
+          : undefined
+      }
+      dialog={<DeleteMissionDialog mission={mission} open={deleting} onOpenChange={setDeleting} />}
+      onOpen={() => setOpenMobile(false)}
+      onUnarchive={menu.onRestore}
+      onDelete={menu.onDelete}
+    />
   );
 }

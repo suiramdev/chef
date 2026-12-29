@@ -1,6 +1,3 @@
-import { Button } from "@chef/ui/components/button";
-import { Spinner } from "@chef/ui/components/spinner";
-import { IconAdd } from "@pixilui/icons/react/add";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -9,7 +6,7 @@ import { CommandError } from "../../../shared/ui/command-error";
 import { useServers } from "../model/servers";
 import { AddServerDialog } from "./AddServerDialog";
 import { ServerRow } from "./ServerRow";
-import { SettingsCard, SettingsSection } from "./SettingsLayout";
+import { ServerList, ServersLoading, ServersSectionView } from "./ServersSectionView";
 
 type Adding = { readonly pairAgain: ServerInfo | null };
 
@@ -36,25 +33,25 @@ export function ServersSection() {
   };
 
   return (
-    <SettingsSection
-      title="Servers"
-      description="Computers Chef works on. A mission stays on the server it started on."
-      action={
-        <Button type="button" variant="outline" onClick={() => add(null)}>
-          <IconAdd data-icon="inline-start" aria-hidden="true" />
-          Add server
-        </Button>
+    <ServersSectionView
+      onAdd={() => add(null)}
+      dialog={
+        <AddServerDialog
+          open={open}
+          onOpenChange={setOpen}
+          pairAgain={adding.pairAgain}
+          onAdded={(server) =>
+            toast.success(adding.pairAgain ? `${server.name} paired` : `${server.name} added`)
+          }
+        />
       }
     >
       {load.status === "loading" ? (
-        <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-          <Spinner aria-hidden />
-          Loading servers…
-        </div>
+        <ServersLoading />
       ) : load.status === "failed" ? (
         <CommandError message={load.message} />
       ) : (
-        <SettingsCard render={<ul aria-label="Servers" />}>
+        <ServerList>
           {load.servers.map((server) => (
             <ServerRow
               key={server.id}
@@ -64,16 +61,8 @@ export function ServersSection() {
               onPairAgain={() => add(server)}
             />
           ))}
-        </SettingsCard>
+        </ServerList>
       )}
-      <AddServerDialog
-        open={open}
-        onOpenChange={setOpen}
-        pairAgain={adding.pairAgain}
-        onAdded={(server) =>
-          toast.success(adding.pairAgain ? `${server.name} paired` : `${server.name} added`)
-        }
-      />
-    </SettingsSection>
+    </ServersSectionView>
   );
 }

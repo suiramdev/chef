@@ -5,24 +5,18 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { externals } from "../tooling/build.mjs";
 import { daemonExternals } from "./node-externals";
 
 const testsDirectory = fileURLToPath(new URL(".", import.meta.url));
 
-// SAFETY: this is the daemon's own package.json, whose build script is a string we control.
-const buildScript = (
-  JSON.parse(readFileSync(path.join(testsDirectory, "..", "package.json"), "utf8")) as {
-    scripts: { build: string };
-  }
-).scripts.build;
+test("daemon tests take the external modules from the script that builds the daemon", async () => {
+  const { scripts } = await Bun.file(path.join(testsDirectory, "..", "package.json")).json();
+  const source = await Bun.file(path.join(testsDirectory, "..", "tooling", "build.mjs")).text();
 
-const externalsInBuildScript = [...buildScript.matchAll(/--external\s+(\S+)/g)].map(
-  (match) => match[1],
-);
-
-test("daemonExternals mirrors the --external modules in the daemon build script", () => {
-  expect(daemonExternals).toEqual(externalsInBuildScript);
-  expect(daemonExternals.length).toBeGreaterThan(0);
+  expect(scripts.build).toEndWith("bun tooling/build.mjs");
+  expect(source).toContain("external: [...externals,");
+  expect(daemonExternals).toBe(externals);
   expect(daemonExternals).toContain("better-sqlite3");
   expect(daemonExternals).toContain("node-pty");
 });

@@ -6,6 +6,7 @@ import path from "node:path";
 import { openDatabase, type Database } from "@chef/database";
 import { isThreadUnread, type ThreadEvent } from "@chef/domain";
 import type { FauxResponseStep } from "@earendil-works/pi-ai";
+import Sqlite from "better-sqlite3";
 import { Effect } from "effect";
 
 import { Bots } from "../../src/agents/bots";
@@ -298,6 +299,51 @@ await runPromise(
           ["Reviewer here."],
           "an archived agent keeps its chat",
         );
+
+        const complete = await threads.manager.agentChat(dev.id);
+        const newest = complete.events.at(-1);
+
+        assert.ok(newest);
+        const runsIn = (events: ReadonlyArray<{ runId: string }>) =>
+          new Set(events.map((event) => event.runId)).size;
+
+        assert.ok(runsIn(complete.events) > 5, "the chat holds more runs than a page's least");
+
+        const { sequence, runId, createdAt } = newest;
+        const sqlite = new Sqlite(filename);
+        const insert = sqlite.prepare(
+          "INSERT INTO thread_events (mission_id, thread_id, run_id, sequence, event) VALUES (NULL, ?, ?, ?, ?)",
+        );
+
+        sqlite.transaction(() => {
+          for (let next = sequence + 1; next <= sequence + 1600; next++)
+            insert.run(
+              first.threadId,
+              runId,
+              next,
+              JSON.stringify({
+                type: "notice",
+                level: "info",
+                text: "A long run",
+                missionId: null,
+                runId,
+                sequence: next,
+                createdAt,
+              }),
+            );
+        })();
+
+        sqlite.close();
+
+        const latest = await threads.manager.agentChat(dev.id);
+
+        assert.equal(runsIn(latest.events), 5, "a page of long runs stops at its least runs");
+        assert.equal(latest.more, true);
+
+        const rest = await threads.manager.agentChat(dev.id, latest.cursor);
+
+        assert.equal(rest.events.at(-1)?.sequence, latest.cursor - 1, "pages leave no gap");
+        assert.equal(rest.more, false);
 
         await threads.manager.deleteAgent(dev.id);
 

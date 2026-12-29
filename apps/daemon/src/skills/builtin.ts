@@ -3,6 +3,8 @@ import { join } from "node:path";
 
 import type { Skill } from "@chef/domain";
 
+import { pluginSkills } from "./build-plugin";
+
 export const manageAgentsSkillName = "manage-agents";
 
 export interface BuiltinSkill extends Skill {
@@ -39,7 +41,7 @@ Each change asks the user for approval unless their approval mode allows it, and
 `,
 };
 
-export const builtinSkills: ReadonlyArray<BuiltinSkill> = [manageAgents];
+export const builtinSkills: ReadonlyArray<BuiltinSkill> = [manageAgents, ...pluginSkills];
 
 export const isBuiltinSkill = (name: string) => builtinSkills.some((skill) => skill.name === name);
 

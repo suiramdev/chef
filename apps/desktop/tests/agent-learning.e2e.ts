@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { createTeam, withPiDesktop } from "./pi-fixture";
 import { messageText, type PiModelRequest, type PiTurn } from "./pi-model-server";
+import { unfoldThinking } from "./thinking";
 
 const systemOf = (request: PiModelRequest) =>
   request.messages
@@ -82,7 +83,7 @@ test("an agent saves a rule and a memory from a correction: each shows in its ch
 
     const trace = transcript.locator('[data-slot="run-trace"]');
 
-    await trace.getByRole("button", { name: /^Worked for / }).click();
+    await unfoldThinking(trace);
 
     const steps = trace.locator('[data-slot="agent-trace-step"]');
 

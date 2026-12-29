@@ -1,37 +1,21 @@
 import { forgeCopy } from "@chef/client-runtime/forge-copy";
 import { type Delegation, type ThreadProjection } from "@chef/client-runtime/thread-projection";
 import type { Bot, Mission, Project, Session, TerminalSession } from "@chef/domain";
-import { Button } from "@chef/ui/components/button";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@chef/ui/components/empty";
-import { Item, ItemGroup } from "@chef/ui/components/item";
-import {
-  ResizableHandle,
-  ResizablePanel,
-  ResizablePanelGroup,
-} from "@chef/ui/components/resizable";
-import { ScrollArea } from "@chef/ui/components/scroll-area";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@chef/ui/components/select";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@chef/ui/components/tabs";
 import { IconAgentTeam } from "@pixilui/icons/react/agent-team";
-import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
-import { IconBack } from "@pixilui/icons/react/back";
-import { IconDisclosure } from "@pixilui/icons/react/disclosure";
-import { IconForward } from "@pixilui/icons/react/forward";
 import { IconGitFork } from "@pixilui/icons/react/git-fork";
-import { IconProgress } from "@pixilui/icons/react/progress";
-import { IconTerminal } from "@pixilui/icons/react/terminal";
-import { Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
-import { missionStatus, MissionStatusIcon } from "../../../entities/mission";
+import { missionStatus } from "../../../entities/mission";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { usePullRequestStore, workspacesKey } from "../../../shared/model";
+import {
+  type AddedMissionTab,
+  MissionBadges,
+  PluginPart,
+  PluginServerNotice,
+  usePluginHost,
+  usePluginMission,
+} from "../../../shared/plugins";
 import { AgentAvatar, botAvatarById } from "../../../shared/ui/agent-avatar";
 import { DelegatedRunSteps, WorkStatus } from "../../../widgets/chat-transcript";
 import type { FileExplorer } from "../model/file-explorer";
@@ -42,11 +26,34 @@ import { MissionFiles } from "./MissionFiles";
 import { MissionPullRequestPage } from "./MissionPullRequestPage";
 import { MissionPullRequests } from "./MissionPullRequests";
 import { MissionPullRequestWatch } from "./MissionPullRequestWatch";
+import {
+  ActivityListView,
+  ActivitySectionView,
+  CountedTabView,
+  DelegationDetailView,
+  DelegationItemView,
+  MissionSidebarView,
+  MissionTabPanelView,
+  NoActivityView,
+  NoTerminalView,
+  PluginTabContentView,
+  PluginTabFailureView,
+  PullRequestCardsView,
+  PullRequestDetailView,
+  PullRequestWatchBarView,
+  StartedMissionItemView,
+  TerminalPanelView,
+  TerminalToggleView,
+  TerminalWorkspaceSelectView,
+} from "./MissionSidebarView";
 import { MissionTerminal } from "./MissionTerminal";
 
-const sidebarTabs = ["activity", "changes", "files"] as const;
-
-export type MissionSidebarTab = (typeof sidebarTabs)[number];
+type MissionSidebarTab = {
+  readonly id: string;
+  readonly title: string;
+  readonly count?: number;
+  readonly content: ReactNode;
+};
 
 export function MissionSidebar({
   id,
@@ -70,8 +77,8 @@ export function MissionSidebar({
   mission: Mission;
   project: Project | null;
   sessions: ReadonlyArray<Session>;
-  tab: MissionSidebarTab;
-  onTabChange(tab: MissionSidebarTab): void;
+  tab: string;
+  onTabChange(tab: string): void;
   terminal: boolean;
   onTerminalChange(open: boolean): void;
   activity: ActivityState;
@@ -93,150 +100,101 @@ export function MissionSidebar({
     onTerminalChange(open);
   };
 
+  const { missionTabs } = usePluginHost((state) => state.additions);
+  const tabs: ReadonlyArray<MissionSidebarTab> = [
+    {
+      id: "activity",
+      title: "Activity",
+      count: handedOff,
+      content: (
+        <Activity
+          activity={activity}
+          selected={selected}
+          bots={view.status === "ready" ? view.snapshot.bots : []}
+          onSelect={onSelect}
+        />
+      ),
+    },
+    {
+      id: "changes",
+      title: "Changes",
+      count: changed,
+      content: (
+        <Changes
+          mission={mission}
+          project={project}
+          sessions={sessions}
+          revision={revision}
+          threadId={threadId}
+          onPromptSent={onPromptSent}
+        />
+      ),
+    },
+    {
+      id: "files",
+      title: "Files",
+      content: <MissionFiles mission={mission} project={project} explorer={explorer} />,
+    },
+    ...missionTabs.map((added) => ({
+      id: added.key,
+      title: added.title,
+      content: <PluginMissionTab tab={added} mission={mission} />,
+    })),
+  ];
+
+  const shown = tabs.find((item) => item.id === tab)?.id ?? "activity";
+
   return (
-    <aside
+    <MissionSidebarView
       id={id}
-      aria-label="Mission sidebar"
-      className="absolute inset-y-0 right-0 z-10 flex w-2/5 max-w-xl min-w-80 shrink-0 flex-col border-l bg-background @2xl:static"
+      shown={shown}
+      onTabChange={onTabChange}
+      tabs={tabs.map((item) => (
+        <CountedTabView key={item.id} value={item.id} title={item.title} count={item.count} />
+      ))}
+      terminal={
+        terminalOpen && (
+          <MissionTerminals
+            mission={mission}
+            project={project}
+            sessions={sessions}
+            toggled={toggled}
+            onClose={() => toggleTerminal(false)}
+          />
+        )
+      }
+      terminalToggle={
+        !archived &&
+        !terminalOpen && (
+          <TerminalToggleView open={false} focused={toggled} onOpenChange={toggleTerminal} />
+        )
+      }
     >
-      <ResizablePanelGroup orientation="vertical" className="min-h-0 flex-1">
-        <ResizablePanel id="views" minSize="20%" className="flex min-h-0 flex-col">
-          <Tabs
-            value={tab}
-            onValueChange={(value) =>
-              onTabChange(sidebarTabs.find((item) => item === value) ?? "activity")
-            }
-            className="min-h-0 min-w-0 flex-1"
-          >
-            <div className="-mb-2 flex min-h-11 shrink-0 items-center border-b px-2">
-              <TabsList size="compact" aria-label="Mission views">
-                <CountedTab value="activity" title="Activity" count={handedOff} />
-                <CountedTab value="changes" title="Changes" count={changed} />
-                <TabsTrigger value="files">Files</TabsTrigger>
-              </TabsList>
-            </div>
-            <TabsContent value="activity" className="flex min-h-0 flex-col">
-              <Activity
-                activity={activity}
-                selected={selected}
-                bots={view.status === "ready" ? view.snapshot.bots : []}
-                onSelect={onSelect}
-              />
-            </TabsContent>
-            <TabsContent value="changes" className="flex min-h-0 min-w-0 flex-col">
-              <Changes
-                mission={mission}
-                project={project}
-                sessions={sessions}
-                revision={revision}
-                threadId={threadId}
-                onPromptSent={onPromptSent}
-              />
-            </TabsContent>
-            <TabsContent value="files" className="flex min-h-0 min-w-0 flex-col">
-              <MissionFiles mission={mission} project={project} explorer={explorer} />
-            </TabsContent>
-          </Tabs>
-        </ResizablePanel>
-        {terminalOpen && (
-          <>
-            <ResizableHandle aria-label="Resize terminal" />
-            <ResizablePanel
-              id="terminal"
-              defaultSize="45%"
-              minSize="20%"
-              className="flex min-h-0 flex-col"
-            >
-              <MissionTerminals
-                mission={mission}
-                project={project}
-                sessions={sessions}
-                toggled={toggled}
-                onClose={() => toggleTerminal(false)}
-              />
-            </ResizablePanel>
-          </>
-        )}
-      </ResizablePanelGroup>
-      {!archived && !terminalOpen && (
-        <div className="flex h-10 shrink-0 items-center border-t px-2">
-          <TerminalToggle open={false} focused={toggled} onOpenChange={toggleTerminal} />
-        </div>
-      )}
-    </aside>
+      {tabs.map((item) => (
+        <MissionTabPanelView key={item.id} value={item.id}>
+          {item.content}
+        </MissionTabPanelView>
+      ))}
+    </MissionSidebarView>
   );
 }
 
-function CountedTab({
-  value,
-  title,
-  count,
-}: {
-  value: MissionSidebarTab;
-  title: string;
-  count: number | undefined;
-}) {
-  return (
-    <TabsTrigger value={value} aria-label={count ? `${title}, ${count}` : title}>
-      {title}
-      {count ? <span className="text-xs text-muted-foreground tabular-nums">{count}</span> : null}
-    </TabsTrigger>
-  );
-}
-
-function TerminalToggle({
-  open,
-  focused,
-  onOpenChange,
-}: {
-  open: boolean;
-  focused: boolean;
-  onOpenChange(open: boolean): void;
-}) {
-  const button = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (focused) button.current?.focus();
-  }, [focused]);
+function PluginMissionTab({ tab, mission }: { tab: AddedMissionTab; mission: Mission }) {
+  const Content = tab.component;
+  const shown = usePluginMission(mission);
 
   return (
-    <Button
-      ref={button}
-      type="button"
-      variant="ghost"
-      size="sm"
-      aria-expanded={open}
-      onClick={() => onOpenChange(!open)}
-    >
-      <IconTerminal aria-hidden="true" />
-      Terminal
-      <IconDisclosure aria-hidden="true" className="rotate-180" />
-    </Button>
-  );
-}
-
-function DetailHeader({
-  back,
-  onBack,
-  children,
-}: {
-  back: string;
-  onBack(): void;
-  children: ReactNode;
-}) {
-  return (
-    <header className="flex min-h-10 min-w-0 shrink-0 items-center gap-2 border-b px-2">
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        aria-label={`Back to ${back}`}
-        onClick={onBack}
+    <>
+      <PluginServerNotice plugin={tab.plugin} />
+      <PluginPart
+        onFailure={tab.onFailure}
+        fallback={<PluginTabFailureView title={tab.title} pluginName={tab.pluginName} />}
       >
-        <IconBack aria-hidden="true" />
-      </Button>
-      {children}
-    </header>
+        <PluginTabContentView>
+          <Content mission={shown} />
+        </PluginTabContentView>
+      </PluginPart>
+    </>
   );
 }
 
@@ -281,23 +239,14 @@ function Activity({
 
   if (opened) {
     return (
-      <section
-        aria-label={opened.subagent ? "Sub-agent" : "Delegated mission"}
-        className="flex min-h-0 flex-1 flex-col"
+      <DelegationDetailView
+        subagent={opened.subagent}
+        mission={opened.mission}
+        status={<WorkStatus status={opened.status} />}
+        onBack={() => onSelect(null)}
       >
-        <DetailHeader back="Activity" onBack={() => onSelect(null)}>
-          <IconAgentTeam aria-hidden="true" className="size-5 shrink-0" />
-          <h2 className="min-w-0 truncate text-sm font-medium" title={opened.mission}>
-            {opened.mission}
-          </h2>
-          <WorkStatus status={opened.status} />
-        </DetailHeader>
-        <ScrollArea className="min-h-0 flex-1">
-          <div className="p-3">
-            <DelegatedRunSteps delegation={opened} />
-          </div>
-        </ScrollArea>
-      </section>
+        <DelegatedRunSteps delegation={opened} />
+      </DelegationDetailView>
     );
   }
 
@@ -310,126 +259,66 @@ function Activity({
   return (
     <>
       {count === 0 ? (
-        <Empty>
-          <EmptyHeader>
-            <EmptyTitle>Nothing handed off yet</EmptyTitle>
-            <EmptyDescription>
-              The missions this one starts and the work its agents delegate show up here.
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        <NoActivityView />
       ) : (
-        <ScrollArea className="min-h-0 flex-1">
-          <div className="space-y-5 p-3">
-            {activity.startedMissions.length > 0 && (
-              <ActivitySection
-                title="Started missions"
-                count={activity.startedMissions.length}
-                Icon={IconGitFork}
+        <ActivityListView>
+          {activity.startedMissions.length > 0 && (
+            <ActivitySectionView
+              title="Started missions"
+              count={activity.startedMissions.length}
+              Icon={IconGitFork}
+            >
+              {activity.startedMissions.map((started) => {
+                return (
+                  <StartedMissionItemView
+                    key={started.id}
+                    missionId={started.id}
+                    name={started.name}
+                    status={missionStatus(running(started.id))}
+                    badges={<MissionBadges mission={started} />}
+                    avatar={
+                      started.ownerBotId === null ? undefined : (
+                        <AgentAvatar
+                          avatar={botAvatarById(bots, started.ownerBotId)}
+                          className="size-4 shrink-0"
+                        />
+                      )
+                    }
+                  />
+                );
+              })}
+            </ActivitySectionView>
+          )}
+          {[
+            { subagent: true, title: "Sub-agents", noun: "Sub-agent" },
+            { subagent: false, title: "Delegated missions", noun: "Delegated mission" },
+          ].map(({ subagent, title, noun }) => {
+            const listed = activity.delegations.filter(
+              (delegation) => delegation.subagent === subagent,
+            );
+
+            return listed.length > 0 ? (
+              <ActivitySectionView
+                key={title}
+                title={title}
+                count={listed.length}
+                Icon={IconAgentTeam}
               >
-                {activity.startedMissions.map((started) => {
-                  const status = missionStatus(running(started.id));
-
-                  return (
-                    <div key={started.id} role="listitem">
-                      <Item
-                        size="sm"
-                        render={
-                          <Link to="/missions/$missionId" params={{ missionId: started.id }} />
-                        }
-                      >
-                        {started.ownerBotId === null ? (
-                          <IconProgress aria-hidden="true" className="size-4 shrink-0" />
-                        ) : (
-                          <AgentAvatar
-                            avatar={botAvatarById(bots, started.ownerBotId)}
-                            className="size-4 shrink-0"
-                          />
-                        )}
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium">{started.name}</span>
-                          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                            <MissionStatusIcon status={status} />
-                            {status}
-                          </span>
-                        </span>
-                        <IconArrowUpRight
-                          aria-hidden="true"
-                          className="size-4 shrink-0 text-muted-foreground"
-                        />
-                      </Item>
-                    </div>
-                  );
-                })}
-              </ActivitySection>
-            )}
-            {[
-              { subagent: true, title: "Sub-agents", noun: "Sub-agent" },
-              { subagent: false, title: "Delegated missions", noun: "Delegated mission" },
-            ].map(({ subagent, title, noun }) => {
-              const listed = activity.delegations.filter(
-                (delegation) => delegation.subagent === subagent,
-              );
-
-              return listed.length > 0 ? (
-                <ActivitySection
-                  key={title}
-                  title={title}
-                  count={listed.length}
-                  Icon={IconAgentTeam}
-                >
-                  {listed.map((delegation) => (
-                    <div key={delegation.id} role="listitem">
-                      <Item
-                        size="sm"
-                        className="text-start"
-                        render={<button type="button" onClick={() => onSelect(delegation.id)} />}
-                      >
-                        <IconAgentTeam aria-hidden="true" className="size-5 shrink-0" />
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium">{noun}</span>
-                          <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-                            <span className="min-w-0 truncate">“{delegation.mission}”</span>
-                            <WorkStatus status={delegation.status} />
-                          </span>
-                        </span>
-                        <IconForward
-                          aria-hidden="true"
-                          className="size-4 shrink-0 text-muted-foreground"
-                        />
-                      </Item>
-                    </div>
-                  ))}
-                </ActivitySection>
-              ) : null;
-            })}
-          </div>
-        </ScrollArea>
+                {listed.map((delegation) => (
+                  <DelegationItemView
+                    key={delegation.id}
+                    noun={noun}
+                    mission={delegation.mission}
+                    status={<WorkStatus status={delegation.status} />}
+                    onOpen={() => onSelect(delegation.id)}
+                  />
+                ))}
+              </ActivitySectionView>
+            ) : null;
+          })}
+        </ActivityListView>
       )}
     </>
-  );
-}
-
-function ActivitySection({
-  title,
-  count,
-  Icon,
-  children,
-}: {
-  title: string;
-  count: number;
-  Icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
-  children: ReactNode;
-}) {
-  return (
-    <section aria-label={title} className="space-y-2">
-      <h3 className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <Icon aria-hidden className="size-3.5" />
-        {title}
-        <span className="tabular-nums">{count}</span>
-      </h3>
-      <ItemGroup>{children}</ItemGroup>
-    </section>
   );
 }
 
@@ -469,17 +358,14 @@ function Changes({
 
   if (pullRequest && !archived)
     return (
-      <section aria-label={request} className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <DetailHeader back="Changes" onBack={() => setPullRequest(false)}>
-          <h2 className="text-sm font-medium">{request}</h2>
-        </DetailHeader>
+      <PullRequestDetailView request={request} onBack={() => setPullRequest(false)}>
         <MissionPullRequestPage
           mission={mission}
           project={project}
           prompt={threadId ? prompt : undefined}
           onPromptSent={onPromptSent}
         />
-      </section>
+      </PullRequestDetailView>
     );
 
   return (
@@ -494,20 +380,20 @@ function Changes({
         onShowPullRequest={() => setPullRequest(true)}
       >
         {mission.workspaces.length > 0 && !archived && (
-          <div className="shrink-0 px-3 pt-3 empty:hidden">
+          <PullRequestCardsView>
             <MissionPullRequests
               mission={mission}
               project={project}
               prompt={threadId ? prompt : undefined}
               onDetails={() => setPullRequest(true)}
             />
-          </div>
+          </PullRequestCardsView>
         )}
       </MissionChanges>
       {mission.workspaces.length > 0 && mission.harnessId && (
-        <div className="shrink-0 border-t px-2 py-1.5">
+        <PullRequestWatchBarView>
           <MissionPullRequestWatch mission={mission} project={project} />
-        </div>
+        </PullRequestWatchBarView>
       )}
     </>
   );
@@ -573,37 +459,22 @@ function MissionTerminals({
   }
 
   return (
-    <section aria-label="Terminal panel" className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="flex h-10 shrink-0 items-center justify-between gap-2 px-2">
-        <TerminalToggle open focused={toggled} onOpenChange={onClose} />
-        {mission.workspaces.length > 1 && (
-          <Select
+    <TerminalPanelView
+      focused={toggled}
+      onClose={onClose}
+      workspaces={
+        mission.workspaces.length > 1 && (
+          <TerminalWorkspaceSelectView
             value={repositoryId ?? null}
-            onValueChange={(value: string | null) => setChosen(value)}
-            items={mission.workspaces.map((workspace) => ({
-              value: workspace.repositoryId,
-              label: repositoryName(workspace.repositoryId),
-            }))}
-          >
-            <SelectTrigger size="sm" aria-label="Workspace for Terminal">
-              <SelectValue placeholder="Choose a workspace" />
-            </SelectTrigger>
-            <SelectContent>
-              {mission.workspaces.map((workspace) => (
-                <SelectItem key={workspace.repositoryId} value={workspace.repositoryId}>
-                  {repositoryName(workspace.repositoryId)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-      </header>
+            repositoryIds={mission.workspaces.map((workspace) => workspace.repositoryId)}
+            nameOf={repositoryName}
+            onChoose={setChosen}
+          />
+        )
+      }
+    >
       {!repositoryId ? (
-        <p className="p-3 text-sm text-muted-foreground">
-          {mission.workspaces.length === 0
-            ? "This mission has no prepared workspace. A terminal needs a Repository workspace."
-            : "Choose a workspace before opening a terminal."}
-        </p>
+        <NoTerminalView prepared={mission.workspaces.length > 0} />
       ) : (
         <MissionTerminal
           key={repositoryId}
@@ -613,6 +484,6 @@ function MissionTerminals({
           onOpen={() => void open()}
         />
       )}
-    </section>
+    </TerminalPanelView>
   );
 }

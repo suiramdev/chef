@@ -5,11 +5,15 @@ import { useTheme } from "next-themes";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 export function FileDiffViewer({
-  file,
+  path,
+  originalPath,
+  status,
   original,
   modified,
 }: {
-  file: ChangedFile;
+  path: string;
+  originalPath: string | null;
+  status: ChangedFile["status"];
   original: string;
   modified: string;
 }) {
@@ -17,14 +21,14 @@ export function FileDiffViewer({
   const [wide, setWide] = useState(false);
   const { resolvedTheme } = useTheme();
   const files = useMemo<DiffFileInput>(() => {
-    const oldFile = { name: file.originalPath ?? file.path, contents: original };
-    const newFile = { name: file.path, contents: modified };
+    const oldFile = { name: originalPath ?? path, contents: original };
+    const newFile = { name: path, contents: modified };
 
-    if (file.status === "added" || file.status === "untracked") return { oldFile: null, newFile };
-    if (file.status === "deleted") return { oldFile, newFile: null };
+    if (status === "added" || status === "untracked") return { oldFile: null, newFile };
+    if (status === "deleted") return { oldFile, newFile: null };
 
     return { oldFile, newFile };
-  }, [file.status, file.originalPath, file.path, original, modified]);
+  }, [status, originalPath, path, original, modified]);
 
   const unchangedFile = original === modified ? files.newFile : null;
   const options = useMemo(
@@ -65,7 +69,7 @@ export function FileDiffViewer({
       <div
         ref={host}
         role="region"
-        aria-label={`Before and after changes to ${file.path}`}
+        aria-label={`Before and after changes to ${path}`}
         tabIndex={0}
         className="min-w-0 overflow-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
       >

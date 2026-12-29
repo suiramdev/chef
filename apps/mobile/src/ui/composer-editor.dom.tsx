@@ -1,14 +1,13 @@
 "use dom";
 
 import "./composer-editor.dom.css";
-import { type ComposerMentionData, ComposerWave } from "@chef/ui/components/composer";
+import type { ComposerMentionData } from "@chef/ui/components/composer";
 import {
   ComposerEditor,
   type ComposerEditorHandle,
   type ComposerEditorValue,
 } from "@chef/ui/components/composer-editor";
 import { ForgeItemIcon, type ForgeItemIconProps } from "@chef/ui/components/forge-item-icon";
-import { FluidProvider } from "@chef/ui/fluid/provider";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
 import bold from "../../assets/fonts/Allo-Bold.ttf";
@@ -16,6 +15,7 @@ import medium from "../../assets/fonts/Allo-Medium.ttf";
 import regular from "../../assets/fonts/Allo-Regular.ttf";
 import semibold from "../../assets/fonts/Allo-SemiBold.ttf";
 import type { MentionQuery } from "../model/prompt";
+import { ComposerEditorDomView } from "./composer-editor.dom-view";
 
 for (const [weight, source] of [
   ["400", regular],
@@ -112,36 +112,27 @@ export default function ComposerEditorDom({
   );
 
   return (
-    <FluidProvider>
-      <div
-        style={{ position: "absolute", inset: 0 }}
-        onClick={(event) => {
-          if (event.target === event.currentTarget) editor.current?.focus();
-        }}
-      >
-        <div
-          ref={box}
-          style={{ paddingLeft: open ? 0 : 32, paddingRight: open ? 0 : 40 }}
-          onFocus={() => void onFocused(true)}
-          onBlur={() => void onFocused(false)}
-        >
-          <ComposerEditor
-            ref={editor}
-            value={draft.value}
-            onChange={(value) => void onChange(revision.current, value)}
-            onTriggerChange={(trigger) =>
-              void onTrigger(trigger && { trigger: trigger.character, query: trigger.query })
-            }
-            renderMentionIcon={picture}
-            placeholder={placeholder}
-            disabled={disabled}
-            busy={wave === "working"}
-            autoFocus={autoFocus}
-            aria-label="Prompt"
-          />
-        </div>
-        <ComposerWave state={wave} />
-      </div>
-    </FluidProvider>
+    <ComposerEditorDomView
+      open={open}
+      wave={wave}
+      boxRef={box}
+      onEmptyClick={() => editor.current?.focus()}
+      onFocused={(focused) => void onFocused(focused)}
+    >
+      <ComposerEditor
+        ref={editor}
+        value={draft.value}
+        onChange={(value) => void onChange(revision.current, value)}
+        onTriggerChange={(trigger) =>
+          void onTrigger(trigger && { trigger: trigger.character, query: trigger.query })
+        }
+        renderMentionIcon={picture}
+        placeholder={placeholder}
+        disabled={disabled}
+        busy={wave === "working"}
+        autoFocus={autoFocus}
+        aria-label="Prompt"
+      />
+    </ComposerEditorDomView>
   );
 }

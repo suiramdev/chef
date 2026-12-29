@@ -22,35 +22,38 @@ import {
 } from "recharts";
 import { expect, userEvent } from "storybook/test";
 
-const visitors = [
-  { month: "January", desktop: 186, mobile: 80 },
-  { month: "February", desktop: 305, mobile: 200 },
-  { month: "March", desktop: 237, mobile: 120 },
-  { month: "April", desktop: 73, mobile: 190 },
-  { month: "May", desktop: 209, mobile: 130 },
-  { month: "June", desktop: 214, mobile: 140 },
-];
+const powers = Array.from({ length: 6 }, (_, index) => {
+  const n = index + 1;
 
-const visitorsConfig = {
-  desktop: { label: "Desktop", color: "var(--chart-1)" },
-  mobile: { label: "Mobile", color: "var(--chart-2)" },
+  return { n: `n = ${n}`, square: n ** 2, cube: n ** 3 };
+});
+
+const powersConfig = {
+  square: { label: "Square", color: "var(--chart-1)" },
+  cube: { label: "Cube", color: "var(--chart-2)" },
 } satisfies ChartConfig;
 
-const browsers = [
-  { browser: "chrome", visitors: 275, fill: "var(--color-chrome)" },
-  { browser: "safari", visitors: 200, fill: "var(--color-safari)" },
-  { browser: "firefox", visitors: 187, fill: "var(--color-firefox)" },
-  { browser: "edge", visitors: 173, fill: "var(--color-edge)" },
-  { browser: "other", visitors: 90, fill: "var(--color-other)" },
-];
+const hundred = Array.from({ length: 100 }, (_, index) => index + 1);
 
-const browsersConfig = {
-  visitors: { label: "Visitors" },
-  chrome: { label: "Chrome", color: "var(--chart-1)" },
-  safari: { label: "Safari", color: "var(--chart-2)" },
-  firefox: { label: "Firefox", color: "var(--chart-3)" },
-  edge: { label: "Edge", color: "var(--chart-4)" },
-  other: { label: "Other", color: "var(--chart-5)" },
+const smallestFactor = (n: number) => [2, 3, 5, 7].find((prime) => n % prime === 0);
+
+const factors = [2, 3, 5, 7, undefined].map((prime) => {
+  const factor = prime === undefined ? "none" : `by${prime}`;
+
+  return {
+    factor,
+    count: hundred.filter((n) => smallestFactor(n) === prime).length,
+    fill: `var(--color-${factor})`,
+  };
+});
+
+const factorsConfig = {
+  count: { label: "Numbers" },
+  by2: { label: "2", color: "var(--chart-1)" },
+  by3: { label: "3", color: "var(--chart-2)" },
+  by5: { label: "5", color: "var(--chart-3)" },
+  by7: { label: "7", color: "var(--chart-4)" },
+  none: { label: "None", color: "var(--chart-5)" },
 } satisfies ChartConfig;
 
 type TooltipArgs = Pick<ComponentProps<typeof ChartTooltipContent>, "indicator" | "hideLabel">;
@@ -84,31 +87,28 @@ const meta = {
     hideLabel: { control: "boolean" },
   },
   render: ({ indicator, hideLabel }: TooltipArgs) => (
-    <ChartFigure
-      title="Monthly visitors"
-      description="Desktop and mobile visitors, January to June."
-    >
-      <ChartContainer config={visitorsConfig} className="h-64 w-lg">
+    <ChartFigure title="Squares and cubes" description="The square and the cube of 1 to 6.">
+      <ChartContainer config={powersConfig} className="h-64 w-lg">
         <BarChart
           accessibilityLayer
-          data={visitors}
-          title="Monthly visitors"
-          desc="Desktop and mobile visitors, January to June."
+          data={powers}
+          title="Squares and cubes"
+          desc="The square and the cube of 1 to 6."
         >
           <CartesianGrid vertical={false} />
           <XAxis
-            dataKey="month"
+            dataKey="n"
             tickLine={false}
             axisLine={false}
             tickMargin={10}
-            tickFormatter={(value: string) => value.slice(0, 3)}
+            tickFormatter={(value: string) => value.slice(4)}
           />
           <ChartTooltip
             content={<ChartTooltipContent indicator={indicator} hideLabel={hideLabel} />}
           />
           <ChartLegend content={<ChartLegendContent />} />
-          <Bar dataKey="desktop" fill="var(--color-desktop)" radius={4} />
-          <Bar dataKey="mobile" fill="var(--color-mobile)" radius={4} />
+          <Bar dataKey="square" fill="var(--color-square)" radius={4} />
+          <Bar dataKey="cube" fill="var(--color-cube)" radius={4} />
         </BarChart>
       </ChartContainer>
     </ChartFigure>
@@ -119,57 +119,60 @@ export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-export const BarVisitors: Story = {
+export const BarPowers: Story = {
   play: async ({ canvas }) => {
-    const chart = canvas.getByRole("application", { name: "Monthly visitors" });
-    await expect(canvas.getByText("Desktop")).toBeVisible();
-    await expect(canvas.getByText("Mobile")).toBeVisible();
-    await expect(canvas.queryByText("February")).not.toBeInTheDocument();
+    const chart = canvas.getByRole("application", { name: "Squares and cubes" });
+    await expect(canvas.getByText("Square")).toBeVisible();
+    await expect(canvas.getByText("Cube")).toBeVisible();
+    await expect(canvas.queryByText("n = 2")).not.toBeInTheDocument();
 
     await userEvent.tab();
     await expect(chart).toHaveFocus();
     await userEvent.keyboard("{ArrowRight}");
-    await expect(await canvas.findByText("February")).toBeVisible();
-    await expect(canvas.getByText("305")).toBeVisible();
-    await expect(canvas.getByText("200")).toBeVisible();
+    await expect(await canvas.findByText("n = 2")).toBeVisible();
+
+    await userEvent.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}{ArrowRight}");
+    await expect(await canvas.findByText("n = 6")).toBeVisible();
+    await expect(canvas.getByText("36")).toBeVisible();
+    await expect(canvas.getByText("216")).toBeVisible();
   },
 };
 
-export const LineVisitors: Story = {
+export const LinePowers: Story = {
   args: { indicator: "line" },
   render: ({ indicator, hideLabel }: TooltipArgs) => (
-    <ChartFigure title="Visitor trend" description="Desktop and mobile visitors, January to June.">
-      <ChartContainer config={visitorsConfig} className="h-64 w-lg">
+    <ChartFigure title="Growth of powers" description="The square and the cube of 1 to 6.">
+      <ChartContainer config={powersConfig} className="h-64 w-lg">
         <LineChart
           accessibilityLayer
-          data={visitors}
+          data={powers}
           margin={{ left: 12, right: 12 }}
-          title="Visitor trend"
-          desc="Desktop and mobile visitors, January to June."
+          title="Growth of powers"
+          desc="The square and the cube of 1 to 6."
         >
           <CartesianGrid vertical={false} />
           <XAxis
-            dataKey="month"
+            dataKey="n"
             tickLine={false}
             axisLine={false}
             tickMargin={8}
-            tickFormatter={(value: string) => value.slice(0, 3)}
+            tickFormatter={(value: string) => value.slice(4)}
           />
           <ChartTooltip
             content={<ChartTooltipContent indicator={indicator} hideLabel={hideLabel} />}
           />
           <ChartLegend content={<ChartLegendContent />} />
           <Line
-            dataKey="desktop"
+            dataKey="square"
             type="monotone"
-            stroke="var(--color-desktop)"
+            stroke="var(--color-square)"
             strokeWidth={2}
             dot={false}
           />
           <Line
-            dataKey="mobile"
+            dataKey="cube"
             type="monotone"
-            stroke="var(--color-mobile)"
+            stroke="var(--color-cube)"
             strokeWidth={2}
             dot={false}
           />
@@ -182,45 +185,42 @@ export const LineVisitors: Story = {
 export const StackedArea: Story = {
   args: { indicator: "dashed" },
   render: ({ indicator, hideLabel }: TooltipArgs) => (
-    <ChartFigure
-      title="Total visitors"
-      description="Stacked desktop and mobile visitors, January to June."
-    >
-      <ChartContainer config={visitorsConfig} className="h-64 w-lg">
+    <ChartFigure title="Sum of powers" description="The square and the cube of 1 to 6, stacked.">
+      <ChartContainer config={powersConfig} className="h-64 w-lg">
         <AreaChart
           accessibilityLayer
-          data={visitors}
+          data={powers}
           margin={{ left: 12, right: 12 }}
-          title="Total visitors"
-          desc="Stacked desktop and mobile visitors, January to June."
+          title="Sum of powers"
+          desc="The square and the cube of 1 to 6, stacked."
         >
           <CartesianGrid vertical={false} />
           <XAxis
-            dataKey="month"
+            dataKey="n"
             tickLine={false}
             axisLine={false}
             tickMargin={8}
-            tickFormatter={(value: string) => value.slice(0, 3)}
+            tickFormatter={(value: string) => value.slice(4)}
           />
           <ChartTooltip
             content={<ChartTooltipContent indicator={indicator} hideLabel={hideLabel} />}
           />
           <ChartLegend content={<ChartLegendContent />} />
           <Area
-            dataKey="mobile"
+            dataKey="cube"
             type="natural"
-            stackId="visitors"
-            fill="var(--color-mobile)"
+            stackId="powers"
+            fill="var(--color-cube)"
             fillOpacity={0.4}
-            stroke="var(--color-mobile)"
+            stroke="var(--color-cube)"
           />
           <Area
-            dataKey="desktop"
+            dataKey="square"
             type="natural"
-            stackId="visitors"
-            fill="var(--color-desktop)"
+            stackId="powers"
+            fill="var(--color-square)"
             fillOpacity={0.4}
-            stroke="var(--color-desktop)"
+            stroke="var(--color-square)"
           />
         </AreaChart>
       </ChartContainer>
@@ -228,25 +228,25 @@ export const StackedArea: Story = {
   ),
 };
 
-export const BrowserShare: Story = {
+export const DivisorShare: Story = {
   args: { hideLabel: true },
   render: ({ indicator, hideLabel }: TooltipArgs) => (
     <ChartFigure
-      title="Visitors by browser"
-      description="Share of visitors per browser, January to June."
+      title="Smallest divisor"
+      description="The numbers from 1 to 100, by the smallest of 2, 3, 5 and 7 that divides them."
     >
-      <ChartContainer config={browsersConfig} className="h-72 w-sm">
+      <ChartContainer config={factorsConfig} className="h-72 w-sm">
         <PieChart
-          title="Visitors by browser"
-          desc="Share of visitors per browser, January to June."
+          title="Smallest divisor"
+          desc="The numbers from 1 to 100, by the smallest of 2, 3, 5 and 7 that divides them."
         >
           <ChartTooltip
             content={
-              <ChartTooltipContent indicator={indicator} hideLabel={hideLabel} nameKey="browser" />
+              <ChartTooltipContent indicator={indicator} hideLabel={hideLabel} nameKey="factor" />
             }
           />
-          <ChartLegend content={<ChartLegendContent nameKey="browser" />} />
-          <Pie data={browsers} dataKey="visitors" nameKey="browser" innerRadius={50} />
+          <ChartLegend content={<ChartLegendContent nameKey="factor" />} />
+          <Pie data={factors} dataKey="count" nameKey="factor" innerRadius={50} />
         </PieChart>
       </ChartContainer>
     </ChartFigure>

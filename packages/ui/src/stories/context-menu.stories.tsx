@@ -140,7 +140,13 @@ export const KeyboardNavigation: Story = {
     const target = canvas.getByText("Right-click this card");
 
     await userEvent.pointer({ keys: "[MouseRight]", target });
-    const menu = within(await page.findByRole("menu"));
+    const popup = await page.findByRole("menu");
+    const menu = within(popup);
+
+    await waitFor(() =>
+      expect(popup.contains(canvasElement.ownerDocument.activeElement)).toBe(true),
+    );
+
     await userEvent.keyboard("{ArrowDown}");
     await waitFor(() => expect(menu.getByRole("menuitem", { name: /Rename/ })).toHaveFocus());
     await userEvent.keyboard("{ArrowDown}");

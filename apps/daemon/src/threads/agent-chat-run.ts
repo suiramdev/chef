@@ -197,6 +197,7 @@ export async function executeChatRun(
           resumeAt: session?.resumeAt ?? null,
           signal: run.controller.signal,
           mcp,
+          credentials: host.credentials?.forAgent(bot.id),
           skills: bot.skills,
           agentManager: agentManagerFor(bot.skills, host.agentManager, bot.id),
           rules: host.rules(run, bot.id),
@@ -233,7 +234,9 @@ export async function executeChatRun(
             .filter(Boolean)
             .join("\n\n"),
           interfaces: interfaces?.interfaces,
-          prompt: `${context}\n${embedGuidance}${chatSection(chat, true)}${attached.section}\n\n${request.reports?.length ? "Mission reports from Chef, not from the user:" : heading}\n${prompt}`,
+          standingContext: `${context}\n${embedGuidance}`,
+          prompt:
+            `${chatSection(chat, true)}${attached.section}\n\n${request.reports?.length ? "Mission reports from Chef, not from the user:" : heading}\n${prompt}`.trimStart(),
           userPrompt: prompt,
           images: attached.images,
         },

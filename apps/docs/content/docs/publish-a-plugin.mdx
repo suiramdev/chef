@@ -1,0 +1,54 @@
+---
+title: Publish a plug-in
+description: Check your plug-in, share it, and list it in the Marketplace.
+---
+
+## Check it
+
+```bash
+npm run check
+```
+
+This checks the types, then compares the plug-in with the version of Chef your `chef-plugin` came with. It names each change that wouldn't work, for example because Chef no longer has that part.
+
+To compare with another version:
+
+```bash
+npx chef-plugin check --chef latest
+npx chef-plugin check --chef 0.4.0
+```
+
+It can't tell whether a change still does the right thing, so try the plug-in in Chef too. Your plug-in also reaches people's phones, where its pages and buttons don't show: check that your errors and your tools' answers make sense without them.
+
+## Choose a license
+
+Your plug-in is yours: pick any license, open source or not. Chef's license doesn't apply to it, even if it contains code from the SDK or its examples. Other code you copy from Chef stays under Chef's license. The [plug-in exception](https://github.com/suiramdev/chef/blob/main/PLUGIN-EXCEPTION.md) has the exact terms.
+
+## Share it on npm
+
+1. In `package.json`, fill in `description`, `license` and `repository`, and raise `version`.
+2. Run `npm publish`. It builds the plug-in first.
+
+People install it with **Add plug-in** and `npm:` followed by its name. Chef offers them each new version you publish.
+
+If a new version adds an interface or a daemon part, that part stays off until they turn it on.
+
+## Share it with Git
+
+Chef doesn't build what it installs, so commit the built files too:
+
+1. Keep the plug-in at the root of the repository.
+2. Run `npm run build`, then commit `dist` with the rest. If your `.gitignore` lists `dist`, remove it.
+
+People install it with **Add plug-in** and the link of the repository. `npm run check` tells you when `dist` isn't built from your latest code.
+
+## List it in the Marketplace
+
+The Marketplace gets its plug-ins from [chef-catalog](https://github.com/suiramdev/chef-catalog). Open a pull request there to propose yours.
+
+## Before you share it
+
+A plug-in runs with the permissions of whoever installs it, so help them trust it:
+
+- Say in the README what it changes, what it saves and which services it sends data to.
+- Keep tokens in `chef.secrets`, not in `chef.storage`.

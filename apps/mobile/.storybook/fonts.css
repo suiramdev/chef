@@ -1,0 +1,19 @@
+@font-face {
+  font-family: "Allo-Regular";
+  src: url("../assets/fonts/Allo-Regular.ttf");
+}
+
+@font-face {
+  font-family: "Allo-Medium";
+  src: url("../assets/fonts/Allo-Medium.ttf");
+}
+
+@font-face {
+  font-family: "Allo-SemiBold";
+  src: url("../assets/fonts/Allo-SemiBold.ttf");
+}
+
+@font-face {
+  font-family: "Allo-Bold";
+  src: url("../assets/fonts/Allo-Bold.ttf");
+}

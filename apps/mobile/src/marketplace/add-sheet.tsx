@@ -1,10 +1,13 @@
-import { skillDescriptionLimit } from "@chef/domain";
+import { isPiPackageSource, skillDescriptionLimit } from "@chef/domain";
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
 
-import { Button, Segmented } from "../ui/controls";
-import { Field } from "../ui/field";
-import { Sheet } from "../ui/sheet";
+import {
+  type ConnectorKind,
+  ConnectorSheetView,
+  PluginSheetView,
+  SkillSheetView,
+  type SkillSource,
+} from "./add-sheet-view";
 import type { Market } from "./use-marketplace";
 
 export type SkillText = {
@@ -13,9 +16,6 @@ export type SkillText = {
   readonly content: string;
 };
 
-type Kind = "source" | "folder" | "write";
-
-const plain = { autoCapitalize: "none", autoCorrect: false } as const;
 const skillName = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export function SkillSheet({
@@ -27,7 +27,7 @@ export function SkillSheet({
   readonly editing?: SkillText;
   readonly onClose: () => void;
 }) {
-  const [kind, setKind] = useState<Kind>(editing ? "write" : "source");
+  const [kind, setKind] = useState<SkillSource>(editing ? "write" : "source");
   const [text, setText] = useState("");
   const [skill, setSkill] = useState<SkillText>(
     editing ?? { name: "", description: "", content: "" },
@@ -57,76 +57,25 @@ export function SkillSheet({
   };
 
   return (
-    <Sheet
-      open
-      title={editing ? `Edit ${editing.name}` : "Add a skill"}
+    <SkillSheetView
+      editing={editing?.name}
+      kind={kind}
+      text={text}
+      name={skill.name}
+      description={skill.description}
+      descriptionLimit={skillDescriptionLimit}
+      content={skill.content}
+      missingNpx={missing}
+      busy={market.pending === "add"}
+      disabled={!valid}
+      onKind={setKind}
+      onText={setText}
+      onName={(name) => setSkill({ ...skill, name })}
+      onDescription={(description) => setSkill({ ...skill, description })}
+      onContent={(content) => setSkill({ ...skill, content })}
+      onSave={() => void save()}
       onClose={onClose}
-      footer={
-        <Button
-          label={editing ? "Save" : "Add"}
-          busy={market.pending === "add"}
-          disabled={!valid}
-          onPress={() => void save()}
-        />
-      }
-    >
-      {editing ? null : (
-        <Segmented
-          value={kind}
-          onChange={setKind}
-          options={[
-            { id: "source", label: "skills.sh or Git" },
-            { id: "folder", label: "Folder" },
-            { id: "write", label: "Write" },
-          ]}
-        />
-      )}
-      <View style={styles.form}>
-        {kind === "write" ? (
-          <>
-            {editing ? null : (
-              <Field
-                label="Name"
-                {...plain}
-                maxLength={64}
-                value={skill.name}
-                onChangeText={(name) => setSkill({ ...skill, name })}
-                placeholder="write-release-notes"
-                help="Small letters, numbers and hyphens."
-              />
-            )}
-            <Field
-              label="Description"
-              value={skill.description}
-              maxLength={skillDescriptionLimit}
-              onChangeText={(description) => setSkill({ ...skill, description })}
-              placeholder="When an agent should use it"
-            />
-            <Field
-              label="Instructions"
-              area
-              value={skill.content}
-              onChangeText={(content) => setSkill({ ...skill, content })}
-              placeholder="Markdown works here"
-            />
-          </>
-        ) : (
-          <Field
-            label={kind === "source" ? "Source" : "Folder on the server"}
-            mono
-            {...plain}
-            value={text}
-            onChangeText={setText}
-            placeholder={kind === "source" ? "owner/repo" : "~/skills/my-skill"}
-            error={
-              kind === "source" && missing
-                ? "This needs npx, which comes with Node.js, on the server."
-                : null
-            }
-          />
-        )}
-      </View>
-    </Sheet>
+    />
   );
 }
 
@@ -141,40 +90,24 @@ export function PluginSheet({
   const value = source.trim();
 
   return (
-    <Sheet
-      open
-      title="Add a plug-in"
-      onClose={onClose}
-      footer={
-        <Button
-          label="Add"
-          busy={market.pending === "add"}
-          disabled={!value || /\s/.test(value)}
-          onPress={() =>
-            void market
-              .run(
-                "add",
-                { type: "install-pi-package", source: value },
-                "pi-extension-catalog",
-                "Plug-in added",
-              )
-              .then((done) => done && onClose())
-          }
-        />
+    <PluginSheetView
+      source={source}
+      startsAtOnce={market.chefPlugins}
+      busy={market.pending === "add"}
+      disabled={!isPiPackageSource(value)}
+      onSource={setSource}
+      onAdd={() =>
+        void market
+          .run(
+            "add",
+            { type: "install-pi-package", source: value },
+            "pi-extension-catalog",
+            "Plug-in added",
+          )
+          .then((done) => done && onClose())
       }
-    >
-      <View style={styles.form}>
-        <Field
-          label="Pi package"
-          mono
-          {...plain}
-          value={source}
-          onChangeText={setSource}
-          placeholder="npm:my-pi-package"
-          help="From npm, Git or a folder on the server. Plug-ins run with full access there, so add only ones you trust."
-        />
-      </View>
-    </Sheet>
+      onClose={onClose}
+    />
   );
 }
 
@@ -185,7 +118,7 @@ export function ConnectorSheet({
   readonly market: Market;
   readonly onClose: () => void;
 }) {
-  const [kind, setKind] = useState<"http" | "stdio">("http");
+  const [kind, setKind] = useState<ConnectorKind>("http");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [address, setAddress] = useState("");
@@ -225,84 +158,25 @@ export function ConnectorSheet({
   };
 
   return (
-    <Sheet
-      open
-      title="Add a connector"
+    <ConnectorSheetView
+      kind={kind}
+      name={name}
+      description={description}
+      address={address}
+      args={args}
+      secretName={secretName}
+      secret={secret}
+      busy={market.pending === "add"}
+      disabled={!valid}
+      onKind={setKind}
+      onName={setName}
+      onDescription={setDescription}
+      onAddress={setAddress}
+      onArgs={setArgs}
+      onSecretName={setSecretName}
+      onSecret={setSecret}
+      onAdd={() => void add()}
       onClose={onClose}
-      footer={
-        <Button
-          label="Add"
-          busy={market.pending === "add"}
-          disabled={!valid}
-          onPress={() => void add()}
-        />
-      }
-    >
-      <Segmented
-        value={kind}
-        onChange={setKind}
-        options={[
-          { id: "http", label: "Address" },
-          { id: "stdio", label: "Command" },
-        ]}
-      />
-      <View style={styles.form}>
-        <Field
-          label="Name"
-          {...plain}
-          maxLength={64}
-          value={name}
-          onChangeText={setName}
-          placeholder="my-server"
-          help="Letters, numbers, - and _."
-        />
-        <Field
-          label="Description"
-          maxLength={512}
-          value={description}
-          onChangeText={setDescription}
-          placeholder="What agents can do with it"
-        />
-        <Field
-          label={kind === "http" ? "Address" : "Command on the server"}
-          mono
-          {...plain}
-          value={address}
-          onChangeText={setAddress}
-          placeholder={kind === "http" ? "https://example.com/mcp" : "npx"}
-        />
-        {kind === "stdio" ? (
-          <Field
-            label="Arguments, one per line"
-            area
-            mono
-            {...plain}
-            value={args}
-            onChangeText={setArgs}
-          />
-        ) : null}
-        <Field
-          label={kind === "http" ? "Header" : "Variable"}
-          mono
-          {...plain}
-          value={secretName}
-          onChangeText={setSecretName}
-          placeholder={kind === "http" ? "Authorization" : "API_KEY"}
-        />
-        {secretName.trim() ? (
-          <Field
-            label="Value"
-            mono
-            {...plain}
-            secureTextEntry
-            value={secret}
-            onChangeText={setSecret}
-            help="It stays on the server and isn’t shown again."
-          />
-        ) : null}
-      </View>
-    </Sheet>
+    />
   );
 }
-
-const styles = StyleSheet.create({ form: { paddingHorizontal: 16, paddingTop: 8, gap: 14 } });

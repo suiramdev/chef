@@ -14,46 +14,50 @@ import {
   defaultAutoEffortCeiling,
   effortLevelOrder,
   modelFallbackLimit,
-  type ProviderAccount,
 } from "@chef/domain";
 import type { AgentAccountProvidersCommand } from "@chef/protocol";
 import { router } from "expo-router";
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
 
-import { themed } from "../../lib/theme";
 import { useNow } from "../../model/clock";
 import { effortText, modelLabel, providerIdOf, useModels } from "../../model/models";
 import { useRemote, useSend } from "../../model/remote";
-import { SwitchRow, useSave } from "../../settings/parts";
+import {
+  AccountRowView,
+  AccountSheet,
+  ModelsView,
+  OrderedModelSheet,
+  OrderedModelView,
+  PolicyRowView,
+  UsageView,
+  UsageWindowView,
+} from "../../screens/settings/models-view";
+import { useSave } from "../../settings/parts";
 import { type LoginTarget, ProviderLoginSheet } from "../../settings/provider-login";
 import { type ServerPage, ServerPageScreen } from "../../settings/server-page";
-import { Button } from "../../ui/controls";
-import { Banner, Empty, Loading, Pill, Problem } from "../../ui/feedback";
-import { Field } from "../../ui/field";
-import { Group, Note, Row, SectionHeader } from "../../ui/list";
+import { Empty } from "../../ui/feedback";
+import { Row } from "../../ui/list";
 import { PickSheet } from "../../ui/pick-sheet";
 import { ProviderLogo } from "../../ui/provider-logo";
-import { Sheet } from "../../ui/sheet";
-import { Txt } from "../../ui/text";
 
-const policies = [
-  {
-    key: "switchAccounts",
-    title: "Switch to the next account",
-    detail: "Same model, next account from the same provider.",
+const policies = ["switchAccounts", "switchModels", "billedLast"] as const;
+
+const modelChoices = {
+  title: {
+    title: "Title model",
+    standard: "Same as first model",
+    setting: "titleModel",
+    command: "set-agent-account-title-model",
   },
-  {
-    key: "switchModels",
-    title: "Then switch to the next model",
-    detail: "Off pauses the conversation until a quota resets.",
+  exploration: {
+    title: "Exploration model",
+    standard: "Same as the agent",
+    setting: "explorationModel",
+    command: "set-agent-account-exploration-model",
   },
-  {
-    key: "billedLast",
-    title: "Keep accounts billed per use for last",
-    detail: "Uses up your plans first, then asks before it spends on an API key.",
-  },
-] as const;
+} as const;
+
+type ModelChoice = keyof typeof modelChoices;
 
 const moved = <Item,>(items: ReadonlyArray<Item>, from: number, to: number) => {
   const next = [...items];
@@ -61,66 +65,6 @@ const moved = <Item,>(items: ReadonlyArray<Item>, from: number, to: number) => {
 
   return next;
 };
-
-function MoveRows({
-  index,
-  count,
-  onMove,
-}: {
-  readonly index: number;
-  readonly count: number;
-  readonly onMove: (to: number) => void;
-}) {
-  return (
-    <>
-      {index > 0 ? <Row title="Use first" icon="star" onPress={() => onMove(0)} /> : null}
-      {index > 1 ? <Row title="Move up" icon="arrow-up" onPress={() => onMove(index - 1)} /> : null}
-      {index < count - 1 ? (
-        <Row title="Move down" icon="arrow-down" onPress={() => onMove(index + 1)} />
-      ) : null}
-    </>
-  );
-}
-
-function Usage({ account, now }: { readonly account: ProviderAccount; readonly now: number }) {
-  const styles = useStyles();
-  const windows = account.usage?.windows ?? [];
-
-  if (windows.length === 0) return null;
-
-  return (
-    <View style={styles.usage}>
-      {windows.map((window) => (
-        <View key={window.label} style={styles.window}>
-          <View style={styles.line}>
-            <Txt variant="small">{window.label}</Txt>
-            <Txt variant="small" tone="mutedForeground">
-              {`${Math.round(window.usedPercent)}% used${
-                window.resetsAt ? `, resets ${clockTime(window.resetsAt, now)}` : ""
-              }`}
-            </Txt>
-          </View>
-          <View style={styles.track}>
-            <View
-              style={[
-                styles.fill,
-                window.usedPercent >= 90 && styles.full,
-                { width: `${Math.min(100, Math.max(0, window.usedPercent))}%` },
-              ]}
-            />
-          </View>
-        </View>
-      ))}
-    </View>
-  );
-}
-
-const accountStates = {
-  ready: null,
-  "used-up": "Used up",
-  "signed-out": "Signed out",
-  paused: "Paused",
-} as const satisfies Record<ProviderAccount["state"], string | null>;
 
 function Models({
   environment,
@@ -145,7 +89,8 @@ function Models({
     readonly account: string;
   } | null>(null);
 
-  const [picking, setPicking] = useState<"fallback" | "title" | "ceiling" | null>(null);
+  const [picking, setPicking] = useState<"fallback" | ModelChoice | "ceiling" | null>(null);
+  const choice = picking === "title" || picking === "exploration" ? modelChoices[picking] : null;
   const [login, setLogin] = useState<LoginTarget | null>(null);
   const [name, setName] = useState("");
   const providers = remote.value?.providers.providers ?? [];
@@ -200,376 +145,291 @@ function Models({
     return done !== null;
   };
 
-  return (
-    <>
-      <SectionHeader title="Model order" />
-      <Group>
-        {order.map((entry, index) => {
-          const route = routes[index];
-          const skipped = !fallbacks.switchModels && index > 0;
+  const usage = account?.usage?.windows ?? [];
 
-          return (
-            <Row
-              key={entry.id}
-              media={<ProviderLogo provider={providerIdOf(entry.id)} />}
-              title={modelLabel(catalog, entry.id)}
-              badge={index === current ? <Pill label="In use" tone="good" /> : undefined}
-              detail={
-                skipped
-                  ? "Not used while switching models is off"
-                  : route && remote.value
-                    ? describeRoute(route, index === current, now)
-                    : undefined
-              }
-              value={entry.auto ? "Auto" : effortText(entry.effort)}
-              tone={remote.value && (skipped || !route?.usable) ? "dim" : "default"}
-              trail={editable ? "forward" : undefined}
-              onPress={editable ? () => setOpenModel(entry.id) : undefined}
-            />
-          );
-        })}
-        {editable && order.length <= modelFallbackLimit ? (
-          <Row
-            icon="add"
-            title={order.length === 0 ? "Choose a first model" : "Add fallback model"}
-            onPress={() => setPicking("fallback")}
-          />
-        ) : null}
-      </Group>
-      <Note>New conversations start with the first model. The others are fallbacks.</Note>
-      <SectionHeader
-        title="Accounts"
-        action={
-          editable ? (
-            <Button
-              label="Refresh usage"
-              size="sm"
-              tone="ghost"
-              busy={pending === "usage"}
-              disabled={busy}
-              onPress={() =>
-                void changeAccounts({ type: "refresh-provider-usage", agentAccountId }, "usage")
-              }
-            />
-          ) : undefined
-        }
-      />
-      {remote.error && !remote.value ? (
-        <Problem message={remote.error} onRetry={() => void remote.refresh()} />
-      ) : !remote.value ? (
-        <Loading label="Loading accounts" />
-      ) : (
-        <Group>
-          {connected.flatMap((entry) =>
-            entry.accounts && entry.accounts.length > 0
-              ? entry.accounts.map((known) => (
-                  <Row
-                    key={known.id}
-                    media={<ProviderLogo provider={entry.id} />}
-                    title={known.name}
-                    badge={
-                      accountStates[known.state] ? (
-                        <Pill label={accountStates[known.state] ?? ""} tone="warn" />
-                      ) : undefined
-                    }
-                    detail={`${entry.name} · ${describeAccount(known)}`}
-                    value={
-                      known.usage?.windows[0]
-                        ? `${Math.round(Math.max(...known.usage.windows.map((window) => window.usedPercent)))}%`
-                        : undefined
-                    }
-                    trail="forward"
-                    onPress={() => {
-                      setOpenAccount({ provider: entry.id, account: known.id });
-                      setName(known.name);
-                    }}
-                  />
-                ))
-              : [
-                  <Row
-                    key={entry.id}
-                    media={<ProviderLogo provider={entry.id} />}
-                    title={entry.name}
-                    detail={`${entry.source ?? "Set outside Chef"}. An account you add here is used instead.`}
-                  />,
-                ],
-          )}
-          {editable ? (
-            <Row icon="add" title="Add an account" onPress={() => setLogin({ kind: "add" })} />
-          ) : null}
-        </Group>
-      )}
-      <SectionHeader title="When a quota runs out" />
-      <Group>
-        {policies.map(({ key, title, detail }) => (
-          <SwitchRow
-            key={key}
-            title={title}
-            detail={detail}
-            value={fallbacks[key]}
-            disabled={!editable}
-            onChange={(value) =>
-              save({
-                type: "set-agent-account-fallbacks",
-                agentAccountId,
-                fallbacks: { ...fallbacks, [key]: value },
-              })
+  const changeAccount = (
+    patch: { readonly name: string } | { readonly paused: boolean },
+    tag: string,
+  ) => {
+    if (account)
+      void changeAccounts(
+        { type: "update-provider-account", agentAccountId, accountId: account.id, ...patch },
+        tag,
+      );
+  };
+
+  return (
+    <ModelsView
+      models={order.map((entry, index) => {
+        const route = routes[index];
+        const skipped = !fallbacks.switchModels && index > 0;
+
+        return (
+          <OrderedModelView
+            key={entry.id}
+            provider={providerIdOf(entry.id)}
+            name={modelLabel(catalog, entry.id)}
+            inUse={index === current}
+            detail={
+              skipped
+                ? "Not used while switching models is off"
+                : route && remote.value
+                  ? describeRoute(route, index === current, now)
+                  : undefined
             }
+            effort={entry.auto ? "Auto" : effortText(entry.effort)}
+            usable={!(remote.value && (skipped || !route?.usable))}
+            onPress={editable ? () => setOpenModel(entry.id) : undefined}
           />
-        ))}
-      </Group>
-      <SectionHeader title="More" />
-      <Group>
-        <Row
-          title="Title model"
-          detail="Names new conversations in the background"
-          value={
-            settings.titleModel ? modelLabel(catalog, settings.titleModel) : "Same as first model"
+        );
+      })}
+      firstModel={order.length === 0}
+      onAddModel={
+        editable && order.length <= modelFallbackLimit ? () => setPicking("fallback") : undefined
+      }
+      editable={editable}
+      refreshing={pending === "usage"}
+      busy={busy}
+      onRefreshUsage={() =>
+        void changeAccounts({ type: "refresh-provider-usage", agentAccountId }, "usage")
+      }
+      problem={remote.value ? null : remote.error}
+      loading={!remote.value}
+      onRetry={() => void remote.refresh()}
+      accounts={connected.flatMap((entry) =>
+        entry.accounts && entry.accounts.length > 0
+          ? entry.accounts.map((known) => (
+              <AccountRowView
+                key={known.id}
+                provider={entry.id}
+                name={known.name}
+                state={known.state}
+                detail={`${entry.name} · ${describeAccount(known)}`}
+                used={
+                  known.usage?.windows[0]
+                    ? Math.max(...known.usage.windows.map((window) => window.usedPercent))
+                    : undefined
+                }
+                onPress={() => {
+                  setOpenAccount({ provider: entry.id, account: known.id });
+                  setName(known.name);
+                }}
+              />
+            ))
+          : [
+              <AccountRowView
+                key={entry.id}
+                provider={entry.id}
+                name={entry.name}
+                detail={`${entry.source ?? "Set outside Chef"}. An account you add here is used instead.`}
+              />,
+            ],
+      )}
+      onAddAccount={() => setLogin({ kind: "add" })}
+      policies={policies.map((policy) => (
+        <PolicyRowView
+          key={policy}
+          policy={policy}
+          value={fallbacks[policy]}
+          editable={editable}
+          onChange={(value) =>
+            save({
+              type: "set-agent-account-fallbacks",
+              agentAccountId,
+              fallbacks: { ...fallbacks, [policy]: value },
+            })
           }
-          trail={editable ? "choose" : undefined}
-          onPress={editable ? () => setPicking("title") : undefined}
         />
-        {catalog.hasClassifier ? (
-          <Row
-            title="Auto effort limit"
-            detail="The highest effort Auto can pick"
-            value={effortLabels[settings.autoEffortCeiling ?? defaultAutoEffortCeiling]}
-            trail={editable ? "choose" : undefined}
-            onPress={editable ? () => setPicking("ceiling") : undefined}
-          />
-        ) : null}
-        <Row
-          title="Models in the picker"
-          value={`${catalog.models.filter((model) => model.enabled).length} of ${plural(catalog.models.length, "model")}`}
-          trail="forward"
-          onPress={() => router.push("/settings/model-list")}
-        />
-      </Group>
-      <Sheet
-        open={item !== undefined}
-        title={modelLabel(catalog, openModel)}
-        onClose={() => setOpenModel(null)}
-      >
-        <Group>
-          <MoveRows
+      ))}
+      titleModel={
+        settings.titleModel ? modelLabel(catalog, settings.titleModel) : modelChoices.title.standard
+      }
+      onTitleModel={() => setPicking("title")}
+      explorationModel={
+        settings.explorationModel
+          ? modelLabel(catalog, settings.explorationModel)
+          : modelChoices.exploration.standard
+      }
+      onExplorationModel={() => setPicking("exploration")}
+      effortLimit={
+        catalog.hasClassifier
+          ? effortLabels[settings.autoEffortCeiling ?? defaultAutoEffortCeiling]
+          : undefined
+      }
+      onEffortLimit={() => setPicking("ceiling")}
+      picker={`${catalog.models.filter((model) => model.enabled).length} of ${plural(catalog.models.length, "model")}`}
+      onPicker={() => router.push("/settings/model-list")}
+      sheets={
+        <>
+          <OrderedModelSheet
+            open={item !== undefined}
+            name={modelLabel(catalog, openModel)}
             index={chosen}
             count={order.length}
+            onClose={() => setOpenModel(null)}
             onMove={(to) => {
               setOpenModel(null);
               void saveOrder(moved(order, chosen, to));
             }}
-          />
-          <Row
-            title="Remove"
-            icon="delete"
-            tone="destructive"
-            onPress={() => {
+            onRemove={() => {
               setOpenModel(null);
               void saveOrder(order.filter((entry) => entry.id !== openModel));
             }}
-          />
-        </Group>
-        {chosenModel && chosenModel.effortLevels.length > 0 ? (
-          <>
-            <SectionHeader title="Effort" />
-            <Group>
-              {[
-                { label: chosen === 0 ? "Default" : "Same effort", effort: null, auto: false },
-                ...(chosen === 0 && catalog.hasClassifier
-                  ? [{ label: "Auto", effort: null, auto: true }]
-                  : []),
-                ...chosenModel.effortLevels.map((effort) => ({
-                  label: effortLabels[effort],
-                  effort,
-                  auto: false,
-                })),
-              ].map(({ label, effort, auto }) => (
-                <Row
-                  key={label}
-                  title={label}
-                  trail={item?.auto === auto && item.effort === effort ? "check" : undefined}
-                  onPress={() => {
-                    setOpenModel(null);
-                    void saveOrder(
-                      order.map((entry) =>
-                        entry.id === openModel ? { ...entry, effort, auto } : entry,
-                      ),
-                    );
-                  }}
-                />
-              ))}
-            </Group>
-          </>
-        ) : null}
-      </Sheet>
-      <Sheet
-        open={account !== undefined}
-        title={account?.name}
-        onClose={() => setOpenAccount(null)}
-      >
-        {account && provider ? (
-          <>
-            {account.state === "signed-out" ? (
-              <View style={sheet.pad}>
-                <Banner
-                  tone="warn"
-                  icon="lock"
-                  title="Signed out"
-                  detail="Chef skips it until you sign in again."
-                />
-              </View>
-            ) : null}
-            <Usage account={account} now={now} />
-            {editable ? (
-              <>
-                <View style={sheet.pad}>
-                  <Field label="Name" value={name} onChangeText={setName} maxLength={64} />
-                  {name.trim() && name.trim() !== account.name ? (
-                    <Button
-                      label="Save name"
-                      size="sm"
-                      busy={pending === "rename"}
-                      onPress={() =>
-                        void changeAccounts(
-                          {
-                            type: "update-provider-account",
-                            agentAccountId,
-                            accountId: account.id,
-                            name: name.trim(),
-                          },
-                          "rename",
-                        )
-                      }
-                    />
-                  ) : null}
-                </View>
-                <Group>
-                  <MoveRows
-                    index={at}
-                    count={accounts.length}
-                    onMove={(to) => {
-                      setOpenAccount(null);
-                      void changeAccounts(
-                        {
-                          type: "order-provider-accounts",
-                          agentAccountId,
-                          providerId: provider.id,
-                          accountIds: moved(
-                            accounts.map((entry) => entry.id),
-                            at,
-                            to,
+            efforts={
+              chosenModel && chosenModel.effortLevels.length > 0
+                ? [
+                    { label: chosen === 0 ? "Default" : "Same effort", effort: null, auto: false },
+                    ...(chosen === 0 && catalog.hasClassifier
+                      ? [{ label: "Auto", effort: null, auto: true }]
+                      : []),
+                    ...chosenModel.effortLevels.map((effort) => ({
+                      label: effortLabels[effort],
+                      effort,
+                      auto: false,
+                    })),
+                  ].map(({ label, effort, auto }) => (
+                    <Row
+                      key={label}
+                      title={label}
+                      trail={item?.auto === auto && item.effort === effort ? "check" : undefined}
+                      onPress={() => {
+                        setOpenModel(null);
+                        void saveOrder(
+                          order.map((entry) =>
+                            entry.id === openModel ? { ...entry, effort, auto } : entry,
                           ),
-                        },
-                        "order",
-                      );
-                    }}
-                  />
-                  <Row
-                    title={account.method === "api_key" ? "Enter a new key" : "Sign in again"}
-                    icon="lock"
-                    onPress={() => {
-                      setOpenAccount(null);
-                      setLogin({ kind: "sign-in", provider, account });
-                    }}
-                  />
-                  <Row
-                    title={account.state === "paused" ? "Resume" : "Pause"}
-                    icon={account.state === "paused" ? "progress" : "stop-circle"}
-                    onPress={() => {
-                      setOpenAccount(null);
-                      void changeAccounts(
-                        {
-                          type: "update-provider-account",
-                          agentAccountId,
-                          accountId: account.id,
-                          paused: account.state !== "paused",
-                        },
-                        "pause",
-                      );
-                    }}
-                  />
-                  <Row
-                    title="Remove account"
-                    detail="Chef forgets it. The account itself isn’t affected."
-                    icon="delete"
-                    tone="destructive"
-                    onPress={() => {
-                      setOpenAccount(null);
-                      void changeAccounts(
-                        {
-                          type: "sign-out-agent-account-provider",
-                          agentAccountId,
-                          providerId: provider.id,
-                          accountId: account.id,
-                        },
-                        "remove",
-                      );
-                    }}
-                  />
-                </Group>
-              </>
-            ) : null}
-          </>
-        ) : null}
-      </Sheet>
-      <PickSheet<string | null>
-        open={picking === "fallback" || picking === "title"}
-        title={picking === "title" ? "Title model" : "Add a model"}
-        search="Search models"
-        value={picking === "title" ? settings.titleModel : undefined}
-        options={[
-          ...(picking === "title" ? [{ value: null, label: "Same as first model" }] : []),
-          ...catalog.models
-            .filter(
-              (model) =>
-                model.enabled &&
-                (picking === "title" || !order.some((entry) => entry.id === model.id)),
-            )
-            .map((model) => ({
-              value: model.id,
-              label: model.name,
-              detail: model.id,
-              media: <ProviderLogo provider={providerIdOf(model.id)} />,
-            })),
-        ]}
-        empty={catalog.error ?? "No models. Add an account first."}
-        onClose={() => setPicking(null)}
-        onPick={(id) => {
-          const titles = picking === "title";
-          setPicking(null);
+                        );
+                      }}
+                    />
+                  ))
+                : null
+            }
+          />
+          <AccountSheet
+            open={account !== undefined}
+            account={account?.name}
+            name={name}
+            state={account?.state}
+            method={account?.method}
+            editable={editable}
+            index={at}
+            count={accounts.length}
+            renaming={pending === "rename"}
+            usage={
+              usage.length === 0 ? null : (
+                <UsageView>
+                  {usage.map((window) => (
+                    <UsageWindowView
+                      key={window.label}
+                      label={window.label}
+                      used={window.usedPercent}
+                      resets={window.resetsAt ? clockTime(window.resetsAt, now) : null}
+                    />
+                  ))}
+                </UsageView>
+              )
+            }
+            onName={setName}
+            onClose={() => setOpenAccount(null)}
+            onSaveName={() => changeAccount({ name: name.trim() }, "rename")}
+            onMove={(to) => {
+              if (!provider) return;
+              setOpenAccount(null);
+              void changeAccounts(
+                {
+                  type: "order-provider-accounts",
+                  agentAccountId,
+                  providerId: provider.id,
+                  accountIds: moved(
+                    accounts.map((entry) => entry.id),
+                    at,
+                    to,
+                  ),
+                },
+                "order",
+              );
+            }}
+            onSignIn={() => {
+              if (!provider || !account) return;
+              setOpenAccount(null);
+              setLogin({ kind: "sign-in", provider, account });
+            }}
+            onPause={() => {
+              setOpenAccount(null);
+              changeAccount({ paused: account?.state !== "paused" }, "pause");
+            }}
+            onRemove={() => {
+              if (!provider || !account) return;
+              setOpenAccount(null);
+              void changeAccounts(
+                {
+                  type: "sign-out-agent-account-provider",
+                  agentAccountId,
+                  providerId: provider.id,
+                  accountId: account.id,
+                },
+                "remove",
+              );
+            }}
+          />
+          <PickSheet<string | null>
+            open={picking === "fallback" || choice !== null}
+            title={choice?.title ?? "Add a model"}
+            search="Search models"
+            value={choice ? (settings[choice.setting] ?? null) : undefined}
+            options={[
+              ...(choice ? [{ value: null, label: choice.standard }] : []),
+              ...catalog.models
+                .filter(
+                  (model) =>
+                    model.enabled &&
+                    (choice !== null || !order.some((entry) => entry.id === model.id)),
+                )
+                .map((model) => ({
+                  value: model.id,
+                  label: model.name,
+                  detail: model.id,
+                  media: <ProviderLogo provider={providerIdOf(model.id)} />,
+                })),
+            ]}
+            empty={catalog.error ?? "No models. Add an account first."}
+            onClose={() => setPicking(null)}
+            onPick={(id) => {
+              setPicking(null);
 
-          if (titles)
-            void save({ type: "set-agent-account-title-model", agentAccountId, model: id });
-          else if (id) void saveOrder([...order, { id, effort: null, auto: false }]);
-        }}
-      />
-      <PickSheet
-        open={picking === "ceiling"}
-        title="Auto effort limit"
-        value={settings.autoEffortCeiling ?? defaultAutoEffortCeiling}
-        options={ceilings.map((level) => ({ value: level, label: effortLabels[level] }))}
-        onClose={() => setPicking(null)}
-        onPick={(ceiling) => {
-          setPicking(null);
-          void save({ type: "set-agent-account-auto-effort-ceiling", agentAccountId, ceiling });
-        }}
-      />
-      {login ? (
-        <ProviderLoginSheet
-          environmentKey={environment.key}
-          agentAccountId={agentAccountId}
-          providers={providers}
-          target={login}
-          onClose={(changed) => {
-            setLogin(null);
+              if (choice) void save({ type: choice.command, agentAccountId, model: id });
+              else if (id) void saveOrder([...order, { id, effort: null, auto: false }]);
+            }}
+          />
+          <PickSheet
+            open={picking === "ceiling"}
+            title="Auto effort limit"
+            value={settings.autoEffortCeiling ?? defaultAutoEffortCeiling}
+            options={ceilings.map((level) => ({ value: level, label: effortLabels[level] }))}
+            onClose={() => setPicking(null)}
+            onPick={(ceiling) => {
+              setPicking(null);
+              void save({ type: "set-agent-account-auto-effort-ceiling", agentAccountId, ceiling });
+            }}
+          />
+          {login ? (
+            <ProviderLoginSheet
+              environmentKey={environment.key}
+              agentAccountId={agentAccountId}
+              providers={providers}
+              target={login}
+              onClose={(changed) => {
+                setLogin(null);
 
-            if (!changed) return;
-            void remote.refresh();
-            void catalog.refresh();
-          }}
-        />
-      ) : null}
-    </>
+                if (!changed) return;
+                void remote.refresh();
+                void catalog.refresh();
+              }}
+            />
+          ) : null}
+        </>
+      }
+    />
   );
 }
 
@@ -591,16 +451,3 @@ export default function ModelsScreen() {
     </ServerPageScreen>
   );
 }
-
-const sheet = StyleSheet.create({ pad: { paddingHorizontal: 16, paddingBottom: 14, gap: 10 } });
-
-const useStyles = themed((colors) =>
-  StyleSheet.create({
-    usage: { paddingHorizontal: 20, paddingBottom: 16, gap: 12 },
-    window: { gap: 5 },
-    line: { flexDirection: "row", justifyContent: "space-between", gap: 12 },
-    track: { height: 6, borderRadius: 3, backgroundColor: colors.active, overflow: "hidden" },
-    fill: { height: 6, borderRadius: 3, backgroundColor: colors.accent },
-    full: { backgroundColor: colors.warning },
-  }),
-);

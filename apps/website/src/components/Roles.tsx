@@ -2,9 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { exampleAgents } from "../lib/example-agents";
-
-import shared from "../styles/shared.module.css";
-import styles from "./Roles.module.css";
+import { RolePickView, RolesView } from "./RolesView";
 
 const turnEveryMs = 3200;
 
@@ -83,63 +81,29 @@ export function Roles() {
   }, [chosen, held, onScreen, shown]);
 
   return (
-    <section className={`${shared.wrap} ${shared.section}`}>
-      <h2>One hat, any job</h2>
-      <p className={`${shared.lead} ${styles.intro}`}>
-        Tell Recruiter what you need. It asks a question or two, then makes an agent with its own
-        name, job and look.
-      </p>
-      <div ref={showcase} className={styles.showcase}>
-        <div className={styles.stage} data-color={agent.color}>
-          <p ref={role} className={styles.role}>
-            {agent.name}
-          </p>
-          <div className={styles.brief}>
-            <p className={`${shared.note} ${styles.briefLabel}`}>You tell Recruiter</p>
-            <p ref={request} className={shared.lead}>
-              “{agent.request}”
-            </p>
-          </div>
-          <img
-            ref={cook}
-            className={styles.cook}
-            loading="lazy"
-            src={agent.picture}
-            width="640"
-            height="640"
-            alt=""
-          />
-        </div>
-        <div
-          className={styles.picks}
-          role="group"
-          aria-label="Example agents"
-          onPointerEnter={() => setHeld(true)}
-          onPointerLeave={() => setHeld(false)}
-          onFocus={() => setHeld(true)}
-          onBlur={() => setHeld(false)}
-        >
-          {exampleAgents.map(({ name, thumbnail }, index) => (
-            <button
-              key={name}
-              type="button"
-              className={styles.pick}
-              aria-pressed={index === shown}
-              onClick={() => {
-                setChosen(true);
-                void show(index);
-              }}
-            >
-              <img className={styles.thumbnail} src={thumbnail} width="52" height="52" alt="" />
-              <span className={styles.pickName}>{name}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-      <p className={styles.examples}>
-        These five are examples. Yours can be anything. Correct an agent in its chat, and it
-        remembers.
-      </p>
-    </section>
+    <RolesView
+      name={agent.name}
+      request={agent.request}
+      color={agent.color}
+      picture={agent.picture}
+      onHold={setHeld}
+      showcaseRef={showcase}
+      roleRef={role}
+      requestRef={request}
+      cookRef={cook}
+    >
+      {exampleAgents.map(({ name, thumbnail }, index) => (
+        <RolePickView
+          key={name}
+          name={name}
+          thumbnail={thumbnail}
+          shown={index === shown}
+          onPick={() => {
+            setChosen(true);
+            void show(index);
+          }}
+        />
+      ))}
+    </RolesView>
   );
 }

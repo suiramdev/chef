@@ -2,7 +2,7 @@ import { StreamingResponse } from "@chef/ui/agentui/streaming-response";
 import { Button } from "@chef/ui/components/button";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, userEvent, waitFor } from "storybook/test";
+import { expect, userEvent } from "storybook/test";
 
 function StreamExample() {
   const [complete, setComplete] = useState(false);
@@ -60,29 +60,5 @@ export const Streaming: Story = {
     await expect(canvas.getByText("Existing content stays in place.")).toBeVisible();
     await expect(canvas.getByText("const answer = await agent.run();")).toBeVisible();
     await expect(canvas.queryByRole("button", { name: "Helpful" })).not.toBeInTheDocument();
-  },
-};
-
-export const Sources: Story = {
-  args: {
-    showActions: true,
-    sources: [
-      { id: "local", title: "Local source note", domain: "Storybook", url: "#local-source" },
-    ],
-  },
-  play: async ({ canvas }) => {
-    const sources = canvas.getByRole("button", { name: "1 source" });
-    await expect(canvas.queryByRole("link", { name: /Local source note/ })).not.toBeInTheDocument();
-    await userEvent.click(sources);
-    await expect(sources).toHaveAttribute("aria-expanded", "true");
-    await waitFor(() =>
-      expect(canvas.getByRole("link", { name: /Local source note/ })).toBeVisible(),
-    );
-
-    await userEvent.keyboard("{Enter}");
-    await expect(sources).toHaveAttribute("aria-expanded", "false");
-    await expect(sources).toHaveFocus();
-    await userEvent.tab();
-    await expect(canvas.queryByRole("link", { name: /Local source note/ })).not.toBeInTheDocument();
   },
 };

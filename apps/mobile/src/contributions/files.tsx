@@ -2,26 +2,24 @@ import { forgeItemTarget } from "@chef/client-runtime/forge-item-id";
 import { type PatchLine, patchLines } from "@chef/client-runtime/patch-lines";
 import type { ForgeItemDetail, ForgeItemFile } from "@chef/domain";
 import { Fragment, useMemo, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
 
-import { themed } from "../lib/theme";
 import type { EnvironmentView } from "../model/environments";
 import { useRemote } from "../model/remote";
 import { allows } from "../model/use-environments";
-import { Button, IconButton, Segmented } from "../ui/controls";
-import { DiffLines, LineCount } from "../ui/diff-lines";
-import { Empty, Loading, Problem } from "../ui/feedback";
-import { Field } from "../ui/field";
-import { Icon } from "../ui/icon";
-import { Note } from "../ui/list";
-import { Markdown } from "../ui/markdown";
-import { Sheet } from "../ui/sheet";
-import { Txt } from "../ui/text";
+import { DiffLines } from "../ui/diff-lines";
 import { toast } from "../ui/toast";
 import { ReviewThread, type Thread } from "./conversation";
+import {
+  DraftNoteView,
+  FileSectionView,
+  FilesStatusView,
+  FilesView,
+  LineCommentView,
+  LineNotesView,
+  ReviewSheetView,
+  type Verdict,
+} from "./files-view";
 import { changeReview, type ItemActions, type ReviewDraft, useReview, useViewed } from "./forge";
-
-type Verdict = "comment" | "approve" | "request-changes";
 
 const automaticLines = 300;
 
@@ -51,7 +49,6 @@ function FileSection({
   readonly onLine?: (line: PatchLine) => void;
   readonly onDraft: (draft: ReviewDraft) => void;
 }) {
-  const styles = useStyles();
   const [open, setOpen] = useState(!viewed && file.additions + file.deletions <= automaticLines);
 
   const lines = useMemo(() => (open && file.patch ? patchLines(file.patch) : []), [file, open]);
@@ -68,66 +65,33 @@ function FileSection({
     if (said.length + mine.length === 0) return null;
 
     return (
-      <View style={styles.notes}>
+      <LineNotesView>
         {said.map((thread) => (
           <ReviewThread key={thread.id} thread={thread} item={item} now={now} showCode={false} />
         ))}
         {mine.map((draft) => (
-          <Pressable
-            key={draft.id}
-            accessibilityRole="button"
-            accessibilityHint="Edit or remove this comment"
-            onPress={() => onDraft(draft)}
-            style={styles.draft}
-          >
-            <Txt variant="caption" tone="modified">
-              Not sent yet
-            </Txt>
-            <Markdown text={draft.body} />
-          </Pressable>
+          <DraftNoteView key={draft.id} body={draft.body} onPress={() => onDraft(draft)} />
         ))}
-      </View>
+      </LineNotesView>
     );
   };
 
   return (
-    <View style={styles.file}>
-      <View style={styles.head}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ expanded: open }}
-          onPress={() => setOpen(!open)}
-          style={styles.name}
-        >
-          <Icon icon={open ? "disclosure" : "forward"} size={16} tone="mutedForeground" />
-          <View style={styles.fill}>
-            <Txt variant="label" numberOfLines={1}>
-              {file.path.split("/").at(-1)}
-            </Txt>
-            <Txt variant="caption" tone="mutedForeground" numberOfLines={1} ellipsizeMode="head">
-              {file.originalPath && file.originalPath !== file.path
-                ? `${file.originalPath} → ${file.path}`
-                : file.path}
-            </Txt>
-          </View>
-          <LineCount additions={file.additions} deletions={file.deletions} />
-        </Pressable>
-        <IconButton
-          icon={viewed ? "checkbox" : "check"}
-          label={viewed ? "Mark as not viewed" : "Mark as viewed"}
-          ink={viewed ? "added" : "mutedForeground"}
-          onPress={() => {
-            setOpen(viewed);
-            onViewed();
-          }}
-        />
-      </View>
-      {!open ? null : file.patch ? (
-        <DiffLines lines={lines} onLine={onLine} under={notes} />
-      ) : (
-        <Note>This diff is too large to show, or the file isn’t text.</Note>
-      )}
-    </View>
+    <FileSectionView
+      path={file.path}
+      originalPath={file.originalPath}
+      additions={file.additions}
+      deletions={file.deletions}
+      open={open}
+      viewed={viewed}
+      onToggle={() => setOpen(!open)}
+      onViewed={() => {
+        setOpen(viewed);
+        onViewed();
+      }}
+    >
+      {file.patch ? <DiffLines lines={lines} onLine={onLine} under={notes} /> : undefined}
+    </FileSectionView>
   );
 }
 
@@ -146,7 +110,6 @@ export function Files({
   readonly itemId: string;
   readonly now: number;
 }) {
-  const styles = useStyles();
   const drafts = useReview(itemId);
   const viewed = useViewed(itemId);
   const [editing, setEditing] = useState<ReviewDraft | null>(null);
@@ -158,13 +121,19 @@ export function Files({
     { timeoutMs: 60_000, refreshOn: pullRequest.headCommit },
   );
 
-  if (remote.error && !remote.value)
-    return <Problem message={remote.error} onRetry={() => void remote.refresh()} />;
+  if (!remote.value)
+    return (
+      <FilesStatusView
+        state={remote.error ? "failed" : "loading"}
+        error={remote.error}
+        onRetry={() => void remote.refresh()}
+      />
+    );
 
-  if (!remote.value) return <Loading label="Reading the files" />;
   const { files, truncated } = remote.value;
 
-  if (files.length === 0) return <Empty icon="files" title="No files changed" />;
+  if (files.length === 0)
+    return <FilesStatusView state="empty" onRetry={() => void remote.refresh()} />;
 
   const threads = detail.timeline.filter((entry): entry is Thread => entry.type === "thread");
   const reviews = allows(environment, "git") && detail.viewer.canComment && detail.state === "open";
@@ -176,93 +145,66 @@ export function Files({
   };
 
   return (
-    <View>
-      <Note>
-        {[
-          `${files.filter((file) => viewed.paths.has(file.path)).length} of ${files.length} viewed`,
-          reviews ? "Touch a line to comment on it" : null,
-        ]
-          .filter(Boolean)
-          .join(" · ")}
-      </Note>
-      <View style={styles.list}>
-        {files.map((file) => (
-          <Fragment key={file.path}>
-            <FileSection
-              file={file}
-              threads={threads.filter((thread) => thread.path === file.path)}
-              drafts={drafts.filter((draft) => draft.path === file.path)}
-              item={item}
-              now={now}
-              viewed={viewed.paths.has(file.path)}
-              onViewed={() => viewed.toggle(file.path)}
-              onDraft={edit}
-              onLine={
-                reviews
-                  ? (line) =>
-                      edit({
-                        id: globalThis.crypto.randomUUID(),
-                        headCommit: pullRequest.headCommit,
-                        path: file.path,
-                        originalPath: file.originalPath,
-                        side: line.kind === "removed" ? "old" : "new",
-                        line: line.kind === "removed" ? line.oldNumber : line.newNumber,
-                        otherLine: line.kind === "context" ? line.oldNumber : null,
-                        body: "",
-                      })
-                  : undefined
-              }
-            />
-          </Fragment>
-        ))}
-      </View>
-      {truncated ? <Note>The rest of the files are only on the website.</Note> : null}
-      <Sheet
-        open={editing !== null}
-        title={editing ? `Line ${editing.line}` : undefined}
-        onClose={() => setEditing(null)}
-        footer={
-          <>
-            <Button
-              label={saved ? "Save" : "Add to review"}
-              disabled={!text.trim()}
-              onPress={() => {
-                if (editing)
-                  changeReview(itemId, (current) => [
-                    ...current.filter((draft) => draft.id !== editing.id),
-                    { ...editing, body: text.trim() },
-                  ]);
+    <FilesView
+      count={files.length}
+      viewed={files.filter((file) => viewed.paths.has(file.path)).length}
+      reviews={reviews}
+      truncated={truncated}
+      sheet={
+        <LineCommentView
+          open={editing !== null}
+          line={editing?.line}
+          text={text}
+          saved={saved}
+          onText={setText}
+          onClose={() => setEditing(null)}
+          onSave={() => {
+            if (editing)
+              changeReview(itemId, (current) => [
+                ...current.filter((draft) => draft.id !== editing.id),
+                { ...editing, body: text.trim() },
+              ]);
 
-                setEditing(null);
-              }}
-            />
-            {saved ? (
-              <Button
-                label="Remove"
-                tone="destructive"
-                onPress={() => {
-                  changeReview(itemId, (current) =>
-                    current.filter((draft) => draft.id !== editing?.id),
-                  );
+            setEditing(null);
+          }}
+          onRemove={() => {
+            changeReview(itemId, (current) => current.filter((draft) => draft.id !== editing?.id));
 
-                  setEditing(null);
-                }}
-              />
-            ) : null}
-          </>
-        }
-      >
-        <View style={styles.form}>
-          <Field
-            area
-            autoFocus
-            value={text}
-            onChangeText={setText}
-            placeholder="Comment on this line"
+            setEditing(null);
+          }}
+        />
+      }
+    >
+      {files.map((file) => (
+        <Fragment key={file.path}>
+          <FileSection
+            file={file}
+            threads={threads.filter((thread) => thread.path === file.path)}
+            drafts={drafts.filter((draft) => draft.path === file.path)}
+            item={item}
+            now={now}
+            viewed={viewed.paths.has(file.path)}
+            onViewed={() => viewed.toggle(file.path)}
+            onDraft={edit}
+            onLine={
+              reviews
+                ? (line) =>
+                    edit({
+                      id: globalThis.crypto.randomUUID(),
+                      headCommit: pullRequest.headCommit,
+                      path: file.path,
+                      originalPath: file.originalPath,
+                      side: line.kind === "removed" ? "old" : "new",
+                      line: line.kind === "removed" ? line.oldNumber : line.newNumber,
+                      otherLine: line.kind === "context" ? line.oldNumber : null,
+                      body: "",
+                    })
+                : undefined
+            }
           />
-        </View>
-      </Sheet>
-    </View>
+        </Fragment>
+      ))}
+    </FilesView>
   );
 }
 
@@ -281,7 +223,6 @@ export function ReviewSheet({
   readonly item: ItemActions;
   readonly itemId: string;
 }) {
-  const styles = useStyles();
   const drafts = useReview(itemId);
   const [verdict, setVerdict] = useState<Verdict>("comment");
   const [summary, setSummary] = useState("");
@@ -314,79 +255,18 @@ export function ReviewSheet({
   };
 
   return (
-    <Sheet
+    <ReviewSheetView
       open={open}
-      title="Finish review"
+      verdict={verdict}
+      own={own}
+      comments={drafts.length}
+      summary={summary}
+      sending={item.pending === "review"}
+      disabled={empty || item.busy}
+      onVerdict={setVerdict}
+      onSummary={setSummary}
+      onSend={() => void send()}
       onClose={onClose}
-      footer={
-        <Button
-          label={
-            { comment: "Send comments", approve: "Approve", "request-changes": "Request changes" }[
-              chosen
-            ]
-          }
-          busy={item.pending === "review"}
-          disabled={empty || item.busy}
-          onPress={() => void send()}
-        />
-      }
-    >
-      {own ? null : (
-        <Segmented
-          value={verdict}
-          onChange={setVerdict}
-          options={[
-            { id: "comment", label: "Comment" },
-            { id: "approve", label: "Approve" },
-            { id: "request-changes", label: "Changes" },
-          ]}
-        />
-      )}
-      <View style={styles.form}>
-        <Field
-          area
-          label="Summary"
-          value={summary}
-          onChangeText={setSummary}
-          placeholder="What should the author know?"
-          help={
-            drafts.length > 0
-              ? `${drafts.length === 1 ? "1 line comment goes" : `${drafts.length} line comments go`} with it.`
-              : own
-                ? "You can’t approve your own work."
-                : undefined
-          }
-        />
-      </View>
-    </Sheet>
+    />
   );
 }
-
-const useStyles = themed((colors) =>
-  StyleSheet.create({
-    list: { gap: 10, paddingTop: 10 },
-    file: { borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.border },
-    head: { flexDirection: "row", alignItems: "center", paddingRight: 6 },
-    name: {
-      flex: 1,
-      minWidth: 0,
-      minHeight: 52,
-      paddingLeft: 14,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 9,
-    },
-    fill: { flex: 1, minWidth: 0 },
-    notes: { paddingVertical: 10, gap: 8, backgroundColor: colors.background },
-    draft: {
-      marginHorizontal: 16,
-      padding: 12,
-      gap: 4,
-      borderRadius: 14,
-      borderWidth: 1,
-      borderStyle: "dashed",
-      borderColor: colors.border,
-    },
-    form: { paddingHorizontal: 16, paddingTop: 6 },
-  }),
-);

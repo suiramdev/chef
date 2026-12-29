@@ -16,13 +16,54 @@ import { IconGuardrail } from "@pixilui/icons/react/guardrail";
 import { IconKnowledge } from "@pixilui/icons/react/knowledge";
 import { IconSettings } from "@pixilui/icons/react/settings";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import type { ComponentProps, ReactNode } from "react";
 import { expect, userEvent } from "storybook/test";
 
-const members = [
-  { initials: "AM", name: "Alex Morgan", email: "alex@example.com", role: "Owner" },
-  { initials: "JL", name: "Jordan Lee", email: "jordan@example.com", role: "Editor" },
-  { initials: "RK", name: "Riley Kim", email: "riley@example.com", role: "Viewer" },
-];
+function Member({
+  initials,
+  name,
+  email,
+  role,
+  ...args
+}: Pick<ComponentProps<typeof Item>, "variant" | "size"> & {
+  initials: string;
+  name: string;
+  email: string;
+  role: string;
+}) {
+  return (
+    <Item {...args} role="listitem">
+      <ItemMedia>
+        <Avatar>
+          <AvatarFallback>{initials}</AvatarFallback>
+        </Avatar>
+      </ItemMedia>
+      <ItemContent>
+        <ItemTitle>{name}</ItemTitle>
+        <ItemDescription>{email}</ItemDescription>
+      </ItemContent>
+      <ItemActions>
+        <Badge variant="secondary">{role}</Badge>
+      </ItemActions>
+    </Item>
+  );
+}
+
+function SettingsLink({ href, title, icon }: { href: string; title: string; icon: ReactNode }) {
+  return (
+    <div role="listitem">
+      <Item size="sm" render={<a href={href} />}>
+        <ItemMedia variant="icon">{icon}</ItemMedia>
+        <ItemContent>
+          <ItemTitle>{title}</ItemTitle>
+        </ItemContent>
+        <ItemActions>
+          <IconForward className="size-4" />
+        </ItemActions>
+      </Item>
+    </div>
+  );
+}
 
 const meta = {
   title: "Primitives/Item",
@@ -33,24 +74,32 @@ const meta = {
     size: { control: "select", options: ["default", "sm", "xs"] },
     render: { control: false },
   },
-  render: (args) => (
+  render: ({ variant, size }) => (
     <ItemGroup aria-label="Team members" className="w-md">
-      {members.map((member) => (
-        <Item key={member.email} {...args} role="listitem">
-          <ItemMedia>
-            <Avatar>
-              <AvatarFallback>{member.initials}</AvatarFallback>
-            </Avatar>
-          </ItemMedia>
-          <ItemContent>
-            <ItemTitle>{member.name}</ItemTitle>
-            <ItemDescription>{member.email}</ItemDescription>
-          </ItemContent>
-          <ItemActions>
-            <Badge variant="secondary">{member.role}</Badge>
-          </ItemActions>
-        </Item>
-      ))}
+      <Member
+        variant={variant}
+        size={size}
+        initials="AM"
+        name="Alex Morgan"
+        email="alex@example.com"
+        role="Owner"
+      />
+      <Member
+        variant={variant}
+        size={size}
+        initials="JL"
+        name="Jordan Lee"
+        email="jordan@example.com"
+        role="Editor"
+      />
+      <Member
+        variant={variant}
+        size={size}
+        initials="RK"
+        name="Riley Kim"
+        email="riley@example.com"
+        role="Viewer"
+      />
     </ItemGroup>
   ),
 } satisfies Meta<typeof Item>;
@@ -124,35 +173,17 @@ export const Links: Story = {
   ),
 };
 
-const sections = [
-  { href: "#general", title: "General", icon: IconSettings },
-  { href: "#security", title: "Security", icon: IconGuardrail },
-  { href: "#storage", title: "Storage", icon: IconKnowledge },
-];
-
 export const NavigationGroup: Story = {
   render: () => (
     <ItemGroup aria-label="Settings" className="w-md">
-      {sections.map(({ href, title, icon: Icon }) => (
-        <div key={href} role="listitem">
-          <Item size="sm" render={<a href={href} />}>
-            <ItemMedia variant="icon">
-              <Icon />
-            </ItemMedia>
-            <ItemContent>
-              <ItemTitle>{title}</ItemTitle>
-            </ItemContent>
-            <ItemActions>
-              <IconForward className="size-4" />
-            </ItemActions>
-          </Item>
-        </div>
-      ))}
+      <SettingsLink href="#general" title="General" icon={<IconSettings />} />
+      <SettingsLink href="#security" title="Security" icon={<IconGuardrail />} />
+      <SettingsLink href="#storage" title="Storage" icon={<IconKnowledge />} />
     </ItemGroup>
   ),
   play: async ({ canvas }) => {
     const list = canvas.getByRole("list", { name: "Settings" });
-    await expect(canvas.getAllByRole("listitem")).toHaveLength(sections.length);
+    await expect(canvas.getAllByRole("listitem")).toHaveLength(3);
     const links = canvas.getAllByRole("link");
     await userEvent.hover(links[1]!);
     await userEvent.tab();

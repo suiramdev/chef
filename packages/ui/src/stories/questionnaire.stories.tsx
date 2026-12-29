@@ -19,22 +19,6 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState, type ComponentProps } from "react";
 import { expect, userEvent, waitFor } from "storybook/test";
 
-const themes = [
-  { value: "light", label: "Light", description: "Bright surfaces for daytime work" },
-  { value: "dark", label: "Dark", description: "Easier on the eyes at night" },
-  { value: "system", label: "System", description: "Follow the operating system" },
-];
-
-const features = [
-  { value: "notifications", label: "Notifications" },
-  { value: "shortcuts", label: "Keyboard shortcuts" },
-  { value: "sync", label: "Sync across devices" },
-];
-
-const labels: Record<string, string> = Object.fromEntries(
-  [...themes, ...features].map((option) => [option.value, option.label]),
-);
-
 type SurveyProps = Pick<ComponentProps<typeof Questionnaire>, "shortcuts">;
 
 function PreferencesSurvey({ shortcuts }: SurveyProps) {
@@ -48,11 +32,11 @@ function PreferencesSurvey({ shortcuts }: SurveyProps) {
           event.preventDefault();
           const data = new FormData(event.currentTarget);
           const theme = data.get("theme");
-          const picked = data.getAll("features").map((value) => labels[String(value)]);
+          const picked = data.getAll("features");
           const nickname = data.get("nickname");
           setResult(
             [
-              `Theme: ${theme ? labels[String(theme)] : "skipped"}`,
+              `Theme: ${theme ? String(theme) : "skipped"}`,
               `Features: ${picked.length ? picked.join(", ") : "skipped"}`,
               `Nickname: ${nickname ? String(nickname) : "skipped"}`,
             ].join(" · "),
@@ -64,23 +48,35 @@ function PreferencesSurvey({ shortcuts }: SurveyProps) {
           <QuestionnaireTitle>Which theme do you prefer?</QuestionnaireTitle>
           <QuestionnaireDescription>You can change it later in settings.</QuestionnaireDescription>
           <QuestionnaireChoices>
-            {themes.map((theme) => (
-              <QuestionnaireChoice key={theme.value} value={theme.value}>
-                {theme.label}
-                <QuestionnaireChoiceDescription>{theme.description}</QuestionnaireChoiceDescription>
-              </QuestionnaireChoice>
-            ))}
+            <QuestionnaireChoice value="Light">
+              Light
+              <QuestionnaireChoiceDescription>
+                Bright surfaces for daytime work
+              </QuestionnaireChoiceDescription>
+            </QuestionnaireChoice>
+            <QuestionnaireChoice value="Dark">
+              Dark
+              <QuestionnaireChoiceDescription>
+                Easier on the eyes at night
+              </QuestionnaireChoiceDescription>
+            </QuestionnaireChoice>
+            <QuestionnaireChoice value="System">
+              System
+              <QuestionnaireChoiceDescription>
+                Follow the operating system
+              </QuestionnaireChoiceDescription>
+            </QuestionnaireChoice>
           </QuestionnaireChoices>
           <QuestionnaireError />
         </QuestionnaireItem>
         <QuestionnaireItem name="features" multiple>
           <QuestionnaireTitle>Which features do you use?</QuestionnaireTitle>
           <QuestionnaireChoices>
-            {features.map((feature) => (
-              <QuestionnaireChoice key={feature.value} value={feature.value}>
-                {feature.label}
-              </QuestionnaireChoice>
-            ))}
+            <QuestionnaireChoice value="Notifications">Notifications</QuestionnaireChoice>
+            <QuestionnaireChoice value="Keyboard shortcuts">Keyboard shortcuts</QuestionnaireChoice>
+            <QuestionnaireChoice value="Sync across devices">
+              Sync across devices
+            </QuestionnaireChoice>
           </QuestionnaireChoices>
           <QuestionnaireError />
         </QuestionnaireItem>

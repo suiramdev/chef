@@ -132,7 +132,9 @@ export function runEngineTurn<A, E>(
           agentManager: request.agentManager,
           missions: request.missions,
           messages: request.messages,
+          collaborators: request.collaborators,
           subagents: request.subagents,
+          credentials: request.credentials,
           rules: request.rules,
           agentSkills: request.agentSkills,
         };
@@ -157,6 +159,7 @@ export function runEngineTurn<A, E>(
 
         yield* session.startTurn({
           prompt: request.prompt,
+          standingContext: request.standingContext,
           userPrompt: request.userPrompt,
           images: request.images,
         });

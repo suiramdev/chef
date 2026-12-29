@@ -1,6 +1,5 @@
 import { botAvailableIn, defaultAgentName, isMissionUnread, piAvatar } from "@chef/domain";
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
 
 import type { EnvironmentView } from "../model/environments";
 import { allows, liveBots } from "../model/use-environments";
@@ -13,11 +12,13 @@ import {
   setRead,
 } from "../model/use-mission-actions";
 import { AvatarImage, BotAvatar } from "./avatar";
-import { Button } from "./controls";
-import { Field } from "./field";
-import { Group, Note, Row } from "./list";
-import { Sheet } from "./sheet";
-import { Txt } from "./text";
+import { Row } from "./list";
+import {
+  DeleteMissionsView,
+  HandOffView,
+  MissionMenuView,
+  RenameMissionView,
+} from "./mission-sheets-view";
 
 export type MissionSheet = "menu" | "rename" | "hand-off" | "delete";
 
@@ -67,124 +68,63 @@ export function MissionSheets({
     0,
   );
 
+  const typed = name ?? only?.mission.name ?? "";
+  const archive = () => void run(setArchived(targets, true), "archive");
+
   return (
     <>
-      <Sheet open={sheet === "menu"} title={title} onClose={close}>
-        <Group>
-          {only ? <Row icon="edit" title="Rename" onPress={() => onSheet("rename")} /> : null}
-          {only ? (
-            <Row
-              icon={unread ? "message-done" : "unread"}
-              title={unread ? "Mark as read" : "Mark as unread"}
-              onPress={() => void run(setRead(targets, unread), "other")}
-            />
-          ) : null}
-          <Row
-            icon="handoff"
-            title="Hand off"
-            trail="forward"
-            onPress={() => onSheet("hand-off")}
-          />
-          {extra}
-        </Group>
-        <View style={styles.gap} />
-        <Group>
-          <Row
-            icon="archive"
-            title="Archive"
-            onPress={() => void run(setArchived(targets, true), "archive")}
-          />
-          {allows(environment, "admin") ? (
-            <Row
-              icon="delete"
-              title="Delete"
-              tone="destructive"
-              onPress={() => onSheet("delete")}
-            />
-          ) : null}
-        </Group>
-      </Sheet>
-      <Sheet
+      <MissionMenuView
+        open={sheet === "menu"}
+        title={title}
+        single={only !== undefined}
+        unread={unread}
+        canDelete={allows(environment, "admin")}
+        extra={extra}
+        onClose={close}
+        onRename={() => onSheet("rename")}
+        onToggleRead={() => void run(setRead(targets, unread), "other")}
+        onHandOff={() => onSheet("hand-off")}
+        onArchive={archive}
+        onDelete={() => onSheet("delete")}
+      />
+      <RenameMissionView
         open={sheet === "rename"}
-        title="Rename mission"
+        name={typed}
+        busy={busy}
         onClose={close}
-        footer={
-          <Button
-            label="Save"
-            busy={busy}
-            disabled={(name ?? only?.mission.name ?? "").trim() === ""}
-            onPress={() =>
-              only && void run(renameMission(only, (name ?? only.mission.name).trim()), "other")
-            }
-          />
-        }
-      >
-        <View style={styles.form}>
-          <Field
-            label="Name"
-            autoFocus
-            value={name ?? only?.mission.name ?? ""}
-            onChangeText={setName}
-            returnKeyType="done"
-          />
-        </View>
-      </Sheet>
-      <Sheet open={sheet === "hand-off"} title="Hand off to" onClose={close}>
-        <Group>
+        onName={setName}
+        onSave={() => only && void run(renameMission(only, typed.trim()), "other")}
+      />
+      <HandOffView open={sheet === "hand-off"} onClose={close}>
+        <Row
+          media={<AvatarImage avatar={piAvatar} size={32} />}
+          title={defaultAgentName}
+          detail="No specialist"
+          trail={only && only.mission.ownerBotId === null ? "check" : undefined}
+          onPress={() => void run(handOff(targets, null), "other")}
+        />
+        {bots.map((bot) => (
           <Row
-            media={<AvatarImage avatar={piAvatar} size={32} />}
-            title={defaultAgentName}
-            detail="No specialist"
-            trail={only && only.mission.ownerBotId === null ? "check" : undefined}
-            onPress={() => void run(handOff(targets, null), "other")}
+            key={bot.id}
+            media={<BotAvatar bot={bot} size={32} />}
+            title={bot.name}
+            detail={bot.title}
+            trail={only?.mission.ownerBotId === bot.id ? "check" : undefined}
+            onPress={() => void run(handOff(targets, bot.id), "other")}
           />
-          {bots.map((bot) => (
-            <Row
-              key={bot.id}
-              media={<BotAvatar bot={bot} size={32} />}
-              title={bot.name}
-              detail={bot.title}
-              trail={only?.mission.ownerBotId === bot.id ? "check" : undefined}
-              onPress={() => void run(handOff(targets, bot.id), "other")}
-            />
-          ))}
-        </Group>
-        <Note>The new owner answers in the mission from now on.</Note>
-      </Sheet>
-      <Sheet
+        ))}
+      </HandOffView>
+      <DeleteMissionsView
         open={sheet === "delete"}
-        title={only ? `Delete “${only.mission.name}”?` : `Delete ${targets.length} missions?`}
+        name={only?.mission.name}
+        count={targets.length}
+        worktrees={worktrees}
+        server={environment?.label ?? "the server"}
+        busy={busy}
         onClose={close}
-        footer={
-          <>
-            <Button
-              label="Delete permanently"
-              tone="destructive"
-              busy={busy}
-              onPress={() => void run(deleteMissions(targets), "delete")}
-            />
-            <Button
-              label="Archive instead"
-              tone="secondary"
-              disabled={busy}
-              onPress={() => void run(setArchived(targets, true), "archive")}
-            />
-          </>
-        }
-      >
-        <Txt tone="mutedForeground" style={styles.words}>
-          {worktrees > 0
-            ? `Deletes the conversations and any uncommitted changes in ${worktrees === 1 ? "the worktree" : `the ${worktrees} worktrees`} Chef created.`
-            : "Deletes the conversations."}{" "}
-          Branches stay on {environment?.label ?? "the server"}. This can’t be undone.
-        </Txt>
-      </Sheet>
+        onDelete={() => void run(deleteMissions(targets), "delete")}
+        onArchive={archive}
+      />
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  gap: { height: 12 },
-  form: { paddingHorizontal: 16, paddingVertical: 4 },
-  words: { paddingHorizontal: 20, paddingBottom: 12 },
-});

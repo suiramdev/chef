@@ -12,6 +12,7 @@ export type ServerView = { readonly info: ServerInfo; readonly snapshot: Snapsho
 
 export type DesktopState = {
   view: DesktopView;
+  local: { readonly view: DesktopView; readonly connectionLost: boolean };
   connectionLost: boolean;
   refresh(): Promise<void>;
   servers: ReadonlyArray<ServerView>;

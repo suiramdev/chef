@@ -17,7 +17,10 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
         request.kind === "conversation" &&
         !/You are (Lead|Dev|Reviewer|Recruiter), /.test(systemOf(request)) &&
         lastUserText(request).includes("fixture:agents"),
-      () => ({ text: "The pantry is tidy." }),
+      (_request, step) =>
+        step === 0
+          ? { toolCall: { name: "ask_mentioned_agent", arguments: { agent: "Dev" } } }
+          : { text: "The pantry is tidy." },
     );
 
     pi.server.script(

@@ -4,20 +4,19 @@ import {
   type VisibleModel,
 } from "@chef/client-runtime/agent-models";
 import type { AgentAccountSettings } from "@chef/domain";
-import { Button } from "@chef/ui/components/button";
-import { Input } from "@chef/ui/components/input";
-import { LoadingText, Spinner } from "@chef/ui/components/spinner";
-import { Switch } from "@chef/ui/components/switch";
-import { IconAdd } from "@pixilui/icons/react/add";
-import { IconArrowDown } from "@pixilui/icons/react/arrow-down";
-import { IconArrowUp } from "@pixilui/icons/react/arrow-up";
-import { IconDelete } from "@pixilui/icons/react/delete";
-import { IconStar } from "@pixilui/icons/react/star";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
 import { useEnvironmentStore } from "../../../shared/model";
-import { SettingsSection, SettingsCard } from "./SettingsLayout";
+import {
+  AccountModelsSettingsView,
+  AddCustomModelForm,
+  ModelGroup,
+  ModelsLoading,
+  ModelsNote,
+  ModelsProblem,
+  ModelToggleRow,
+} from "./AccountModelsSettingsView";
 
 export function AccountModelsSettings({
   agentAccountId,
@@ -26,7 +25,6 @@ export function AccountModelsSettings({
   agentAccountId: string;
   settings: AgentAccountSettings;
 }) {
-  const id = useId();
   const { accountModels, loadAccountModels } = useEnvironmentStore();
   const load = accountModels[agentAccountId];
   const catalog = load?.models;
@@ -136,212 +134,71 @@ export function AccountModelsSettings({
     const tags = [model.reasoning && "Reasoning", model.custom && "Custom"].filter(Boolean);
 
     return (
-      <li key={model.id} className="flex h-10 items-center gap-2 px-3">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          aria-label={`Favorite ${model.name}`}
-          aria-pressed={model.favorite}
-          onClick={() => update(model.id, { favorite: !model.favorite })}
-        >
-          <IconStar
-            fill={model.favorite ? "currentColor" : "none"}
-            aria-hidden="true"
-            className={model.favorite ? "text-favorite" : "text-muted-foreground"}
-          />
-        </Button>
-        <div className="flex min-w-0 flex-1 items-baseline gap-2">
-          <span className="truncate text-sm">{model.name}</span>
-          {model.name !== model.id && (
-            <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">
-              {model.id}
-            </span>
-          )}
-        </div>
-        {tags.length > 0 && (
-          <span className="shrink-0 text-xs text-muted-foreground">{tags.join(" · ")}</span>
-        )}
-        <div className="flex shrink-0 items-center">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label={`Move ${model.name} up`}
-            disabled={index <= 0}
-            onClick={() => move(model, group, -1)}
-          >
-            <IconArrowUp aria-hidden="true" className="text-muted-foreground" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label={`Move ${model.name} down`}
-            disabled={index >= group.length - 1}
-            onClick={() => move(model, group, 1)}
-          >
-            <IconArrowDown aria-hidden="true" className="text-muted-foreground" />
-          </Button>
-        </div>
-        <Switch
-          size="sm"
-          aria-label={`Show ${model.name}`}
-          checked={model.enabled}
-          onCheckedChange={(enabled: boolean) => update(model.id, { enabled })}
-        />
-        {model.custom && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label={`Remove ${model.name}`}
-            onClick={() => void persist(models.filter((item) => item.id !== model.id))}
-          >
-            <IconDelete aria-hidden="true" className="text-muted-foreground" />
-          </Button>
-        )}
-      </li>
-    );
-  }
-
-  function group(title: string, items: VisibleModel[]) {
-    if (items.length === 0) return null;
-
-    return (
-      <div>
-        <h4
-          id={`${id}-${title}`}
-          className="px-3 pt-3 pb-1 text-xs font-medium text-muted-foreground"
-        >
-          {title}
-        </h4>
-        <ul aria-labelledby={`${id}-${title}`}>{items.map(row)}</ul>
-      </div>
+      <ModelToggleRow
+        key={model.id}
+        modelId={model.id}
+        name={model.name}
+        tags={tags.join(" · ")}
+        favorite={model.favorite}
+        enabled={model.enabled}
+        first={index <= 0}
+        last={index >= group.length - 1}
+        onFavorite={() => update(model.id, { favorite: !model.favorite })}
+        onMove={(offset) => move(model, group, offset)}
+        onEnabledChange={(enabled) => update(model.id, { enabled })}
+        onRemove={
+          model.custom
+            ? () => void persist(models.filter((item) => item.id !== model.id))
+            : undefined
+        }
+      />
     );
   }
 
   return (
-    <SettingsSection title="Models">
-      <div className="space-y-2">
-        <div className="flex items-center gap-2">
-          <Input
-            aria-label="Filter models"
-            placeholder="Filter models"
-            className="max-w-64 flex-1"
-            autoComplete="off"
-            value={filter}
-            onChange={(event) => setFilter(event.target.value)}
+    <AccountModelsSettingsView
+      filter={filter}
+      models={models.length}
+      favorites={favoriteCount}
+      allDisabled={allDisabled}
+      adding={adding}
+      addForm={
+        adding && (
+          <AddCustomModelForm
+            modelId={customId}
+            name={customName}
+            error={addError}
+            saving={saving}
+            onModelIdChange={setCustomId}
+            onNameChange={setCustomName}
+            onSubmit={() => void addCustom()}
+            onClose={() => setAdding(false)}
           />
-          <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-            {models.length} {models.length === 1 ? "model" : "models"} · {favoriteCount}{" "}
-            {favoriteCount === 1 ? "favorite" : "favorites"}
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={models.length === 0}
-            onClick={() =>
-              void persist(models.map((model) => ({ ...model, enabled: allDisabled })))
-            }
-          >
-            {allDisabled ? "Enable all" : "Disable all"}
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            aria-expanded={adding}
-            onClick={() => {
-              setAdding((open) => !open);
-              setAddError(undefined);
-            }}
-          >
-            <IconAdd aria-hidden="true" />
-            Add custom model
-          </Button>
-        </div>
-        {adding && (
-          <form
-            className="flex flex-wrap items-center gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void addCustom();
-            }}
-          >
-            <Input
-              autoFocus
-              aria-label="Model ID"
-              placeholder="Model ID"
-              className="w-56"
-              autoComplete="off"
-              spellCheck={false}
-              required
-              value={customId}
-              aria-invalid={addError ? true : undefined}
-              aria-describedby={addError ? `${id}-add-error` : undefined}
-              onChange={(event) => setCustomId(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") setAdding(false);
-              }}
-            />
-            <Input
-              aria-label="Display name (optional)"
-              placeholder="Display name (optional)"
-              className="w-56"
-              autoComplete="off"
-              value={customName}
-              onChange={(event) => setCustomName(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") setAdding(false);
-              }}
-            />
-            <Button type="submit" size="sm">
-              {saving && <Spinner />}Add model
-            </Button>
-            <Button type="button" variant="ghost" size="sm" onClick={() => setAdding(false)}>
-              Cancel
-            </Button>
-            {addError && (
-              <div id={`${id}-add-error`} role="alert" className="w-full text-xs text-destructive">
-                {addError}
-              </div>
-            )}
-          </form>
-        )}
-        {error && (
-          <div role="alert" className="text-xs text-destructive">
-            {error}
-          </div>
-        )}
-        <SettingsCard className="pb-1">
-          {!catalog && (!load || load.loading) ? (
-            <div role="status" className="flex items-center px-3 py-2.5 text-sm">
-              <LoadingText>Loading models…</LoadingText>
-            </div>
-          ) : (
-            (load?.error || catalog?.status === "unavailable") && (
-              <div role="alert" className="px-3 py-2.5 text-sm">
-                {load?.error ?? catalog?.message ?? "Models are unavailable."} Custom models can
-                still be managed.
-              </div>
-            )
-          )}
-          {models.length > 0 && favorites.length === 0 && others.length === 0 && (
-            <div className="px-3 py-2.5 text-sm text-muted-foreground">
-              No models match “{filter}”.
-            </div>
-          )}
-          {models.length === 0 && catalog?.status === "available" && !load?.error && (
-            <div className="px-3 py-2.5 text-sm text-muted-foreground">
-              No models found. Add a custom model to use one.
-            </div>
-          )}
-          {group("Favorites", favorites)}
-          {group("All", others)}
-        </SettingsCard>
-      </div>
-    </SettingsSection>
+        )
+      }
+      error={error}
+      onFilterChange={setFilter}
+      onToggleAll={() => void persist(models.map((model) => ({ ...model, enabled: allDisabled })))}
+      onToggleAdding={() => {
+        setAdding((open) => !open);
+        setAddError(undefined);
+      }}
+    >
+      {!catalog && (!load || load.loading) ? (
+        <ModelsLoading />
+      ) : (
+        (load?.error || catalog?.status === "unavailable") && (
+          <ModelsProblem message={load?.error ?? catalog?.message ?? "Models are unavailable."} />
+        )
+      )}
+      {models.length > 0 && favorites.length === 0 && others.length === 0 && (
+        <ModelsNote>No models match “{filter}”.</ModelsNote>
+      )}
+      {models.length === 0 && catalog?.status === "available" && !load?.error && (
+        <ModelsNote>No models found. Add a custom model to use one.</ModelsNote>
+      )}
+      {favorites.length > 0 && <ModelGroup title="Favorites">{favorites.map(row)}</ModelGroup>}
+      {others.length > 0 && <ModelGroup title="All">{others.map(row)}</ModelGroup>}
+    </AccountModelsSettingsView>
   );
 }

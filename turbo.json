@@ -5,6 +5,7 @@
     "build": { "dependsOn": ["^build"], "outputs": ["dist/**"] },
     "storybook": { "cache": false, "persistent": true },
     "build:storybook": { "dependsOn": ["^build"], "outputs": ["storybook-static/**"] },
-    "test:storybook": { "cache": false, "outputs": [] }
+    "test:storybook": { "cache": false, "outputs": [] },
+    "test:components": { "cache": false, "outputs": [] }
   }
 }

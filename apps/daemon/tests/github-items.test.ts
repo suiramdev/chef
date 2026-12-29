@@ -854,7 +854,10 @@ test("GitHub's refusals read as sentences", async () => {
 
 test("an opened pull request survives an extra GitHub refuses", async () => {
   await serve([], {
-    "POST repos/acme/app/pulls": { number: 13 },
+    "POST repos/acme/app/pulls": {
+      number: 13,
+      html_url: "https://github.com/acme/app/pull/13",
+    },
     "POST repos/acme/app/pulls/13/requested_reviewers": {
       status: 422,
       error: { message: "Reviews may only be requested from collaborators." },
@@ -881,6 +884,7 @@ test("an opened pull request survives an extra GitHub refuses", async () => {
 
   expect(opened).toEqual({
     number: 13,
+    url: "https://github.com/acme/app/pull/13",
     problems: ["Couldn't request a review from ada.", "Couldn't assign grace."],
   });
 

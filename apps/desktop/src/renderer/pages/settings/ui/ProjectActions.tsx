@@ -1,35 +1,14 @@
-import { plural } from "@chef/client-runtime/plural";
 import type { Project } from "@chef/domain";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogMedia,
-  AlertDialogTitle,
-} from "@chef/ui/components/alert-dialog";
-import { Button } from "@chef/ui/components/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@chef/ui/components/dropdown-menu";
-import { Field, FieldLabel } from "@chef/ui/components/field";
-import { Input } from "@chef/ui/components/input";
-import { Spinner } from "@chef/ui/components/spinner";
-import { IconArchive } from "@pixilui/icons/react/archive";
-import { IconDelete } from "@pixilui/icons/react/delete";
-import { IconMore } from "@pixilui/icons/react/more";
-import { IconUndo } from "@pixilui/icons/react/undo";
 import { useNavigate } from "@tanstack/react-router";
-import { useId, useState, type FormEvent } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
+import {
+  ArchiveProjectDialogView,
+  DeleteProjectDialogView,
+  ProjectMenuView,
+} from "./ProjectActionsView";
 
 export async function setProjectArchived(project: Project, archived: boolean): Promise<void> {
   try {
@@ -64,38 +43,13 @@ export function ProjectMenu({ project }: { project: Project }) {
 
   return (
     <>
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-sm"
-              aria-label={`More actions for ${project.name}`}
-            />
-          }
-        >
-          <IconMore aria-hidden="true" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-48">
-          {archived ? (
-            <DropdownMenuItem onClick={() => void setProjectArchived(project, false)}>
-              <IconUndo aria-hidden="true" />
-              Restore project
-            </DropdownMenuItem>
-          ) : (
-            <DropdownMenuItem onClick={() => setDialog("archive")}>
-              <IconArchive aria-hidden="true" />
-              Archive project
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem variant="destructive" onClick={() => setDialog("delete")}>
-            <IconDelete aria-hidden="true" />
-            Delete project…
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <ProjectMenuView
+        name={project.name}
+        archived={archived}
+        onRestore={() => void setProjectArchived(project, false)}
+        onArchive={() => setDialog("archive")}
+        onDelete={() => setDialog("delete")}
+      />
       <ArchiveProjectDialog
         project={project}
         open={dialog === "archive"}
@@ -130,27 +84,13 @@ function ArchiveProjectDialog({
   }
 
   return (
-    <AlertDialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogMedia>
-            <IconArchive />
-          </AlertDialogMedia>
-          <AlertDialogTitle>Archive “{project.name}”?</AlertDialogTitle>
-          <AlertDialogDescription>
-            The project and its missions will be hidden from the sidebar and from new missions.
-            Nothing is deleted, and running agents keep working. Restore it anytime from Settings →
-            Projects.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-          <Button type="button" disabled={pending} onClick={() => void archive()}>
-            {pending && <Spinner aria-hidden />}Archive
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ArchiveProjectDialogView
+      name={project.name}
+      open={open}
+      pending={pending}
+      onOpenChange={onOpenChange}
+      onArchive={() => void archive()}
+    />
   );
 }
 
@@ -165,8 +105,6 @@ function DeleteProjectDialog({
 }) {
   const { view } = useDesktopState();
   const navigate = useNavigate();
-  const inputId = useId();
-  const [confirmation, setConfirmation] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -187,12 +125,7 @@ function DeleteProjectDialog({
         missionIds.has(session.missionId),
     );
 
-  const confirmed = confirmation.trim() === project.name;
-
-  async function remove(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-
-    if (!confirmed || pending || running) return;
+  async function remove() {
     setPending(true);
     setError(undefined);
 
@@ -211,50 +144,16 @@ function DeleteProjectDialog({
   }
 
   return (
-    <AlertDialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
-      <AlertDialogContent>
-        <form className="contents" onSubmit={(event) => void remove(event)}>
-          <AlertDialogHeader>
-            <AlertDialogMedia>
-              <IconDelete />
-            </AlertDialogMedia>
-            <AlertDialogTitle>Delete “{project.name}”?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {missions.length === 0
-                ? "This removes the project from Chef."
-                : `This removes the project and ${plural(missions.length, "mission")} from Chef, including their conversations.`}{" "}
-              {worktrees > 0 &&
-                `Chef also deletes the ${plural(worktrees, "worktree")} it created for them, with any uncommitted changes. `}
-              Branches and your repository checkouts stay on disk. This can’t be undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <Field>
-            <FieldLabel htmlFor={inputId}>Type “{project.name}” to confirm</FieldLabel>
-            <Input
-              id={inputId}
-              value={confirmation}
-              autoComplete="off"
-              spellCheck={false}
-              disabled={pending}
-              aria-invalid={error !== undefined || undefined}
-              aria-describedby={error || running ? `${inputId}-error` : undefined}
-              onChange={(event) => setConfirmation(event.target.value)}
-            />
-          </Field>
-          {(error || running) && (
-            <p id={`${inputId}-error`} role="alert" className="text-sm text-destructive">
-              {error ??
-                "An agent or terminal is still running in this project. Stop it, then delete the project."}
-            </p>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-            <Button type="submit" variant="destructive" disabled={!confirmed || pending || running}>
-              {pending && <Spinner aria-hidden />}Delete project
-            </Button>
-          </AlertDialogFooter>
-        </form>
-      </AlertDialogContent>
-    </AlertDialog>
+    <DeleteProjectDialogView
+      name={project.name}
+      open={open}
+      missions={missions.length}
+      worktrees={worktrees}
+      running={running}
+      pending={pending}
+      error={error}
+      onOpenChange={onOpenChange}
+      onDelete={() => void remove()}
+    />
   );
 }

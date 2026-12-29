@@ -197,7 +197,7 @@ export class SecretStore {
   private async assertNothingSealed(): Promise<void> {
     if (await this.options.hasSealedSecrets())
       throw new SecretKeyUnavailableError(
-        "Saved Pi provider credentials or MCP server secrets were sealed with a key Chef can't reach now.",
+        "Saved provider credentials, MCP server secrets or agent credentials were sealed with a key Chef can't reach now.",
       );
   }
 

@@ -1,45 +1,8 @@
 import type { Project } from "@chef/domain";
-import {
-  Combobox,
-  ComboboxContent,
-  ComboboxEmpty,
-  ComboboxInput,
-  ComboboxItem,
-  ComboboxList,
-  ComboboxTrigger,
-} from "@chef/ui/components/combobox";
-import { ComposerControl, ComposerControlSeparator } from "@chef/ui/components/composer";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@chef/ui/components/dropdown-menu";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
-import { IconGitBranch } from "@pixilui/icons/react/git-branch";
-import { IconKnowledge } from "@pixilui/icons/react/knowledge";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef } from "react";
 
 import { useRepositoryBranchesStore } from "../../../shared/model";
-
-export type WorkspaceMode = "worktree" | "branch" | "checkout";
-
-const workspaceModes: Record<WorkspaceMode, string> = {
-  worktree: "New worktree",
-  branch: "Existing branch",
-  checkout: "Existing checkout",
-};
-
-const workspaceIcons: Record<WorkspaceMode, ReactNode> = {
-  worktree: <IconGitBranch />,
-  branch: <IconGitBranch />,
-  checkout: <IconKnowledge />,
-};
-
-const checkedOutReason = "Already checked out elsewhere. Use Existing checkout instead.";
+import { BranchPickerView, type WorkspaceMode, WorkspaceOptionsView } from "./WorkspaceOptionsView";
 
 export function WorkspaceOptions({
   project,
@@ -106,39 +69,9 @@ export function WorkspaceOptions({
   );
 
   return (
-    <div role="group" aria-label="Workspace options" className="flex flex-wrap items-center gap-1">
-      <DropdownMenu>
-        <ComposerControl
-          render={<DropdownMenuTrigger />}
-          icon={workspaceIcons[mode]}
-          chevron
-          disabled={disabled}
-          aria-label={`Workspace: ${workspaceModes[mode]}`}
-        >
-          {workspaceModes[mode]}
-        </ComposerControl>
-        <DropdownMenuContent side="bottom" align="start" sideOffset={8} className="w-48">
-          <DropdownMenuGroup>
-            <DropdownMenuLabel>Workspace</DropdownMenuLabel>
-            <DropdownMenuRadioGroup
-              value={mode}
-              onValueChange={(value: WorkspaceMode) => onModeChange(value)}
-            >
-              <DropdownMenuRadioItem value="worktree" closeOnClick>
-                {workspaceModes.worktree}
-              </DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value="branch" closeOnClick>
-                {workspaceModes.branch}
-              </DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value="checkout" closeOnClick>
-                {workspaceModes.checkout}
-              </DropdownMenuRadioItem>
-            </DropdownMenuRadioGroup>
-          </DropdownMenuGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {mode !== "checkout" && targets.length > 0 && <ComposerControlSeparator />}
+    <WorkspaceOptionsView mode={mode} onModeChange={onModeChange} disabled={disabled}>
       {mode !== "checkout" &&
+        targets.length > 0 &&
         targets.map((repository) => {
           const entry = repositories[repository.id];
           const listed = entry?.listed;
@@ -153,66 +86,25 @@ export function WorkspaceOptions({
               ? "branches unavailable"
               : "loading branches…";
 
-          const kind = existing ? "Branch" : "Base branch";
-          const checkedOut = existing ? (listed?.checkedOut ?? []) : [];
-
           return (
-            <Combobox
+            <BranchPickerView
               key={`${mode}:${repository.id}`}
-              items={
-                listed
-                  ? [
-                      ...listed.branches.filter((item) => checkedOut.includes(item)),
-                      ...listed.branches.filter((item) => !checkedOut.includes(item)),
-                    ]
-                  : []
-              }
+              repository={repository.name}
+              existing={existing}
+              label={label}
+              named={targets.length > 1}
+              branches={listed?.branches}
+              checkedOut={existing ? (listed?.checkedOut ?? []) : []}
               value={chosen}
-              disabled={disabled || !listed}
-              onValueChange={(value: string | null) => {
-                if (!value) return;
-                if (existing) onExistingBranchChange(repository.id, value);
-                else onBaseBranchChange(repository.id, value);
+              disabled={disabled}
+              error={entry?.error}
+              onValueChange={(branch) => {
+                if (existing) onExistingBranchChange(repository.id, branch);
+                else onBaseBranchChange(repository.id, branch);
               }}
-            >
-              <ComposerControl
-                render={<ComboboxTrigger />}
-                disabled={disabled || !listed}
-                aria-label={`${kind} for ${repository.name}: ${label}`}
-                title={listed ? undefined : entry?.error}
-              >
-                {targets.length > 1 || !listed ? `${repository.name}: ${label}` : label}
-              </ComposerControl>
-              <ComboboxContent side="bottom" align="start" sideOffset={8} className="w-64">
-                <ComboboxInput
-                  showTrigger={false}
-                  placeholder="Search branches"
-                  aria-label={`Search ${existing ? "branches" : "base branches"} for ${repository.name}`}
-                />
-                <ComboboxEmpty>No branches match.</ComboboxEmpty>
-                <ComboboxList>
-                  {(branch: string) =>
-                    checkedOut.includes(branch) ? (
-                      <Tooltip key={branch}>
-                        <TooltipTrigger render={<div />}>
-                          <ComboboxItem value={branch} disabled aria-description={checkedOutReason}>
-                            <span className="truncate font-mono text-xs">{branch}</span>
-                            <span className="ml-auto shrink-0 text-xs">checked out</span>
-                          </ComboboxItem>
-                        </TooltipTrigger>
-                        <TooltipContent side="right">{checkedOutReason}</TooltipContent>
-                      </Tooltip>
-                    ) : (
-                      <ComboboxItem key={branch} value={branch}>
-                        <span className="truncate font-mono text-xs">{branch}</span>
-                      </ComboboxItem>
-                    )
-                  }
-                </ComboboxList>
-              </ComboboxContent>
-            </Combobox>
+            />
           );
         })}
-    </div>
+    </WorkspaceOptionsView>
   );
 }

@@ -1,20 +1,21 @@
-import { plural } from "@chef/client-runtime/plural";
 import type { Project, Repository } from "@chef/domain";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
 
 import { useRemote } from "../../../model/remote";
+import {
+  ArchiveProjectSheet,
+  DeleteProjectSheet,
+  ProjectTextSheet,
+  ProjectView,
+  RepositoryRowView,
+  RepositorySheet,
+} from "../../../screens/settings/projects/projectId-view";
 import { useSave } from "../../../settings/parts";
 import { type ServerPage, ServerPageScreen } from "../../../settings/server-page";
-import { Button } from "../../../ui/controls";
-import { Banner, Empty } from "../../../ui/feedback";
-import { Field } from "../../../ui/field";
-import { Group, Note, Row, SectionHeader } from "../../../ui/list";
+import { Empty } from "../../../ui/feedback";
 import { PickSheet } from "../../../ui/pick-sheet";
 import { goBack } from "../../../ui/screen";
-import { Sheet } from "../../../ui/sheet";
-import { Txt } from "../../../ui/text";
 import { toast } from "../../../ui/toast";
 
 function BranchSheet({
@@ -98,144 +99,66 @@ function ProjectPage({
   const branching = project.repositories.find((entry) => entry.id === branchOf);
 
   return (
-    <>
-      {archived ? (
-        <View style={styles.banner}>
-          <Banner
-            icon="archive"
-            title="Archived"
-            detail="Hidden from missions."
-            action={
-              editable ? (
-                <Button
-                  label="Restore"
-                  size="sm"
-                  tone="secondary"
-                  busy={busy}
-                  onPress={() =>
-                    void save({
-                      type: "set-project-archived",
-                      projectId: project.id,
-                      archived: false,
-                    })
-                  }
-                />
-              ) : undefined
-            }
-          />
-        </View>
-      ) : null}
-      <View style={styles.gap} />
-      <Group>
-        <Row
-          title="Name"
-          value={project.name}
-          trail={editable ? "forward" : undefined}
-          onPress={
-            editable
-              ? () => {
-                  setText(project.name);
-                  setSheet("name");
-                }
-              : undefined
-          }
-        />
-        <Row title="Missions" value={String(missions.length)} />
-      </Group>
-      <SectionHeader title="Repositories" count={project.repositories.length} />
-      <Group>
-        {project.repositories.map((entry) => (
-          <Row
-            key={entry.id}
-            icon="git-branch"
-            title={entry.name}
-            detail={entry.repositoryPath}
-            value={entry.baseBranch}
-            trail={editable ? "forward" : undefined}
-            onPress={editable ? () => setOpened(entry.id) : undefined}
-          />
-        ))}
-        {editable && !archived ? (
-          <Row
-            icon="add"
-            title="Add repository"
-            onPress={() =>
-              router.push({
-                pathname: "/settings/project-add",
-                params: { projectId: project.id },
-              })
-            }
-          />
-        ) : null}
-      </Group>
-      {editable ? (
+    <ProjectView
+      name={project.name}
+      server={environment.label}
+      missions={missions.length}
+      repositories={project.repositories.length}
+      archived={archived}
+      editable={editable}
+      restoring={busy}
+      onRestore={() =>
+        void save({ type: "set-project-archived", projectId: project.id, archived: false })
+      }
+      onName={() => {
+        setText(project.name);
+        setSheet("name");
+      }}
+      onAddRepository={() =>
+        router.push({ pathname: "/settings/project-add", params: { projectId: project.id } })
+      }
+      onArchive={() => setSheet("archive")}
+      onDelete={() => {
+        setText("");
+        setSheet("delete");
+      }}
+      sheets={
         <>
-          <View style={styles.gap} />
-          <Group>
-            {archived ? null : (
-              <Row title="Archive project" icon="archive" onPress={() => setSheet("archive")} />
-            )}
-            <Row
-              title="Delete project"
-              icon="delete"
-              tone="destructive"
-              onPress={() => {
-                setText("");
-                setSheet("delete");
-              }}
+          <RepositorySheet
+            open={repository !== undefined && sheet === null}
+            name={repository?.name}
+            branch={repository?.baseBranch}
+            folder={repository?.repositoryPath}
+            remote={repository?.remoteUrl}
+            onClose={() => setOpened(null)}
+            onBranch={() => {
+              if (!repository) return;
+              setOpened(null);
+              setBranchOf(repository.id);
+            }}
+            onFolder={() => {
+              if (!repository) return;
+              setText(repository.repositoryPath);
+              setSheet("path");
+            }}
+          />
+          {branching ? (
+            <BranchSheet
+              environmentKey={environment.key}
+              project={project}
+              repository={branching}
+              onClose={() => setBranchOf(null)}
             />
-          </Group>
-        </>
-      ) : null}
-      <Sheet
-        open={repository !== undefined && sheet === null}
-        title={repository?.name}
-        onClose={() => setOpened(null)}
-      >
-        {repository ? (
-          <>
-            <Group>
-              <Row
-                title="Base branch"
-                value={repository.baseBranch ?? "Git default"}
-                trail="forward"
-                onPress={() => {
-                  setOpened(null);
-                  setBranchOf(repository.id);
-                }}
-              />
-              <Row
-                title="Folder"
-                detail={repository.repositoryPath}
-                trail="forward"
-                onPress={() => {
-                  setText(repository.repositoryPath);
-                  setSheet("path");
-                }}
-              />
-              {repository.remoteUrl ? <Row title="Remote" detail={repository.remoteUrl} /> : null}
-            </Group>
-          </>
-        ) : null}
-      </Sheet>
-      {branching ? (
-        <BranchSheet
-          environmentKey={environment.key}
-          project={project}
-          repository={branching}
-          onClose={() => setBranchOf(null)}
-        />
-      ) : null}
-      <Sheet
-        open={sheet === "name" || sheet === "path"}
-        title={sheet === "path" ? "Where the repository is" : "Project name"}
-        onClose={() => setSheet(null)}
-        footer={
-          <Button
-            label="Save"
+          ) : null}
+          <ProjectTextSheet
+            open={sheet === "name" || sheet === "path"}
+            asks={sheet === "path" ? "path" : "name"}
+            server={environment.label}
+            text={text}
             busy={busy}
-            disabled={!text.trim()}
-            onPress={() =>
+            onText={setText}
+            onClose={() => setSheet(null)}
+            onSave={() =>
               void save(
                 sheet === "path" && repository
                   ? {
@@ -248,29 +171,12 @@ function ProjectPage({
               ).then((done) => done && setSheet(null))
             }
           />
-        }
-      >
-        <View style={styles.form}>
-          <Field
-            label={sheet === "path" ? `Folder on ${environment.label}` : "Name"}
-            autoFocus
-            mono={sheet === "path"}
-            autoCapitalize={sheet === "path" ? "none" : "sentences"}
-            autoCorrect={sheet !== "path"}
-            value={text}
-            onChangeText={setText}
-          />
-        </View>
-      </Sheet>
-      <Sheet
-        open={sheet === "archive"}
-        title={`Archive ${project.name}?`}
-        onClose={() => setSheet(null)}
-        footer={
-          <Button
-            label="Archive"
-            busy={pending === "set-project-archived"}
-            onPress={() =>
+          <ArchiveProjectSheet
+            open={sheet === "archive"}
+            name={project.name}
+            archiving={pending === "set-project-archived"}
+            onClose={() => setSheet(null)}
+            onArchive={() =>
               void save({
                 type: "set-project-archived",
                 projectId: project.id,
@@ -282,24 +188,17 @@ function ProjectPage({
               })
             }
           />
-        }
-      >
-        <Txt tone="mutedForeground" style={styles.words}>
-          The project and its missions are hidden. Nothing is deleted, and running agents keep
-          working.
-        </Txt>
-      </Sheet>
-      <Sheet
-        open={sheet === "delete"}
-        title={`Delete ${project.name}?`}
-        onClose={() => setSheet(null)}
-        footer={
-          <Button
-            label="Delete project"
-            tone="destructive"
-            busy={pending === "delete-project"}
-            disabled={running || text.trim() !== project.name}
-            onPress={() =>
+          <DeleteProjectSheet
+            open={sheet === "delete"}
+            name={project.name}
+            typed={text}
+            missions={missions.length}
+            worktrees={worktrees}
+            running={running}
+            deleting={pending === "delete-project"}
+            onTyped={setText}
+            onClose={() => setSheet(null)}
+            onDelete={() =>
               void save({ type: "delete-project", projectId: project.id }).then((done) => {
                 if (!done) return;
                 toast(`${project.name} deleted`, { icon: "delete" });
@@ -307,34 +206,19 @@ function ProjectPage({
               })
             }
           />
-        }
-      >
-        <Txt tone="mutedForeground" style={styles.words}>
-          {[
-            missions.length === 0
-              ? "This removes the project from Chef."
-              : `This removes the project and ${plural(missions.length, "mission")}, including their conversations.`,
-            worktrees > 0
-              ? `Chef also deletes the ${plural(worktrees, "worktree")} it made for them, with any uncommitted changes.`
-              : null,
-            "Branches and your own checkouts stay on disk. This can’t be undone.",
-          ]
-            .filter(Boolean)
-            .join(" ")}
-        </Txt>
-        <View style={styles.form}>
-          <Field
-            label={`Type ${project.name} to confirm`}
-            value={text}
-            autoCapitalize="none"
-            autoCorrect={false}
-            onChangeText={setText}
-            error={running ? "Something is still running in this project. Stop it first." : null}
-          />
-        </View>
-      </Sheet>
-      <Note>{`Files live on ${environment.label}.`}</Note>
-    </>
+        </>
+      }
+    >
+      {project.repositories.map((entry) => (
+        <RepositoryRowView
+          key={entry.id}
+          name={entry.name}
+          folder={entry.repositoryPath}
+          branch={entry.baseBranch}
+          onPress={editable ? () => setOpened(entry.id) : undefined}
+        />
+      ))}
+    </ProjectView>
   );
 }
 
@@ -355,10 +239,3 @@ export default function ProjectScreen() {
     </ServerPageScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  banner: { paddingHorizontal: 16 },
-  gap: { height: 12 },
-  form: { paddingHorizontal: 16 },
-  words: { paddingHorizontal: 20, paddingBottom: 14 },
-});

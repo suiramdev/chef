@@ -1,11 +1,7 @@
-import { Button } from "@chef/ui/components/button";
-import { Input } from "@chef/ui/components/input";
-import { Spinner } from "@chef/ui/components/spinner";
-import { IconMonitor } from "@pixilui/icons/react/monitor";
 import { useEffect, useRef, useState } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-import { SettingsPage, SettingsRow, SettingsSection, SettingsCard } from "./SettingsLayout";
+import { GeneralSettingsView, MachineNameForm, MachineNameRow } from "./GeneralSettingsView";
 import { UpdateSettings } from "./UpdateSettings";
 
 export function GeneralSettings() {
@@ -62,97 +58,32 @@ export function GeneralSettings() {
   };
 
   return (
-    <SettingsPage
-      eyebrow="Preferences"
-      title="General"
-      description="This computer and how Chef identifies it."
+    <GeneralSettingsView
+      machineId={machine.id}
+      announcement={announcement}
+      updates={<UpdateSettings />}
     >
-      <SettingsSection
-        title="Machine"
-        description="Chef runs on this computer. Your projects and missions stay here."
-      >
-        <SettingsCard>
-          {editing ? (
-            <form
-              className="space-y-3 px-4 py-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void saveName();
-              }}
-            >
-              <label htmlFor="machine-name" className="block text-sm font-medium">
-                Name for this computer
-              </label>
-              <Input
-                ref={nameInput}
-                autoFocus
-                id="machine-name"
-                name="machineName"
-                autoComplete="off"
-                maxLength={64}
-                value={name}
-                disabled={pending}
-                aria-invalid={error !== null}
-                aria-describedby={error ? "machine-name-error" : undefined}
-                onChange={(event) => setName(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape" && !pending) stopEditing();
-                }}
-              />
-              {error && (
-                <p id="machine-name-error" role="alert" className="text-sm text-destructive">
-                  {error}
-                </p>
-              )}
-              <div className="flex flex-wrap gap-2">
-                <Button type="submit" disabled={pending}>
-                  {pending && <Spinner />}Save name
-                </Button>
-                <Button type="button" variant="outline" disabled={pending} onClick={stopEditing}>
-                  Cancel rename
-                </Button>
-              </div>
-            </form>
-          ) : (
-            <SettingsRow
-              icon={<IconMonitor />}
-              title={<span data-testid="machine-name">{machine.name}</span>}
-              description="How this computer appears in Chef on your other devices."
-            >
-              <Button
-                ref={renameButton}
-                type="button"
-                variant="outline"
-                size="sm"
-                aria-label={`Rename ${machine.name}`}
-                onClick={() => {
-                  setName(machine.name);
-                  setError(null);
-                  setEditing(true);
-                }}
-              >
-                Rename
-              </Button>
-            </SettingsRow>
-          )}
-          <SettingsRow
-            icon={<IconMonitor />}
-            title="Machine ID"
-            description="Identifies this installation. It stays the same across restarts."
-          >
-            <code
-              data-testid="machine-id"
-              className="min-w-0 rounded-md bg-muted px-2 py-1 font-mono text-xs break-all text-muted-foreground"
-            >
-              {machine.id}
-            </code>
-          </SettingsRow>
-        </SettingsCard>
-        <p role="status" className="sr-only">
-          {announcement}
-        </p>
-      </SettingsSection>
-      <UpdateSettings />
-    </SettingsPage>
+      {editing ? (
+        <MachineNameForm
+          inputRef={nameInput}
+          name={name}
+          pending={pending}
+          error={error}
+          onNameChange={setName}
+          onSave={() => void saveName()}
+          onCancel={stopEditing}
+        />
+      ) : (
+        <MachineNameRow
+          buttonRef={renameButton}
+          name={machine.name}
+          onRename={() => {
+            setName(machine.name);
+            setError(null);
+            setEditing(true);
+          }}
+        />
+      )}
+    </GeneralSettingsView>
   );
 }

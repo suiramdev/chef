@@ -58,6 +58,7 @@ function mission(approvalMode: Mission["approvalMode"]): Mission {
 function harness(approvalMode: Mission["approvalMode"]) {
   const rules = new Map<string, ApprovalRule[]>();
   const emitted: EventBody[] = [];
+  const saved: Array<Readonly<Record<string, string>>> = [];
   const root: TestRun = {
     id: randomUUID(),
     mission: mission(approvalMode),
@@ -78,6 +79,11 @@ function harness(approvalMode: Mission["approvalMode"]) {
     run: (missionId) => (missionId === root.mission.id ? root : undefined),
     lease: () => null,
     mode: async (run) => run.approvalMode,
+    saveCredentials: async (_run, { fields }, { values }) => {
+      if (values[fields[0]!.name] === "refused") throw new Error("Not saved.");
+
+      saved.push(values);
+    },
     emit: async (_run, events) => {
       emitted.push(...events);
     },
@@ -96,7 +102,7 @@ function harness(approvalMode: Mission["approvalMode"]) {
     throw new Error("No approval was requested.");
   };
 
-  return { root, broker, rules, emitted, requested };
+  return { root, broker, rules, emitted, saved, requested };
 }
 
 function policy(protectedDirectories: readonly string[] = []): ApprovalPolicy {
@@ -151,6 +157,42 @@ test("auto mode still asks questions", async () => {
   await broker.respond(root.mission.id, questionId!, "allow", { "Which?": "This" });
 
   expect(await asked).toEqual({ decision: "allow", answers: { "Which?": "This" } });
+  expect(root.approvals.size).toBe(0);
+});
+
+test("YOLO mode still asks for a credential, which only the vault receives; a failed save leaves the request open", async () => {
+  const { root, broker, emitted, saved, requested } = harness("yolo");
+  const credentials = {
+    reason: "To list invoices.",
+    fields: [{ name: "BILLING_KEY", label: "Billing key", saved: false }],
+  };
+
+  const asked = broker.permission(
+    root,
+    policy(),
+  )(request({ toolName: "request_credential", action: undefined, credentials }));
+
+  const [approvalId] = await requested();
+  const answer = (value: string) =>
+    broker.respond(root.mission.id, approvalId!, "allow", undefined, "once", {
+      values: { BILLING_KEY: value },
+      audience: "agent",
+    });
+
+  await expect(broker.respond(root.mission.id, approvalId!, "allow")).rejects.toThrow(
+    "Enter each credential",
+  );
+
+  await expect(answer("refused")).rejects.toThrow("Not saved.");
+  expect(root.approvals.size).toBe(1);
+
+  await answer("bk_live_pantry");
+
+  const decision = await asked;
+
+  expect(decision).toEqual({ decision: "allow", answers: undefined });
+  expect(saved).toEqual([{ BILLING_KEY: "bk_live_pantry" }]);
+  expect(JSON.stringify([emitted, decision])).not.toContain("bk_live_pantry");
   expect(root.approvals.size).toBe(0);
 });
 

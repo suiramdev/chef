@@ -87,6 +87,7 @@ describe("resolveConfig", () => {
       projectsDir: "/home/ada/.chef/projects",
       socketPath: "/home/ada/.chef/daemon.sock",
       listen: null,
+      safeMode: false,
     });
   });
 
@@ -96,6 +97,7 @@ describe("resolveConfig", () => {
       projectsDir: "/env/projects",
       socketPath: "/env/data/daemon.sock",
       listen: { host: "127.0.0.1", port: 7000 },
+      safeMode: false,
     });
   });
 
@@ -115,6 +117,7 @@ describe("resolveConfig", () => {
       projectsDir: "/flag/projects",
       socketPath: "/flag/data/daemon.sock",
       listen: { host: "::1", port: 7421 },
+      safeMode: false,
     });
   });
 
@@ -186,6 +189,7 @@ describe("service definitions", () => {
         dataDir: "/srv/chef data",
         projectsDir: undefined,
         listen: "127.0.0.1:7420",
+        safeMode: false,
       }),
     ).toEqual([
       "/home/ada/.local/bin/chef-daemon",

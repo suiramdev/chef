@@ -1,14 +1,12 @@
 import type { Snapshot } from "@chef/protocol";
 import type { ReactNode } from "react";
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
 
 import type { EnvironmentView } from "../model/environments";
 import { setPreferences } from "../model/preferences";
 import { allows, useEnvironments, useSettingsServer } from "../model/use-environments";
-import { Banner, Empty } from "../ui/feedback";
 import { PickSheet } from "../ui/pick-sheet";
-import { NavBar, Screen } from "../ui/screen";
+import { ServerPageView } from "./server-page-view";
 
 export type ServerPage = {
   readonly environment: EnvironmentView;
@@ -44,66 +42,41 @@ export function ServerPageScreen({
       : null;
 
   return (
-    <Screen
+    <ServerPageView
+      title={title}
+      server={environment?.label}
+      state={
+        !environment
+          ? "unpaired"
+          : !page
+            ? "unreachable"
+            : !connected
+              ? "offline"
+              : page.editable
+                ? "editable"
+                : "read-only"
+      }
+      scope={scope}
+      actions={page ? actions?.(page) : undefined}
+      footer={footer}
+      onChooseServer={all.length > 1 ? () => setChoosing(true) : undefined}
       onRefresh={onRefresh}
       refreshing={refreshing}
-      footer={footer}
-      header={
-        <NavBar
-          title={title}
-          subtitle={environment ? `On ${environment.label}` : undefined}
-          onTitlePress={all.length > 1 ? () => setChoosing(true) : undefined}
-          actions={page ? actions?.(page) : undefined}
+      picker={
+        <PickSheet
+          open={choosing}
+          title="Server"
+          value={environment?.key}
+          options={all.map((entry) => ({ value: entry.key, label: entry.label }))}
+          onClose={() => setChoosing(false)}
+          onPick={(settingsServer) => {
+            setChoosing(false);
+            setPreferences({ settingsServer });
+          }}
         />
       }
     >
-      {!page ? (
-        <Empty
-          icon="laptop"
-          title={environment ? `Can’t reach ${environment.label}` : "No server paired"}
-          detail={environment ? "These settings live on the server." : undefined}
-        />
-      ) : (
-        <>
-          {!connected ? (
-            <View style={styles.banner}>
-              <Banner
-                icon="wifi-off"
-                title={`${page.environment.label} is offline`}
-                detail="You can look, but not change anything yet."
-              />
-            </View>
-          ) : page.editable ? null : (
-            <View style={styles.banner}>
-              <Banner
-                icon="lock"
-                title="This phone can only look"
-                detail={
-                  scope === "admin"
-                    ? "Pair it again with Admin access to change this."
-                    : "Pair it again with Operate access to change this."
-                }
-              />
-            </View>
-          )}
-          {children(page)}
-        </>
-      )}
-      <PickSheet
-        open={choosing}
-        title="Server"
-        value={environment?.key}
-        options={all.map((entry) => ({ value: entry.key, label: entry.label }))}
-        onClose={() => setChoosing(false)}
-        onPick={(settingsServer) => {
-          setChoosing(false);
-          setPreferences({ settingsServer });
-        }}
-      />
-    </Screen>
+      {page ? children(page) : null}
+    </ServerPageView>
   );
 }
-
-const styles = StyleSheet.create({
-  banner: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 10 },
-});

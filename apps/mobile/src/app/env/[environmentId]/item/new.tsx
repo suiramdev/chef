@@ -4,20 +4,20 @@ import { plural } from "@chef/client-runtime/plural";
 import { pullRequestDescriptionLimit } from "@chef/protocol";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
 
 import { ChoiceRows, type Choices } from "../../../../contributions/details";
 import { forgeRepositories, missionBranches } from "../../../../contributions/forge";
 import type { EnvironmentView } from "../../../../model/environments";
 import { forget, useRemote, useSend } from "../../../../model/remote";
 import { allows, useEnvironment } from "../../../../model/use-environments";
-import { Button, IconButton, Switch } from "../../../../ui/controls";
-import { LineCount } from "../../../../ui/diff-lines";
-import { Banner, Empty } from "../../../../ui/feedback";
-import { Field } from "../../../../ui/field";
-import { Group, Note, Row } from "../../../../ui/list";
+import {
+  ComparisonView,
+  NewPullRequestView,
+  NoPullRequestView,
+  RepositoryProblemView,
+} from "../../../../screens/env/environmentId/item/new-view";
+import { Note } from "../../../../ui/list";
 import { PickSheet } from "../../../../ui/pick-sheet";
-import { NavBar, Screen } from "../../../../ui/screen";
 import { toast } from "../../../../ui/toast";
 
 const nothingPicked: Choices = { reviewers: [], assignees: [], labels: [], milestone: [] };
@@ -67,16 +67,7 @@ function Form({ environment }: { readonly environment: EnvironmentView }) {
     { timeoutMs: 45_000 },
   );
 
-  if (!repository || !target)
-    return (
-      <Screen header={<NavBar title="New pull request" close />}>
-        <Empty
-          icon="pull-request"
-          title="No GitHub or GitLab repository yet"
-          detail="Add a project with one to open a pull request from here."
-        />
-      </Screen>
-    );
+  if (!repository || !target) return <NoPullRequestView reason="no-repository" />;
 
   const copy = forgeCopy(target.provider);
   const compared = comparison.value?.comparison;
@@ -144,119 +135,104 @@ function Form({ environment }: { readonly environment: EnvironmentView }) {
     });
   };
 
+  const problem = choices.error ?? comparison.error;
+
   return (
-    <Screen
-      header={<NavBar title={`New ${copy.request}`} subtitle={environment.label} close />}
-      footer={
-        <Button
-          label={draft ? "Create draft" : `Create ${copy.request}`}
-          busy={pending === "create"}
-          disabled={
-            !comparable ||
-            busy ||
-            title.trim() === "" ||
-            compared?.commitCount === 0 ||
-            body.length > pullRequestDescriptionLimit
-          }
-          onPress={() => void create()}
-        />
+    <NewPullRequestView
+      noun={copy.request}
+      server={environment.label}
+      repository={target.repository}
+      from={head ?? "Choose a branch"}
+      into={base ?? (choices.loading ? "Loading…" : "Choose a branch")}
+      title={title}
+      body={body}
+      bodyLimit={pullRequestDescriptionLimit}
+      draft={draft}
+      writing={pending === "write"}
+      creating={pending === "create"}
+      disabled={
+        !comparable ||
+        busy ||
+        title.trim() === "" ||
+        compared?.commitCount === 0 ||
+        body.length > pullRequestDescriptionLimit
+      }
+      writeDisabled={!comparable || busy || compared?.commitCount === 0}
+      onRepository={() => setSheet("repository")}
+      onFrom={() => setSheet("head")}
+      onInto={() => setSheet("base")}
+      onTitle={setTitle}
+      onBody={setBody}
+      onDraft={setDraft}
+      onWrite={allows(environment, "operate") ? () => void write() : undefined}
+      onCreate={() => void create()}
+      comparison={
+        problem ? (
+          <RepositoryProblemView
+            error={problem}
+            onRetry={() => void (choices.error ? choices : comparison).refresh()}
+          />
+        ) : compared ? (
+          compared.commitCount === 0 ? (
+            <Note>{`${base} already has everything from ${head}.`}</Note>
+          ) : (
+            <ComparisonView
+              commits={plural(compared.commitCount, "commit")}
+              files={plural(compared.files, "file")}
+              additions={compared.additions}
+              deletions={compared.deletions}
+              unpublished={compared.unpublished}
+            />
+          )
+        ) : comparable ? (
+          <Note>Comparing the branches…</Note>
+        ) : base !== null && base === head ? (
+          <Note>Choose two different branches.</Note>
+        ) : null
+      }
+      sheets={
+        <>
+          <PickSheet
+            open={sheet === "repository"}
+            title="Repository"
+            search="Search repositories"
+            value={key}
+            options={repositories.map((entry) => ({
+              value: entry.key,
+              label: entry.target.repository,
+            }))}
+            onClose={() => setSheet(null)}
+            onPick={(next) => {
+              setSheet(null);
+
+              if (next === key) return;
+              setKey(next);
+              setBase(null);
+              setHead(null);
+              setPicked(nothingPicked);
+            }}
+          />
+          <PickSheet
+            open={sheet === "head" || sheet === "base"}
+            title={sheet === "head" ? "Merge from" : "Merge into"}
+            search="Search branches"
+            value={(sheet === "head" ? head : base) ?? undefined}
+            options={branches.map((branch) => ({
+              value: branch,
+              label: branch,
+              detail: missions.get(branch)?.name,
+            }))}
+            onClose={() => setSheet(null)}
+            onPick={(branch) => {
+              if (sheet === "head") setHead(branch);
+              else setBase(branch);
+
+              setSheet(null);
+            }}
+          />
+        </>
       }
     >
-      <View style={styles.gap} />
-      <Group>
-        <Row
-          title="Repository"
-          value={target.repository}
-          trail="forward"
-          onPress={() => setSheet("repository")}
-        />
-        <Row
-          title="From"
-          value={head ?? "Choose a branch"}
-          trail="forward"
-          onPress={() => setSheet("head")}
-        />
-        <Row
-          title="Into"
-          value={base ?? (choices.loading ? "Loading…" : "Choose a branch")}
-          trail="forward"
-          onPress={() => setSheet("base")}
-        />
-      </Group>
-      {(choices.error ?? comparison.error) ? (
-        <View style={styles.banner}>
-          <Banner
-            tone="bad"
-            icon="warning"
-            title="Couldn’t read the repository"
-            detail={choices.error ?? comparison.error}
-            action={
-              <Button
-                label="Retry"
-                size="sm"
-                tone="secondary"
-                onPress={() => void (choices.error ? choices : comparison).refresh()}
-              />
-            }
-          />
-        </View>
-      ) : compared ? (
-        compared.commitCount === 0 ? (
-          <Note>{`${base} already has everything from ${head}.`}</Note>
-        ) : (
-          <View style={styles.compared}>
-            <Note>
-              {`${plural(compared.commitCount, "commit")}, ${plural(compared.files, "file")}${
-                compared.unpublished ? ". Creating it publishes this branch." : ""
-              }`}
-            </Note>
-            <LineCount additions={compared.additions} deletions={compared.deletions} />
-          </View>
-        )
-      ) : comparable ? (
-        <Note>Comparing the branches…</Note>
-      ) : base !== null && base === head ? (
-        <Note>Choose two different branches.</Note>
-      ) : null}
-      <View style={styles.form}>
-        <Field
-          label="Title"
-          value={title}
-          onChangeText={setTitle}
-          editable={pending !== "write"}
-          action={
-            allows(environment, "operate") ? (
-              <IconButton
-                icon="enhance"
-                label="Write with AI"
-                busy={pending === "write"}
-                disabled={!comparable || busy || compared?.commitCount === 0}
-                onPress={() => void write()}
-              />
-            ) : undefined
-          }
-        />
-        <Field
-          label="Description"
-          area
-          value={body}
-          onChangeText={setBody}
-          editable={pending !== "write"}
-          error={
-            body.length > pullRequestDescriptionLimit
-              ? `Shorten it to ${pullRequestDescriptionLimit.toLocaleString("en-US")} characters.`
-              : null
-          }
-        />
-      </View>
-      <Group>
-        <Row
-          title="Draft"
-          detail="Nobody is asked to review it yet"
-          control={<Switch label="Draft" value={draft} onChange={setDraft} />}
-        />
-      </Group>
-      <View style={styles.gap} />
       <ChoiceRows
         environment={environment}
         target={target}
@@ -265,45 +241,7 @@ function Form({ environment }: { readonly environment: EnvironmentView }) {
         values={picked}
         onChange={(field, names) => setPicked((current) => ({ ...current, [field]: names }))}
       />
-      <PickSheet
-        open={sheet === "repository"}
-        title="Repository"
-        search="Search repositories"
-        value={key}
-        options={repositories.map((entry) => ({
-          value: entry.key,
-          label: entry.target.repository,
-        }))}
-        onClose={() => setSheet(null)}
-        onPick={(next) => {
-          setSheet(null);
-
-          if (next === key) return;
-          setKey(next);
-          setBase(null);
-          setHead(null);
-          setPicked(nothingPicked);
-        }}
-      />
-      <PickSheet
-        open={sheet === "head" || sheet === "base"}
-        title={sheet === "head" ? "Merge from" : "Merge into"}
-        search="Search branches"
-        value={(sheet === "head" ? head : base) ?? undefined}
-        options={branches.map((branch) => ({
-          value: branch,
-          label: branch,
-          detail: missions.get(branch)?.name,
-        }))}
-        onClose={() => setSheet(null)}
-        onPick={(branch) => {
-          if (sheet === "head") setHead(branch);
-          else setBase(branch);
-
-          setSheet(null);
-        }}
-      />
-    </Screen>
+    </NewPullRequestView>
   );
 }
 
@@ -314,15 +252,6 @@ export default function NewPullRequestScreen() {
   return environment?.snapshot ? (
     <Form environment={environment} />
   ) : (
-    <Screen header={<NavBar title="New pull request" close />}>
-      <Empty icon="laptop" title="This server isn’t connected" />
-    </Screen>
+    <NoPullRequestView reason="not-connected" />
   );
 }
-
-const styles = StyleSheet.create({
-  gap: { height: 12 },
-  banner: { paddingHorizontal: 16, paddingTop: 12 },
-  compared: { flexDirection: "row", alignItems: "flex-end" },
-  form: { padding: 16, gap: 18 },
-});

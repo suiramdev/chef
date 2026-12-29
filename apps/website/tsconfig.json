@@ -6,5 +6,5 @@
     "types": ["node", "vite/client"],
     "noEmit": true
   },
-  "include": ["src", "*.config.ts"]
+  "include": ["src", "stories", ".storybook", "*.config.ts"]
 }

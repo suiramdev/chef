@@ -1,50 +1,24 @@
 import { plural } from "@chef/client-runtime/plural";
 import type { Mission } from "@chef/domain";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogMedia,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@chef/ui/components/alert-dialog";
-import { Button } from "@chef/ui/components/button";
-import { Field, FieldDescription, FieldLabel } from "@chef/ui/components/field";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupInput,
-  InputGroupText,
-} from "@chef/ui/components/input-group";
-import { Spinner } from "@chef/ui/components/spinner";
-import { IconBroom } from "@pixilui/icons/react/broom";
-import { useId, useState, type FormEvent } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, useBusyMissionIds, userMessage } from "../../../shared/api";
+import { PruneArchivedMissionsView, PruneFormView } from "./PruneArchivedMissionsView";
 
 export function PruneArchivedMissions({ missions }: { missions: ReadonlyArray<Mission> }) {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
 
   return (
-    <AlertDialog open={open} onOpenChange={(next) => !pending && setOpen(next)}>
-      <AlertDialogTrigger render={<Button type="button" variant="outline" size="sm" />}>
-        <IconBroom aria-hidden />
-        Prune
-      </AlertDialogTrigger>
-      <AlertDialogContent>
-        <PruneForm
-          missions={missions}
-          pending={pending}
-          onPendingChange={setPending}
-          onDone={() => setOpen(false)}
-        />
-      </AlertDialogContent>
-    </AlertDialog>
+    <PruneArchivedMissionsView open={open} onOpenChange={(next) => !pending && setOpen(next)}>
+      <PruneForm
+        missions={missions}
+        pending={pending}
+        onPendingChange={setPending}
+        onDone={() => setOpen(false)}
+      />
+    </PruneArchivedMissionsView>
   );
 }
 
@@ -60,7 +34,6 @@ function PruneForm({
   onDone: () => void;
 }) {
   const busy = useBusyMissionIds();
-  const inputId = useId();
   const [openedAt] = useState(Date.now);
   const [hours, setHours] = useState("24");
   const [error, setError] = useState<string>();
@@ -81,10 +54,7 @@ function PruneForm({
     0,
   );
 
-  async function prune(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-
-    if (!valid || count === 0 || pending) return;
+  async function prune() {
     onPendingChange(true);
     setError(undefined);
 
@@ -102,68 +72,18 @@ function PruneForm({
     toast.success(`${plural(count, "archived mission")} pruned`);
   }
 
-  const summary = !valid
-    ? "Enter a number of hours, 0 or more."
-    : count === 0
-      ? `No archived mission is older than ${plural(threshold, "hour")}.`
-      : `${plural(count, "mission")} of ${missions.length} will be deleted${
-          worktrees > 0 ? `, with the ${plural(worktrees, "worktree")} Chef created for them` : ""
-        }.`;
-
   return (
-    <form className="contents" onSubmit={(event) => void prune(event)}>
-      <AlertDialogHeader>
-        <AlertDialogMedia>
-          <IconBroom />
-        </AlertDialogMedia>
-        <AlertDialogTitle>Prune archived missions?</AlertDialogTitle>
-        <AlertDialogDescription>
-          Deletes missions archived before the threshold, including their conversations and any
-          uncommitted changes in their worktrees. Branches and your repository checkouts stay on
-          disk. This can’t be undone.
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-      <Field data-invalid={!valid || undefined}>
-        <FieldLabel htmlFor={inputId}>Archived more than</FieldLabel>
-        <InputGroup>
-          <InputGroupInput
-            id={inputId}
-            type="number"
-            inputMode="decimal"
-            min={0}
-            step="any"
-            value={hours}
-            autoComplete="off"
-            disabled={pending}
-            aria-invalid={!valid || undefined}
-            aria-describedby={`${inputId}-summary`}
-            onChange={(event) => setHours(event.target.value)}
-          />
-          <InputGroupAddon align="inline-end">
-            <InputGroupText>hours ago</InputGroupText>
-          </InputGroupAddon>
-        </InputGroup>
-        <FieldDescription id={`${inputId}-summary`} aria-live="polite">
-          {summary}
-          {valid &&
-            running > 0 &&
-            ` ${plural(running, "mission")} still running will be kept; stop ${
-              running === 1 ? "it" : "them"
-            } first to prune ${running === 1 ? "it" : "them"}.`}
-        </FieldDescription>
-      </Field>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
-      <AlertDialogFooter>
-        <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-        <Button type="submit" variant="destructive" disabled={!valid || count === 0 || pending}>
-          {pending && <Spinner aria-hidden />}
-          {count === 0 ? "Prune" : `Prune ${plural(count, "mission")}`}
-        </Button>
-      </AlertDialogFooter>
-    </form>
+    <PruneFormView
+      hours={hours}
+      valid={valid}
+      total={missions.length}
+      count={count}
+      running={running}
+      worktrees={worktrees}
+      pending={pending}
+      error={error}
+      onHoursChange={setHours}
+      onPrune={() => void prune()}
+    />
   );
 }

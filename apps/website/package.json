@@ -8,7 +8,10 @@
     "start": "vite",
     "build": "vite build && vite build --ssr src/prerender.tsx --outDir dist/prerender && node tooling/prerender.mjs",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "storybook": "storybook dev --port 6009 --no-open --disable-telemetry",
+    "build:storybook": "storybook build --disable-telemetry",
+    "test:storybook": "vitest run --project=storybook"
   },
   "dependencies": {
     "allo-font": "^1.1.1",
@@ -16,11 +19,19 @@
     "react-dom": "^19.1.1"
   },
   "devDependencies": {
+    "@storybook/addon-docs": "10.6.0",
+    "@storybook/addon-themes": "10.6.0",
+    "@storybook/addon-vitest": "10.6.0",
+    "@storybook/react-vite": "10.6.0",
     "@types/node": "^24.0.0",
     "@types/react": "^19.1.10",
     "@types/react-dom": "^19.1.7",
     "@vitejs/plugin-react": "^5.0.4",
+    "@vitest/browser-playwright": "^4.0.0",
+    "playwright": "^1.58.0",
+    "storybook": "10.6.0",
     "typescript": "^5.9.0",
-    "vite": "^7.1.3"
+    "vite": "^7.1.3",
+    "vitest": "^4.0.0"
   }
 }

@@ -13,18 +13,38 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 
-const fruits = [
-  { value: "apple", label: "Apple" },
-  { value: "banana", label: "Banana" },
-  { value: "blueberry", label: "Blueberry" },
-  { value: "grapes", label: "Grapes", disabled: true },
-  { value: "pineapple", label: "Pineapple" },
-];
+const fruits: Record<string, string> = {
+  apple: "Apple",
+  banana: "Banana",
+  blueberry: "Blueberry",
+  grapes: "Grapes",
+  pineapple: "Pineapple",
+};
 
-const vegetables = [
-  { value: "carrot", label: "Carrot" },
-  { value: "leek", label: "Leek" },
-];
+const vegetables: Record<string, string> = { carrot: "Carrot", leek: "Leek" };
+
+function FruitItems() {
+  return (
+    <>
+      <SelectItem value="apple">Apple</SelectItem>
+      <SelectItem value="banana">Banana</SelectItem>
+      <SelectItem value="blueberry">Blueberry</SelectItem>
+      <SelectItem value="grapes" disabled>
+        Grapes
+      </SelectItem>
+      <SelectItem value="pineapple">Pineapple</SelectItem>
+    </>
+  );
+}
+
+function VegetableItems() {
+  return (
+    <>
+      <SelectItem value="carrot">Carrot</SelectItem>
+      <SelectItem value="leek">Leek</SelectItem>
+    </>
+  );
+}
 
 type FruitPickerProps = {
   disabled?: boolean;
@@ -33,7 +53,6 @@ type FruitPickerProps = {
 
 function FruitPicker({ disabled = false, size = "default" }: FruitPickerProps) {
   const [value, setValue] = useState<string | null>(null);
-  const selected = fruits.find((fruit) => fruit.value === value);
 
   return (
     <div className="flex min-w-64 flex-col items-start gap-2">
@@ -44,16 +63,12 @@ function FruitPicker({ disabled = false, size = "default" }: FruitPickerProps) {
         </SelectTrigger>
         <SelectContent>
           <SelectGroup>
-            {fruits.map((fruit) => (
-              <SelectItem key={fruit.value} value={fruit.value} disabled={fruit.disabled}>
-                {fruit.label}
-              </SelectItem>
-            ))}
+            <FruitItems />
           </SelectGroup>
         </SelectContent>
       </Select>
       <p role="status" className="text-sm text-muted-foreground">
-        {selected ? `Selected: ${selected.label}` : "No fruit selected"}
+        {value ? `Selected: ${fruits[value]}` : "No fruit selected"}
       </p>
     </div>
   );
@@ -131,27 +146,19 @@ export const Grouped: Story = {
   render: () => (
     <div className="flex flex-col items-start gap-2">
       <Label htmlFor="select-produce">Produce</Label>
-      <Select defaultValue="leek" items={[...fruits, ...vegetables]}>
+      <Select defaultValue="leek" items={{ ...fruits, ...vegetables }}>
         <SelectTrigger id="select-produce" className="w-48">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
           <SelectGroup>
             <SelectLabel>Fruits</SelectLabel>
-            {fruits.map((fruit) => (
-              <SelectItem key={fruit.value} value={fruit.value} disabled={fruit.disabled}>
-                {fruit.label}
-              </SelectItem>
-            ))}
+            <FruitItems />
           </SelectGroup>
           <SelectSeparator />
           <SelectGroup>
             <SelectLabel>Vegetables</SelectLabel>
-            {vegetables.map((vegetable) => (
-              <SelectItem key={vegetable.value} value={vegetable.value}>
-                {vegetable.label}
-              </SelectItem>
-            ))}
+            <VegetableItems />
           </SelectGroup>
         </SelectContent>
       </Select>
@@ -168,11 +175,7 @@ export const AlignedWithTrigger: Story = {
           <SelectValue />
         </SelectTrigger>
         <SelectContent alignItemWithTrigger>
-          {vegetables.map((vegetable) => (
-            <SelectItem key={vegetable.value} value={vegetable.value}>
-              {vegetable.label}
-            </SelectItem>
-          ))}
+          <VegetableItems />
         </SelectContent>
       </Select>
     </div>

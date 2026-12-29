@@ -16,6 +16,7 @@ export function openConnections(server: Server) {
     sockets.handleUpgrade(request, socket, head, (client) => {
       access.set(client, {
         transport: "unix",
+        owner: true,
         scopes: ["admin"],
         deviceId: null,
         pairingId: null,

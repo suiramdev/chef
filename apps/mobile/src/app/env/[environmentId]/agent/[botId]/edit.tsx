@@ -9,21 +9,21 @@ import {
 } from "@chef/domain";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
 
-import { themed } from "../../../../../lib/theme";
 import { modelLabel, traitsText, useModels } from "../../../../../model/models";
 import { useRemote, useSend } from "../../../../../model/remote";
 import { liveProjects, useEnvironment } from "../../../../../model/use-environments";
+import {
+  AvatarOptionView,
+  AvatarSheetView,
+  ColorOptionView,
+  EditAgentView,
+  MissingAgentView,
+} from "../../../../../screens/env/environmentId/agent/botId/edit-view";
 import { AvatarImage } from "../../../../../ui/avatar";
-import { Button, Switch } from "../../../../../ui/controls";
-import { Empty } from "../../../../../ui/feedback";
-import { Field } from "../../../../../ui/field";
-import { Group, Row, SectionHeader } from "../../../../../ui/list";
 import { ModelSheet } from "../../../../../ui/model-sheet";
 import { MultiPickSheet } from "../../../../../ui/pick-sheet";
-import { goBack, NavBar, Screen } from "../../../../../ui/screen";
-import { Sheet } from "../../../../../ui/sheet";
+import { goBack } from "../../../../../ui/screen";
 import { toast } from "../../../../../ui/toast";
 
 type Draft = Pick<
@@ -70,86 +70,56 @@ function AvatarSheet({
   readonly onClose: () => void;
   readonly onChange: (avatar: AgentAvatarId) => void;
 }) {
-  const styles = useStyles();
   const look = lookOf(avatar);
 
   return (
-    <Sheet
+    <AvatarSheetView
       open={open}
-      title="Avatar"
+      avatar={<AvatarImage avatar={avatar} size={120} />}
+      onRandom={() =>
+        onChange(
+          avatarOf({
+            shape: any(avatarShapes, "circle"),
+            color: any(palette, { name: "", color: look.color }).color,
+            eyes: any(avatarEyes, "round"),
+          }),
+        )
+      }
       onClose={onClose}
-      footer={<Button label="Done" onPress={onClose} />}
-    >
-      <View style={styles.preview}>
-        <AvatarImage avatar={avatar} size={120} />
-        <Button
-          label="Random"
-          icon="shuffle"
-          size="sm"
-          tone="secondary"
-          onPress={() =>
-            onChange(
-              avatarOf({
-                shape: any(avatarShapes, "circle"),
-                color: any(palette, { name: "", color: look.color }).color,
-                eyes: any(avatarEyes, "round"),
-              }),
-            )
-          }
+      shapes={avatarShapes.map((shape) => (
+        <AvatarOptionView
+          key={shape}
+          label={shapeName(shape)}
+          chosen={look.shape === shape}
+          onPick={() => onChange(avatarOf({ ...look, shape }))}
+        >
+          <AvatarImage avatar={avatarOf({ ...look, shape })} size={46} />
+        </AvatarOptionView>
+      ))}
+      colors={palette.map(({ color }) => (
+        <ColorOptionView
+          key={color}
+          label={colorName(color)}
+          color={color}
+          chosen={look.color === color}
+          onPick={() => onChange(avatarOf({ ...look, color }))}
         />
-      </View>
-      <SectionHeader title="Shape" />
-      <View style={styles.shapes}>
-        {avatarShapes.map((shape) => (
-          <Pressable
-            key={shape}
-            accessibilityRole="radio"
-            accessibilityLabel={shapeName(shape)}
-            accessibilityState={{ checked: look.shape === shape }}
-            onPress={() => onChange(avatarOf({ ...look, shape }))}
-            style={[styles.shape, look.shape === shape && styles.chosen]}
-          >
-            <AvatarImage avatar={avatarOf({ ...look, shape })} size={46} />
-          </Pressable>
-        ))}
-      </View>
-      <SectionHeader title="Color" />
-      <View style={styles.colors}>
-        {palette.map(({ color }) => (
-          <Pressable
-            key={color}
-            accessibilityRole="radio"
-            accessibilityLabel={colorName(color)}
-            accessibilityState={{ checked: look.color === color }}
-            hitSlop={5}
-            onPress={() => onChange(avatarOf({ ...look, color }))}
-            style={[styles.ring, look.color === color && styles.chosen]}
-          >
-            <View style={[styles.color, { backgroundColor: color }]} />
-          </Pressable>
-        ))}
-      </View>
-      <SectionHeader title="Eyes" />
-      <View style={styles.shapes}>
-        {avatarEyes.map((eyes) => (
-          <Pressable
-            key={eyes}
-            accessibilityRole="radio"
-            accessibilityLabel={eyes}
-            accessibilityState={{ checked: look.eyes === eyes }}
-            onPress={() => onChange(avatarOf({ ...look, eyes }))}
-            style={[styles.shape, look.eyes === eyes && styles.chosen]}
-          >
-            <AvatarImage avatar={avatarOf({ ...look, eyes })} size={46} />
-          </Pressable>
-        ))}
-      </View>
-    </Sheet>
+      ))}
+      eyes={avatarEyes.map((eyes) => (
+        <AvatarOptionView
+          key={eyes}
+          label={eyes}
+          chosen={look.eyes === eyes}
+          onPick={() => onChange(avatarOf({ ...look, eyes }))}
+        >
+          <AvatarImage avatar={avatarOf({ ...look, eyes })} size={46} />
+        </AvatarOptionView>
+      ))}
+    />
   );
 }
 
 export default function EditAgentScreen() {
-  const styles = useStyles();
   const params = useLocalSearchParams<{ environmentId: string; botId: string }>();
   const environment = useEnvironment(params.environmentId);
   const snapshot = environment?.snapshot ?? null;
@@ -173,12 +143,7 @@ export default function EditAgentScreen() {
   const { busy, send } = useSend(environment?.key);
   const change = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }));
 
-  if (!environment || (!creating && !bot))
-    return (
-      <Screen header={<NavBar title="Agent" close />}>
-        <Empty icon="chef-hat" title="Agent not found" />
-      </Screen>
-    );
+  if (!environment || (!creating && !bot)) return <MissingAgentView />;
 
   const projects = liveProjects(snapshot);
   const installed = (skills.value?.skills ?? []).map((skill) => skill.name);
@@ -235,116 +200,41 @@ export default function EditAgentScreen() {
   const incomplete = draft.name.trim() === "" || draft.title.trim() === "";
 
   return (
-    <Screen
-      header={
-        <NavBar
-          title={creating ? "New agent" : "Edit agent"}
-          subtitle={environment.label}
-          close
-          actions={
-            <Button
-              label="Save"
-              size="sm"
-              busy={busy}
-              disabled={incomplete || environment.state !== "connected"}
-              onPress={() => void save()}
-            />
-          }
-        />
+    <EditAgentView
+      creating={creating}
+      server={environment.label}
+      avatar={<AvatarImage avatar={draft.avatar} size={92} />}
+      name={draft.name}
+      title={draft.title}
+      description={draft.description}
+      instructions={draft.instructions}
+      model={[modelLabel(catalog, draft.model), traitsText({ auto: false, effort: draft.effort })]
+        .filter(Boolean)
+        .join(", ")}
+      asks={draft.approvalMode === "ask"}
+      where={
+        draft.availability.type === "everywhere"
+          ? "All projects"
+          : draft.availability.type === "outside-projects"
+            ? "Outside projects"
+            : `${pickedProjects.length} of ${projects.length}`
       }
+      skills={draft.skills.type === "all" ? "All" : `${pickedSkills.length}`}
+      connectors={draft.mcpServers.length === 0 ? "None" : String(draft.mcpServers.length)}
+      saving={busy}
+      disabled={incomplete || environment.state !== "connected"}
+      onSave={() => void save()}
+      onAvatar={() => setSheet("avatar")}
+      onName={(name) => change({ name })}
+      onTitle={(title) => change({ title })}
+      onDescription={(description) => change({ description })}
+      onInstructions={(instructions) => change({ instructions })}
+      onModel={() => setSheet("model")}
+      onAsks={(ask) => change({ approvalMode: ask ? "ask" : "auto" })}
+      onWhere={() => setSheet("projects")}
+      onSkills={() => setSheet("skills")}
+      onConnectors={() => setSheet("connectors")}
     >
-      <View style={styles.preview}>
-        <AvatarImage avatar={draft.avatar} size={92} />
-        <Button
-          label="Change avatar"
-          size="sm"
-          tone="secondary"
-          onPress={() => setSheet("avatar")}
-        />
-      </View>
-      <View style={styles.form}>
-        <Field
-          label="Name"
-          value={draft.name}
-          maxLength={64}
-          onChangeText={(name) => change({ name })}
-          placeholder="Dev"
-          help={draft.name.trim() ? `You mention it as @${draft.name.trim()}` : undefined}
-        />
-        <Field
-          label="Title"
-          value={draft.title}
-          maxLength={120}
-          onChangeText={(title) => change({ title })}
-          placeholder="Software developer"
-        />
-        <Field
-          label="Description"
-          value={draft.description}
-          maxLength={1024}
-          onChangeText={(description) => change({ description })}
-          placeholder="What it’s for"
-        />
-        <Field
-          label="Instructions"
-          area
-          value={draft.instructions}
-          maxLength={16384}
-          onChangeText={(instructions) => change({ instructions })}
-          placeholder="How it works, and what it must not do"
-        />
-      </View>
-      <Group>
-        <Row
-          title="Model"
-          value={[
-            modelLabel(catalog, draft.model),
-            traitsText({ auto: false, effort: draft.effort }),
-          ]
-            .filter(Boolean)
-            .join(", ")}
-          trail="choose"
-          onPress={() => setSheet("model")}
-        />
-        <Row
-          title="Always ask before acting"
-          detail="Off follows the mission’s setting"
-          control={
-            <Switch
-              label="Always ask before acting"
-              value={draft.approvalMode === "ask"}
-              onChange={(ask) => change({ approvalMode: ask ? "ask" : "auto" })}
-            />
-          }
-        />
-      </Group>
-      <View style={styles.gap} />
-      <Group>
-        <Row
-          title="Where it works"
-          value={
-            draft.availability.type === "everywhere"
-              ? "All projects"
-              : draft.availability.type === "outside-projects"
-                ? "Outside projects"
-                : `${pickedProjects.length} of ${projects.length}`
-          }
-          trail="forward"
-          onPress={() => setSheet("projects")}
-        />
-        <Row
-          title="Skills"
-          value={draft.skills.type === "all" ? "All" : `${pickedSkills.length}`}
-          trail="forward"
-          onPress={() => setSheet("skills")}
-        />
-        <Row
-          title="Connectors"
-          value={draft.mcpServers.length === 0 ? "None" : String(draft.mcpServers.length)}
-          trail="forward"
-          onPress={() => setSheet("connectors")}
-        />
-      </Group>
       <AvatarSheet
         open={sheet === "avatar"}
         avatar={draft.avatar}
@@ -419,29 +309,6 @@ export default function EditAgentScreen() {
           change({ mcpServers });
         }}
       />
-    </Screen>
+    </EditAgentView>
   );
 }
-
-const useStyles = themed((colors) =>
-  StyleSheet.create({
-    preview: { alignItems: "center", gap: 10, paddingTop: 4, paddingBottom: 14 },
-    form: { paddingHorizontal: 16, gap: 16, paddingBottom: 18 },
-    gap: { height: 12 },
-    shapes: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: 16 },
-    shape: {
-      width: "22.7%",
-      height: 64,
-      borderRadius: 14,
-      borderWidth: 2,
-      borderColor: "transparent",
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: colors.active,
-    },
-    chosen: { borderColor: colors.foreground },
-    colors: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: 16 },
-    ring: { padding: 3, borderRadius: 21, borderWidth: 2, borderColor: "transparent" },
-    color: { width: 32, height: 32, borderRadius: 16 },
-  }),
-);

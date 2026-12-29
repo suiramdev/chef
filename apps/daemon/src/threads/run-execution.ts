@@ -15,12 +15,14 @@ import {
 import { Effect } from "effect";
 
 import type { ResolvedAgentAccount } from "../agents/accounts";
+import { sameName } from "../agents/agent-manager";
 import {
   agentSkillNames,
   agentSkillsFolder,
   memoryNames,
   missionLearning,
 } from "../agents/learning";
+import { refuse } from "../agents/request";
 import type { McpScope } from "../engines/pi/mcp";
 import type { BranchChoice } from "../missions/branches";
 import { attempt, runPromise } from "../shared/errors";
@@ -34,6 +36,7 @@ import {
   botMcpScope,
   botReference,
   chatSection,
+  mentionedAgentsLine,
   participantOf,
   piReference,
 } from "./agent-service";
@@ -207,7 +210,7 @@ export async function executeRun(
       };
 
       const context = project
-        ? `Project context supplied by Chef (authoritative registry; never invent repository paths):\n${JSON.stringify({ projectId: project.id, projectName: project.name, mode: run.mission.mode, workingDirectory: { path: workingDirectory, repositoryId: current?.repositoryId ?? null }, repositories: project.repositories.map((repository) => ({ id: repository.id, name: repository.name, checkoutPath: repository.repositoryPath, workspacePath: run.mission.workspaces.find((workspace) => workspace.repositoryId === repository.id)?.workspacePath ?? null })), activeRepositoryIds: repositoryIds.length > 0 ? repositoryIds : run.mission.workspaces.map((workspace) => workspace.repositoryId) })}\nYour current working directory is ${current ? "the workspace of the Repository with id workingDirectory.repositoryId" : "a Chef thread directory, not a Repository"}; every other Repository is only at its listed workspacePath, so address it by that path. Only operate in the listed non-null workspace paths. In worktree mode never change a Repository's original checkout. Ask for normal tool approvals when required.`
+        ? `Project context supplied by Chef, the authoritative registry; never invent repository paths:\n${JSON.stringify({ projectId: project.id, projectName: project.name, mode: run.mission.mode, workingDirectory: { path: workingDirectory, repositoryId: current?.repositoryId ?? null }, repositories: project.repositories.map((repository) => ({ id: repository.id, name: repository.name, checkoutPath: repository.repositoryPath, workspacePath: run.mission.workspaces.find((workspace) => workspace.repositoryId === repository.id)?.workspacePath ?? null })) })}\nYour current working directory is ${current ? "the workspace of the Repository with id workingDirectory.repositoryId" : "a Chef thread directory, not a Repository"}; every other Repository is only at its listed workspacePath, so address it by that path. Only operate in the listed non-null workspace paths. In worktree mode never change a Repository's original checkout. Ask for normal tool approvals when required.`
         : `Mission context supplied by Chef: this Mission isn't attached to any Project, so it has no Repositories. Your current working directory is a Chef thread directory (${workingDirectory}), not a Repository. Ask for normal tool approvals when required.`;
 
       const { bots, missions } = await host.database.snapshot();
@@ -240,7 +243,7 @@ export async function executeRun(
       };
 
       await host.emit(run, [{ type: "run-status", status: "running", message: null }]);
-      const replies = collaborators.map((bot) => host.agents.collaborate(run, bot, owner, stage));
+      const replies = new Map<string, Promise<void>>();
 
       const model = run.mission.model ?? owner?.model ?? agent.defaultModel;
       const { effort, autoTurn } = await planEffort(host, run, agent, owner, model, prompt);
@@ -309,11 +312,32 @@ export async function executeRun(
           signal: run.controller.signal,
           protectedDirectories,
           mcp,
+          credentials: host.credentials?.forAgent(owner?.id ?? null),
           skills: ownerSkills,
           agentManager: agentManagerFor(ownerSkills, host.agentManager, owner?.id ?? null),
           agentSkills: ownerFolder ? agentSkillsFolder(ownerFolder) : undefined,
           missions: host.missions(run),
           messages: host.messages(run),
+          collaborators: {
+            ask: async (name) => {
+              const bot = collaborators.find((candidate) => sameName(candidate.name, name));
+
+              if (!bot)
+                return refuse(
+                  collaborators.length
+                    ? `The message you're answering doesn't mention ${name}. Ask one of: ${nameList(collaborators.map((candidate) => candidate.name))}.`
+                    : "The message you're answering mentions no other agent.",
+                );
+
+              if (replies.has(bot.id)) return refuse(`You already asked ${bot.name} this turn.`);
+              replies.set(bot.id, host.agents.collaborate(run, bot, owner, stage));
+
+              return {
+                text: `${bot.name} is reading the conversation. Its answer comes back to you here as a new message; end your turn instead of waiting.`,
+                isError: false,
+              };
+            },
+          },
           subagents: host.agents.subagents(run, {
             account: agent,
             model,
@@ -336,7 +360,9 @@ export async function executeRun(
           instructions: instructions || undefined,
           interfaces: interfaces?.interfaces,
           effortControl: autoTurn?.control,
-          prompt: `${context}\n${embedGuidance}${chatSection(chat, !session)}${collaborators.length ? `\n\nThe user mentioned ${nameList(collaborators.map((bot) => bot.name))}, who ${collaborators.length === 1 ? "reads" : "read"} this conversation and answer as collaborators: Chef posts their answers here, and they reach you as messages.` : ""}${attached.section}\n\n${heading}\n${prompt}`,
+          standingContext: `${context}\n${embedGuidance}`,
+          prompt:
+            `${chatSection(chat, !session)}${collaborators.length ? `\n\n${mentionedAgentsLine(collaborators.map((bot) => bot.name))}` : ""}${attached.section}\n\n${heading}\n${prompt}`.trimStart(),
           userPrompt: prompt,
           images: attached.images,
         },
@@ -357,7 +383,7 @@ export async function executeRun(
         },
       );
 
-      await Promise.allSettled(replies);
+      await Promise.allSettled(replies.values());
       await Promise.allSettled([...run.children.values()].map((child) => child.finished));
       const reply = projector?.reply();
 

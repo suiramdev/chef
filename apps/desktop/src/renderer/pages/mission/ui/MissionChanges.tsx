@@ -6,12 +6,6 @@ import type {
   WorkspaceGitAction,
   WorkspacePullRequest,
 } from "@chef/domain";
-import { Button } from "@chef/ui/components/button";
-import { ScrollArea } from "@chef/ui/components/scroll-area";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@chef/ui/components/tabs";
-import { IconFold } from "@pixilui/icons/react/fold";
-import { IconRegenerate } from "@pixilui/icons/react/regenerate";
-import { IconUnfold } from "@pixilui/icons/react/unfold";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
@@ -19,6 +13,21 @@ import { usePullRequestStore, workspacesKey } from "../../../shared/model";
 import { useMissionPullRequests } from "../model/use-mission-pull-requests";
 import { ChangedFileRow, fileKey, type FileChange } from "./ChangedFileRow";
 import { BranchCard, CommitBox, DiscardDialog } from "./git-panel-parts";
+import {
+  ChangedFileGroupView,
+  ChangedFilesView,
+  ChangesErrorView,
+  MissionChangesView,
+  NoChangesView,
+  NoWorkspaceChangesView,
+  OnlyWorkspaceView,
+  OpeningChangesView,
+  RefreshChangesView,
+  WorkspaceChangesView,
+  WorkspaceTabPanelView,
+  WorkspaceTabsView,
+  WorkspaceTabView,
+} from "./MissionChangesView";
 
 type WorkspaceLabel = { name: string };
 
@@ -33,20 +42,6 @@ const doneMessages: Record<WorkspaceGitAction["kind"], string> = {
   pull: "Pulled.",
   fetch: "Fetched.",
 };
-
-function ChangesPlaceholder() {
-  return (
-    <div aria-hidden="true" className="space-y-2">
-      {[0, 1, 2].map((row) => (
-        <div key={row} className="flex h-9 items-center gap-3 rounded-lg border px-3">
-          <span className="size-3 rounded-sm bg-muted" />
-          <span className="h-2 w-1/3 rounded-sm bg-muted" />
-          <span className="ml-auto h-2 w-12 rounded-sm bg-muted" />
-        </div>
-      ))}
-    </div>
-  );
-}
 
 export function MissionChanges({
   mission,
@@ -104,64 +99,38 @@ export function MissionChanges({
   );
 
   return (
-    <ScrollArea
-      className="@container-size min-h-0 min-w-0 flex-1"
-      viewportProps={{ role: "region", "aria-label": "Git changes" }}
-    >
-      <div className="relative flex min-h-full min-w-0 flex-col">
-        {children}
-        {mission.workspaces.length === 0 ? (
-          <div className="space-y-3 p-3">
-            <h2 className="text-base font-semibold">Git changes</h2>
-            <p className="text-sm text-muted-foreground">
-              This mission has no prepared workspace. Git changes need a Repository workspace.
-            </p>
-          </div>
-        ) : mission.workspaces.length === 1 ? (
-          <div className="flex min-w-0 flex-1 flex-col p-3">
-            {workspaceChanges(mission.workspaces[0]!)}
-          </div>
-        ) : (
-          <Tabs
-            value={active}
-            onValueChange={(value) => {
-              const workspace = mission.workspaces.find((item) => item.repositoryId === value);
+    <MissionChangesView>
+      {children}
+      {mission.workspaces.length === 0 ? (
+        <NoWorkspaceChangesView />
+      ) : mission.workspaces.length === 1 ? (
+        <OnlyWorkspaceView>{workspaceChanges(mission.workspaces[0]!)}</OnlyWorkspaceView>
+      ) : (
+        <WorkspaceTabsView
+          value={active}
+          onValueChange={(value) => {
+            const workspace = mission.workspaces.find((item) => item.repositoryId === value);
 
-              if (workspace) onSelect(workspace.repositoryId);
-            }}
-          >
-            <div className="border-b px-3">
-              <TabsList variant="line" aria-label="Workspaces">
-                {mission.workspaces.map((workspace) => {
-                  const count = counts[workspace.repositoryId];
-
-                  return (
-                    <TabsTrigger key={workspace.repositoryId} value={workspace.repositoryId}>
-                      {repositoryName(workspace.repositoryId)}
-                      {count !== undefined && count > 0 && (
-                        <span className="text-xs tabular-nums text-muted-foreground">{count}</span>
-                      )}
-                    </TabsTrigger>
-                  );
-                })}
-              </TabsList>
-            </div>
-            {mission.workspaces.map((workspace) => (
-              <TabsContent key={workspace.repositoryId} value={workspace.repositoryId} keepMounted>
-                <div className="px-3 pt-1 pb-3">
-                  {workspaceChanges(workspace, { name: repositoryName(workspace.repositoryId) })}
-                </div>
-              </TabsContent>
-            ))}
-          </Tabs>
-        )}
-      </div>
-    </ScrollArea>
+            if (workspace) onSelect(workspace.repositoryId);
+          }}
+          tabs={mission.workspaces.map((workspace) => (
+            <WorkspaceTabView
+              key={workspace.repositoryId}
+              value={workspace.repositoryId}
+              name={repositoryName(workspace.repositoryId)}
+              count={counts[workspace.repositoryId]}
+            />
+          ))}
+        >
+          {mission.workspaces.map((workspace) => (
+            <WorkspaceTabPanelView key={workspace.repositoryId} value={workspace.repositoryId}>
+              {workspaceChanges(workspace, { name: repositoryName(workspace.repositoryId) })}
+            </WorkspaceTabPanelView>
+          ))}
+        </WorkspaceTabsView>
+      )}
+    </MissionChangesView>
   );
-}
-
-function WorkspaceHeading({ label }: { label: WorkspaceLabel | undefined }) {
-  return <h2 className="sr-only">{label ? `${label.name} changes` : "Git changes"}</h2>;
 }
 
 function WorkspaceChanges({
@@ -204,7 +173,7 @@ function WorkspaceChanges({
 
   if (session)
     return (
-      <WorkspaceChangesView
+      <OpenWorkspaceChanges
         key={session.id}
         session={session}
         label={label}
@@ -217,23 +186,7 @@ function WorkspaceChanges({
       />
     );
 
-  return (
-    <div aria-busy={!error} className="space-y-4">
-      <WorkspaceHeading label={label} />
-      {error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      ) : (
-        <>
-          <p role="status" className="sr-only">
-            Opening changes…
-          </p>
-          <ChangesPlaceholder />
-        </>
-      )}
-    </div>
-  );
+  return <OpeningChangesView name={label?.name} error={error} />;
 }
 
 function nextExpanded(
@@ -259,7 +212,7 @@ function nextExpanded(
   );
 }
 
-function WorkspaceChangesView({
+function OpenWorkspaceChanges({
   session,
   label,
   revision,
@@ -358,6 +311,8 @@ function WorkspaceChangesView({
     } catch (cause) {
       setActionError(userMessage(cause));
 
+      if (action.kind === "commit") setRefresh((value) => value + 1);
+
       return false;
     } finally {
       busy.current = false;
@@ -403,212 +358,119 @@ function WorkspaceChangesView({
   const paths = (group: ReadonlyArray<FileChange>) => [...new Set(group.map((file) => file.path))];
 
   return (
-    <section
-      aria-label={label ? `${label.name} changes` : undefined}
-      aria-busy={reading || pending !== undefined}
-      className="flex min-w-0 flex-1 flex-col gap-4"
+    <WorkspaceChangesView
+      name={label?.name}
+      busy={locked}
+      reading={reading}
+      loading={state.status === "loading"}
+      announcement={announcement}
+      actionError={actionError}
+      selectionError={selectionError}
+      footer={
+        readOnly ? undefined : (
+          <>
+            {changes && (
+              <BranchCard
+                branch={changes.branch}
+                pullRequest={pullRequest}
+                pending={pending?.kind}
+                disabled={locked}
+                refresh={
+                  <RefreshChangesView
+                    disabled={locked}
+                    onRefresh={() => setRefresh((value) => value + 1)}
+                  />
+                }
+                onAction={(kind) => void act({ kind })}
+                onShowPullRequest={onShowPullRequest}
+              />
+            )}
+            {changes && files.length > 0 && (
+              <CommitBox
+                missionId={missionId}
+                repositoryId={repositoryId}
+                staged={staged.length}
+                unstaged={unstaged.length}
+                branch={changes.branch}
+                pending={pending?.kind}
+                disabled={locked}
+                onCommit={(options) => act({ kind: "commit", ...options })}
+              />
+            )}
+          </>
+        )
+      }
+      dialog={
+        <DiscardDialog
+          files={discarding}
+          onCancel={() => setDiscarding(undefined)}
+          onConfirm={() => {
+            const targets = discarding;
+
+            setDiscarding(undefined);
+
+            if (targets) void act({ kind: "discard", paths: paths(targets) });
+          }}
+        />
+      }
     >
-      <WorkspaceHeading label={label} />
-      {reading && (
-        <p role="status" className="sr-only">
-          Reading Git changes…
-        </p>
-      )}
-      <p role="status" className="sr-only">
-        {announcement}
-      </p>
-      {state.status === "loading" && <ChangesPlaceholder />}
-      {actionError && (
-        <p role="alert" className="text-sm text-destructive">
-          {actionError}
-        </p>
-      )}
-      {selectionError && (
-        <p role="alert" className="text-sm text-destructive">
-          {selectionError}
-        </p>
-      )}
       {state.status === "error" && (
-        <div className="space-y-2">
-          <p role="alert" className="text-sm text-destructive">
-            {state.message}
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={reading}
-            onClick={() => setRefresh((value) => value + 1)}
-          >
-            Refresh changes
-          </Button>
-        </div>
+        <ChangesErrorView
+          message={state.message}
+          disabled={reading}
+          onRefresh={() => setRefresh((value) => value + 1)}
+        />
       )}
       {changes &&
         (files.length === 0 ? (
-          <div className="rounded-lg border border-dashed px-4 py-8 text-center">
-            <p className="text-sm font-medium">No changes in this workspace.</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Edits made by you or the agent show up here.
-            </p>
-          </div>
+          <NoChangesView />
         ) : (
-          <div aria-label="Changed files" className="space-y-3">
-            <h3 className="sr-only">Changes</h3>
-            {files.length > 1 && (
-              <div className="flex min-h-7 items-center gap-2">
-                <div className="ml-auto flex items-center gap-0.5">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Expand all"
-                    title="Expand all"
-                    disabled={reading || allExpanded}
-                    onClick={() => setExpanded(new Set(files.map(fileKey)))}
-                  >
-                    <IconUnfold aria-hidden="true" />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Collapse all"
-                    title="Collapse all"
-                    disabled={reading || !anyExpanded}
-                    onClick={() => setExpanded(new Set())}
-                  >
-                    <IconFold aria-hidden="true" />
-                  </Button>
-                </div>
-              </div>
-            )}
+          <ChangedFilesView
+            many={files.length > 1}
+            canExpand={!reading && !allExpanded}
+            canCollapse={!reading && anyExpanded}
+            onExpandAll={() => setExpanded(new Set(files.map(fileKey)))}
+            onCollapseAll={() => setExpanded(new Set())}
+          >
             {[true, false].map((isStaged) => {
               const group = isStaged ? staged : unstaged;
 
               if (group.length === 0) return null;
-              const title = isStaged ? "Staged" : "Working tree";
 
               return (
-                <section key={title} aria-label={`${title} files`} className="space-y-1.5">
-                  <div className="flex min-h-6 items-center gap-2">
-                    <h4 className="text-xs font-medium text-muted-foreground">{title}</h4>
-                    <span className="text-xs tabular-nums text-muted-foreground">
-                      {group.length}
-                    </span>
-                    {!readOnly && (
-                      <div className="ml-auto flex items-center gap-1">
-                        {isStaged ? (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="xs"
-                            disabled={locked}
-                            onClick={() => void act({ kind: "unstage", paths: paths(group) })}
-                          >
-                            Unstage all
-                          </Button>
-                        ) : (
-                          <>
-                            {discardable.length > 0 && (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="xs"
-                                disabled={locked}
-                                onClick={() => setDiscarding(discardable)}
-                              >
-                                Discard all
-                              </Button>
-                            )}
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="xs"
-                              disabled={locked}
-                              onClick={() => void act({ kind: "stage", paths: paths(group) })}
-                            >
-                              Stage all
-                            </Button>
-                          </>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                  <ul className="divide-y overflow-hidden rounded-lg border">
-                    {group.map((file) => (
-                      <ChangedFileRow
-                        key={fileKey(file)}
-                        missionId={missionId}
-                        repositoryId={repositoryId}
-                        file={file}
-                        open={expanded?.has(fileKey(file)) ?? false}
-                        version={version}
-                        busy={pending?.paths?.has(file.path) ?? false}
-                        disabled={locked}
-                        readOnly={readOnly}
-                        onOpenChange={(value) => toggle(file, value)}
-                        onStage={() => void act({ kind: "stage", paths: [file.path] })}
-                        onUnstage={() => void act({ kind: "unstage", paths: [file.path] })}
-                        onDiscard={() => setDiscarding([file])}
-                      />
-                    ))}
-                  </ul>
-                </section>
+                <ChangedFileGroupView
+                  key={isStaged ? "Staged" : "Working tree"}
+                  staged={isStaged}
+                  count={group.length}
+                  readOnly={readOnly}
+                  disabled={locked}
+                  discardable={discardable.length > 0}
+                  onStageAll={() => void act({ kind: "stage", paths: paths(group) })}
+                  onUnstageAll={() => void act({ kind: "unstage", paths: paths(group) })}
+                  onDiscardAll={() => setDiscarding(discardable)}
+                >
+                  {group.map((file) => (
+                    <ChangedFileRow
+                      key={fileKey(file)}
+                      missionId={missionId}
+                      repositoryId={repositoryId}
+                      file={file}
+                      open={expanded?.has(fileKey(file)) ?? false}
+                      version={version}
+                      busy={pending?.paths?.has(file.path) ?? false}
+                      disabled={locked}
+                      readOnly={readOnly}
+                      onOpenChange={(value) => toggle(file, value)}
+                      onStage={() => void act({ kind: "stage", paths: [file.path] })}
+                      onUnstage={() => void act({ kind: "unstage", paths: [file.path] })}
+                      onDiscard={() => setDiscarding([file])}
+                    />
+                  ))}
+                </ChangedFileGroupView>
               );
             })}
-          </div>
+          </ChangedFilesView>
         ))}
-      {!readOnly && (
-        <footer className="mt-auto space-y-3 border-t bg-background pt-3 tall-pane:sticky tall-pane:bottom-0">
-          {changes && (
-            <BranchCard
-              branch={changes.branch}
-              pullRequest={pullRequest}
-              pending={pending?.kind}
-              disabled={locked}
-              refresh={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Refresh changes"
-                  title="Refresh changes"
-                  disabled={locked}
-                  onClick={() => setRefresh((value) => value + 1)}
-                >
-                  <IconRegenerate aria-hidden="true" />
-                </Button>
-              }
-              onAction={(kind) => void act({ kind })}
-              onShowPullRequest={onShowPullRequest}
-            />
-          )}
-          {changes && files.length > 0 && (
-            <CommitBox
-              missionId={missionId}
-              repositoryId={repositoryId}
-              staged={staged.length}
-              unstaged={unstaged.length}
-              branch={changes.branch}
-              pending={pending?.kind}
-              disabled={locked}
-              onCommit={(options) => act({ kind: "commit", ...options })}
-            />
-          )}
-        </footer>
-      )}
-      <DiscardDialog
-        files={discarding}
-        onCancel={() => setDiscarding(undefined)}
-        onConfirm={() => {
-          const targets = discarding;
-
-          setDiscarding(undefined);
-
-          if (targets) void act({ kind: "discard", paths: paths(targets) });
-        }}
-      />
-    </section>
+    </WorkspaceChangesView>
   );
 }

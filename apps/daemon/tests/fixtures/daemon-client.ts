@@ -22,6 +22,7 @@ export type Daemon = {
   readonly tcp: (address: string, token: string) => Effect.Effect<DaemonClient, Error>;
   // SAFETY: a daemon still running after the grace is killed, so a hung shutdown fails its test without outliving it; true means it exited on its own.
   readonly shutDown: (grace: Duration.Input) => Effect.Effect<boolean>;
+  readonly exited: Effect.Effect<void>;
 };
 
 const daemonEntry = process.argv[2]!;
@@ -156,6 +157,9 @@ export const withDaemon = <A, E>(
                 }),
             ),
           ),
+        exited: Effect.promise(async () => {
+          if (daemon.exitCode === null && daemon.signalCode === null) await once(daemon, "exit");
+        }),
         shutDown: (grace) =>
           Effect.promise(() => stopDaemon(daemon)).pipe(
             Effect.as(true),

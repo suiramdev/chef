@@ -437,3 +437,86 @@ export const LongMessagePreviews: Story = {
     );
   },
 };
+
+const historyBatch = 12;
+
+function skipOffscreen(row: HTMLElement | null) {
+  row?.style.setProperty("content-visibility", "auto");
+  row?.style.setProperty("contain-intrinsic-size", "auto 2rem");
+}
+
+function LongHistoryThread() {
+  const viewport = useRef<HTMLElement>(null);
+  const [batches, setBatches] = useState(1);
+  const total = batches * historyBatch;
+
+  return (
+    <div className="grid w-full max-w-xl gap-3">
+      <Button onClick={() => setBatches((count) => count + 1)}>Load earlier messages</Button>
+      <MessageScroller
+        navigation="rail"
+        label="Conversation transcript"
+        smooth={false}
+        viewportRef={viewport}
+        className="h-96"
+        contentClassName="flex flex-col gap-6 p-4"
+      >
+        <p data-history-edge>Earlier messages</p>
+        {Array.from({ length: total }, (_, index) => total - index).map((age) => (
+          <article
+            key={age}
+            data-slot="message"
+            data-from={age % 2 === 0 ? "user" : "assistant"}
+            aria-label={`Message ${age} from the end`}
+            ref={skipOffscreen}
+          >
+            <p data-slot="message-content" className="h-56">
+              Message {age} from the end
+            </p>
+          </article>
+        ))}
+      </MessageScroller>
+    </div>
+  );
+}
+
+const nextPaint = () =>
+  new Promise<void>((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+  );
+
+export const LongHistoryHoldsItsPlace: Story = {
+  render: () => <LongHistoryThread />,
+  play: async ({ canvas }) => {
+    const viewport = canvas.getByRole("region", { name: "Conversation transcript" });
+    const row = (age: number) =>
+      canvas.getByRole("article", { name: `Message ${age} from the end` });
+
+    await waitFor(() => expect(distanceFromEnd(viewport)).toBeLessThan(2));
+    await nextPaint();
+
+    for (let step = 0; step < 6; step++) {
+      const { top, bottom } = viewport.getBoundingClientRect();
+      const reading = canvas
+        .getAllByRole("article")
+        .find((article) => article.getBoundingClientRect().bottom > (top + bottom) / 2)!;
+
+      const before = reading.getBoundingClientRect().top;
+
+      viewport.scrollBy({ top: -150, behavior: "instant" });
+      await nextPaint();
+      await expect(Math.abs(reading.getBoundingClientRect().top - before - 150)).toBeLessThan(2);
+    }
+
+    viewport.scrollTo({ top: 0, behavior: "instant" });
+    await nextPaint();
+    await expect(viewport.scrollTop).toBe(0);
+    const oldest = row(historyBatch);
+    const before = oldest.getBoundingClientRect().top;
+
+    await userEvent.click(canvas.getByRole("button", { name: "Load earlier messages" }));
+    await expect(row(historyBatch * 2)).toBeInTheDocument();
+    await nextPaint();
+    await expect(Math.abs(oldest.getBoundingClientRect().top - before)).toBeLessThan(2);
+  },
+};

@@ -5,7 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import type { Database } from "@chef/database";
-import type { ApprovalMode, ThreadEvent, Mission } from "@chef/domain";
+import type { ApprovalMode, EffortLevel, ThreadEvent, Mission } from "@chef/domain";
 import {
   contentText,
   fauxAssistantMessage,
@@ -120,7 +120,7 @@ export function routeScriptedSteps(
 export function scriptedPi(tokenSize = 100_000): ScriptedPi {
   const faux = fauxProvider({
     provider: "faux",
-    models: [{ id: "m1" }],
+    models: [{ id: "m1" }, { id: "m2", reasoning: true }, { id: "scout", reasoning: true }],
     tokenSize: { min: tokenSize, max: tokenSize },
   });
 
@@ -214,6 +214,7 @@ export class Threads {
   readonly failures: unknown[] = [];
   readonly threadOf = new Map<string, string>();
   readonly manager: ThreadManager;
+  snapshots = 0;
   private waiting: Array<() => void> = [];
 
   constructor(
@@ -249,7 +250,10 @@ export class Threads {
 
           this.wake();
         },
-        snapshotChanged: async () => this.wake(),
+        snapshotChanged: async () => {
+          this.snapshots += 1;
+          this.wake();
+        },
         reportError: (cause) => this.failures.push(cause),
       },
       {
@@ -295,13 +299,14 @@ export class Threads {
     agentAccountId: string,
     approvalMode: ApprovalMode,
     prompt: string,
+    options: { readonly model?: string; readonly effort?: EffortLevel } = {},
   ) {
     return this.manager.start({
       type: "start-mission",
       projectId,
       agentAccountId,
-      model: fauxModel,
-      effort: null,
+      model: options.model ?? fauxModel,
+      effort: options.effort ?? null,
       approvalMode,
       mode: "checkout",
       prompt,

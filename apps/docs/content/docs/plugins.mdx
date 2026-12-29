@@ -1,0 +1,73 @@
+---
+title: Plug-ins
+description: Change how Chef looks and works, and give your agents new tools.
+---
+
+A plug-in is code that adds to Chef or changes it. For example, it can:
+
+- add a page, a tab in your missions, or a button
+- change a part of Chef's interface, or its colors
+- add a rule, such as refusing commits on `main`
+- give your agents new tools, commands or models
+
+**Analytics** is a plug-in that comes with Chef.
+
+<Callout type="warn" title="Only install plug-ins you trust">
+  A plug-in runs with your permissions. It can read your files, run commands on your computer and
+  change anything in Chef, including approvals.
+</Callout>
+
+## Install a plug-in
+
+Open **Marketplace > Plug-ins**. In **Browse**, click a plug-in to read what it does, who made it and what it changes, then click **Install**. The ones tagged **Example** are made to learn from.
+
+To install one that isn't listed, click **Add plug-in** and enter where it is:
+
+| From                      | What to enter                          |
+| ------------------------- | -------------------------------------- |
+| npm                       | `npm:chef-hello`                       |
+| npm, always one version   | `npm:chef-hello@1.2.3`                 |
+| Git                       | `https://github.com/someone/hello.git` |
+| A folder on your computer | Its full path                          |
+
+You can also paste the link of a package's page on npmjs.com.
+
+A plug-in is on as soon as you install it. If it gives agents new tools, they have them in new conversations.
+
+## Manage your plug-ins
+
+The **Installed** tab lists them all.
+
+- **Turn one off** with its switch. It stays installed.
+- **See what it does to Chef** with **Show what it changes** in its **⋯** menu.
+- **Remove it** with **Remove…** in the same menu. If it saved data, you choose whether to delete that too.
+- **Choose which one goes first** when two plug-ins change the same part. Choose **Change order…** in the **⋯** menu at the top of the list.
+
+## Update
+
+When a new version is out, the plug-in shows **Update available**. Before you accept, Chef tells you what the new version changes and whether it works in your version of Chef.
+
+If an update adds a part that changes Chef's interface or its local service, that part stays off until you click **Turn on new part**. The local service is the background program that runs your agents, also called the daemon.
+
+A plug-in installed with a version, such as `npm:chef-hello@1.2.3`, is **Pinned** and doesn't update. Install it again without the version to get updates.
+
+## On your phone and your servers
+
+Each server has its own plug-ins. On another computer or a [server](./server.mdx), a plug-in only acts on the missions of that server.
+
+- **On your phone**, a plug-in's rules and tools work, because they run on the server. Its pages, tabs, buttons and colors only show in the desktop app.
+- **To see the pages of a server's plug-in**, install it on this computer too. When it can, Chef offers it in the **Installed** tab, under **On your servers**.
+
+A phone needs **Full access** to install a plug-in or turn it on and off. See [what a device can do](./devices.mdx#choose-what-a-device-can-do).
+
+## Fix a problem
+
+- **A plug-in shows an error in red.** Turn it off, or look for an update.
+- **Some of its changes are off in this Chef.** Chef changed the parts it relies on. The rest of the plug-in keeps working. **Show what it changes** says which ones are off, and an update may fix them.
+- **Something in Chef looks or acts wrong.** Turn your plug-ins off one at a time to find the cause. **Help > Manage Plug-ins** opens the list, even if a plug-in hides the sidebar. You can also choose **Help > Restart in Safe Mode**, which starts Chef without plug-ins. Tools and models for agents still load.
+- **Chef didn't start.** It opens in safe mode by itself. Turn off the plug-in you suspect, then click **Leave safe mode**.
+- **Plug-ins are off in Chef's local service.** It failed to start twice. Turn off the plug-in you suspect, then click **Turn plug-ins back on**.
+
+## Make your own
+
+Click **Create a plug-in** in **Marketplace > Plug-ins** and an agent builds it for you. To write the code yourself, start with [Build a plug-in](./build-a-plugin.mdx).

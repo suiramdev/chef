@@ -5,6 +5,7 @@ import type { Snapshot } from "@chef/protocol";
 
 import { snapshotAgentAccount } from "../agents/accounts";
 import { resolveDefaultBotId } from "../agents/bots";
+import type { CredentialVault } from "../agents/credentials";
 import type { DraftAssistant } from "../generation/draft-assistant";
 import type { ConnectorCatalog } from "../marketplace/connectors";
 import type { HostedMarketplace } from "../marketplace/hosted";
@@ -29,6 +30,7 @@ export interface SnapshotSources {
   >;
   readonly draftAssistant: Pick<DraftAssistant, "assists">;
   readonly mcpServers: Pick<McpServers, "list">;
+  readonly credentials: Pick<CredentialVault, "list">;
   readonly connectors: Pick<ConnectorCatalog, "state">;
   readonly hosted: Pick<HostedMarketplace, "revision">;
   readonly projectsDirectory: string;
@@ -40,6 +42,7 @@ export function snapshotReader({
   threads,
   draftAssistant,
   mcpServers,
+  credentials,
   connectors,
   hosted,
   projectsDirectory,
@@ -49,7 +52,11 @@ export function snapshotReader({
   return async function readSnapshot(): Promise<Snapshot> {
     // SAFETY: the revision is taken before reading, and queries share one connection, so a higher revision never holds older state. Starting from the clock keeps it rising across daemon restarts.
     const revision = (snapshotRevision = Math.max(snapshotRevision + 1, Date.now()));
+    const activeBeforeRead = threads.activity();
     const snapshot = await store.snapshot();
+    const active = threads.activity();
+    const activeThreads = new Set(active.map(({ threadId }) => threadId));
+    const endedDuringRead = activeBeforeRead.filter(({ threadId }) => !activeThreads.has(threadId));
 
     return {
       ...snapshot,
@@ -58,7 +65,7 @@ export function snapshotReader({
       sessions: snapshot.sessions.map((session) =>
         session.kind === "terminal" ? terminals.projectSession(session) : session,
       ),
-      activity: threads.activity(),
+      activity: [...active, ...endedDuringRead],
       chatActivity: threads.chatActivity(),
       waitingApprovals: threads.waitingApprovals(),
       compactingThreadIds: threads.compactingThreadIds(),
@@ -68,6 +75,7 @@ export function snapshotReader({
       projectsDirectory,
       defaultBotId: resolveDefaultBotId(snapshot.defaultBotId, snapshot.bots),
       mcpServers: await mcpServers.list(),
+      credentials: await credentials.list(),
       connectorUpdates: connectors.state(),
       marketplaceRevision: hosted.revision(),
     };

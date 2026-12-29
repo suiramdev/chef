@@ -104,6 +104,12 @@ await runPromise(
               }
             };
 
+            const endedRun = async () => {
+              const { threads: stored } = await database.snapshot();
+
+              return stored.find(({ id }) => id === mission.id)?.lastEndedRun;
+            };
+
             const replayed = async () => (await database.threadReplay(mission.id, 0)).events;
             const messages = async () =>
               withoutRewoundRuns(await replayed()).flatMap((event) =>
@@ -124,8 +130,22 @@ await runPromise(
             const original = await database.threadSession(mission.id);
             assert.ok(original);
             assert.equal(original.resumeAt, null);
+            const secondEnd = (await replayed()).find(
+              (event) =>
+                event.type === "run-status" &&
+                event.runId === second &&
+                event.status === "completed",
+            );
+
+            const published = threads.snapshots;
 
             await rewind(await startOf(second, "assistant"));
+            assert.deepEqual(await endedRun(), {
+              status: "completed",
+              endedAt: secondEnd?.createdAt,
+            });
+
+            assert.ok(threads.snapshots > published, "a rewind publishes the run that is now last");
 
             await assert.rejects(
               rewind(await startOf(third, "assistant")),
@@ -173,6 +193,7 @@ await runPromise(
             await rewind(await startOf(first, "user"));
             assert.equal(await database.threadSession(mission.id), null);
             assert.deepEqual(await messages(), []);
+            assert.equal(await endedRun(), null, "no run is left");
 
             const rewound = threads.events.filter((event) => event.type === "thread-rewound");
             assert.equal(rewound.length, 2);

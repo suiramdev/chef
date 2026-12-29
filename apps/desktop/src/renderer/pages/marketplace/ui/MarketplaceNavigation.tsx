@@ -8,19 +8,9 @@ import {
   updateCount,
 } from "@chef/client-runtime/marketplace-entries";
 import { botAvatar } from "@chef/domain";
-import {
-  SidebarContent,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  useSidebar,
-} from "@chef/ui/components/sidebar";
+import { useSidebar } from "@chef/ui/components/sidebar";
 import { IconAgent } from "@pixilui/icons/react/agent";
 import { IconAi } from "@pixilui/icons/react/ai";
-import { IconArrowLeft } from "@pixilui/icons/react/arrow-left";
 import { IconConnector } from "@pixilui/icons/react/connector";
 import { IconPuzzle } from "@pixilui/icons/react/puzzle";
 import { Link } from "@tanstack/react-router";
@@ -30,6 +20,13 @@ import { useDesktopState } from "../../../shared/api";
 import { AgentAvatar } from "../../../shared/ui/agent-avatar";
 import { connectorLogo, packIcon, pluginIcon, skillIcon } from "../config/icons";
 import { ready, useMarketplaceStore } from "../model/store";
+import {
+  ConnectorNavigationIcon,
+  MarketplaceItemLink,
+  MarketplaceItems,
+  MarketplaceNavigationView,
+  MarketplaceSectionLink,
+} from "./MarketplaceNavigationView";
 
 const sections = [
   {
@@ -121,16 +118,11 @@ function useItems(section: (typeof sections)[number]["id"], pathname: string): R
 
     return servers.map((server) => {
       const connector = serverConnector(server, catalog);
-      const logo = connectorLogo(connector);
 
       return {
         key: server.name,
         label: connector?.name ?? server.name,
-        media: logo ? (
-          <img src={logo} alt="" className="size-4 shrink-0 rounded-sm" />
-        ) : (
-          <IconConnector aria-hidden="true" />
-        ),
+        media: <ConnectorNavigationIcon logo={connectorLogo(connector)} />,
         link: connector ? (
           <Link to="/marketplace/connectors/$slug" params={{ slug: connector.slug }} />
         ) : (
@@ -190,7 +182,7 @@ function useItems(section: (typeof sections)[number]["id"], pathname: string): R
       ? [
           {
             key: plugin.slug,
-            label: plugin.slug,
+            label: plugin.name ?? plugin.slug,
             media: <Icon aria-hidden="true" />,
             link: <Link to="/marketplace/plugins/$slug" params={{ slug: plugin.slug }} />,
             active: pathname === `/marketplace/plugins/${plugin.slug}`,
@@ -234,74 +226,32 @@ export function MarketplaceNavigation({ pathname }: { pathname: string }) {
   const onItem = items.some((item) => item.active);
 
   return (
-    <SidebarContent
-      onClick={(event) => {
-        if (event.target instanceof Element && event.target.closest("a")) close();
-      }}
+    <MarketplaceNavigationView
+      onFollowLink={close}
+      sections={sections.map((item) => (
+        <MarketplaceSectionLink
+          key={item.id}
+          section={item.id}
+          label={item.label}
+          icon={<item.icon aria-hidden="true" />}
+          active={item === section && !onItem}
+        />
+      ))}
     >
-      <SidebarGroup>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton
-              size="sm"
-              tooltip="Exit Marketplace"
-              render={<Link to="/" aria-label="Exit Marketplace" />}
-            >
-              <IconArrowLeft aria-hidden="true" />
-              <span>Marketplace</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarGroup>
-      <nav aria-label="Marketplace">
-        <SidebarGroup>
-          <SidebarGroupLabel>Browse</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {sections.map((item) => {
-                const active = item === section && !onItem;
-
-                return (
-                  <SidebarMenuItem key={item.id}>
-                    <SidebarMenuButton
-                      size="sm"
-                      isActive={active}
-                      tooltip={item.label}
-                      render={<Link to={item.to} aria-current={active ? "page" : undefined} />}
-                    >
-                      <item.icon aria-hidden="true" />
-                      <span>{item.label}</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                );
-              })}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-        {items.length > 0 && (
-          <SidebarGroup>
-            <SidebarGroupLabel>{section.yours}</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu aria-label={section.yours}>
-                {items.map((item) => (
-                  <SidebarMenuItem key={item.key}>
-                    <SidebarMenuButton
-                      size="sm"
-                      isActive={item.active}
-                      tooltip={item.label}
-                      render={item.link}
-                    >
-                      {item.media}
-                      <span className="flex-1 truncate">{item.label}</span>
-                      {item.update && <span className="text-xs text-muted-foreground">Update</span>}
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                ))}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        )}
-      </nav>
-    </SidebarContent>
+      {items.length > 0 && (
+        <MarketplaceItems label={section.yours}>
+          {items.map((item) => (
+            <MarketplaceItemLink
+              key={item.key}
+              label={item.label}
+              media={item.media}
+              active={item.active}
+              update={item.update}
+              link={item.link}
+            />
+          ))}
+        </MarketplaceItems>
+      )}
+    </MarketplaceNavigationView>
   );
 }

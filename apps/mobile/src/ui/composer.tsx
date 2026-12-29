@@ -1,9 +1,8 @@
 import type { MentionData } from "@chef/client-runtime/mentions";
 import type { Mission } from "@chef/domain";
 import { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Pressable, StyleSheet, View } from "react-native";
+import { AccessibilityInfo } from "react-native";
 
-import { themed } from "../lib/theme";
 import type { Attachments } from "../model/attachments";
 import type { EnvironmentView } from "../model/environments";
 import { environments } from "../model/environments";
@@ -17,15 +16,10 @@ import {
 import { messageOf } from "../model/remote";
 import { allows } from "../model/use-environments";
 import { ComposerEditor } from "./composer-editor";
-import { Button, IconButton } from "./controls";
-import { Icon } from "./icon";
-import { Group, Row } from "./list";
+import { AttachSheetView, ComposerView } from "./composer-view";
 import { MentionPicker } from "./mention-picker";
-import { Sheet } from "./sheet";
-import { Txt } from "./text";
 import { toastError } from "./toast";
 
-const toolsHeight = 46;
 const uuid = () => globalThis.crypto.randomUUID();
 
 export function Composer({
@@ -69,7 +63,6 @@ export function Composer({
   readonly autoFocus?: boolean;
   readonly sendLabel?: string;
 }) {
-  const styles = useStyles();
   const [query, setQuery] = useState<MentionQuery | null>(null);
   const [inserts, setInserts] = useState<ReadonlyArray<MentionData>>([]);
   const [blurs, setBlurs] = useState(0);
@@ -192,182 +185,79 @@ export function Composer({
   const canSend = written && !disabled && !attachments.uploading && !rephrasing;
 
   return (
-    <View>
-      {query && environment && !rephrasing ? (
-        <MentionPicker
-          environment={environment}
-          projectId={projectId}
-          mission={mission}
-          query={query}
-          onPick={insert}
+    <ComposerView
+      open={open}
+      tall={tall}
+      editorHeight={editorHeight}
+      written={written}
+      model={model}
+      context={context}
+      rephrase={rephrasing ? "working" : canRephrase ? "ready" : "hidden"}
+      disabled={disabled}
+      working={working}
+      stopping={stopping}
+      sending={sending}
+      canSend={canSend}
+      sendLabel={sendLabel}
+      picker={
+        query && environment && !rephrasing ? (
+          <MentionPicker
+            environment={environment}
+            projectId={projectId}
+            mission={mission}
+            query={query}
+            onPick={insert}
+          />
+        ) : null
+      }
+      sheet={
+        <AttachSheetView
+          open={adding}
+          onClose={() => setAdding(false)}
+          onClosed={() => {
+            void picker.current?.();
+            picker.current = null;
+          }}
+          onPhotos={() => {
+            picker.current = attachments.pickPhotos;
+            setAdding(false);
+          }}
+          onFiles={() => {
+            picker.current = attachments.pickFiles;
+            setAdding(false);
+          }}
         />
-      ) : null}
-      <View
-        style={[
-          styles.box,
-          {
-            height: open ? Math.max(editorHeight, tall ? 120 : 0) + toolsHeight : editorHeight + 2,
-          },
-        ]}
-      >
-        <ComposerEditor
-          prompt={prompt}
-          inserts={inserts}
-          blurs={blurs}
-          attachments={attachments.items}
-          snapshot={environment?.snapshot ?? null}
-          placeholder={placeholder}
-          open={open}
-          disabled={disabled}
-          autoFocus={autoFocus}
-          wave={wave}
-          onPrompt={onPrompt}
-          onQuery={setQuery}
-          onFocused={setFocused}
-          onHeight={setEditorHeight}
-        />
-        <View style={styles.tools}>
-          <IconButton
-            icon="attach"
-            label="Attach files"
-            disabled={disabled || rephrasing}
-            onPress={() => release(() => setAdding(true))}
-          />
-          {canRephrase || rephrasing ? (
-            <IconButton
-              icon={rephrasing ? "stop" : "enhance"}
-              label={rephrasing ? "Stop rephrasing" : "Rephrase prompt"}
-              disabled={disabled}
-              onPress={() => (rephrasing ? stopRephrasing() : void rephrase())}
-            />
-          ) : null}
-          {open ? (
-            <Pressable
-              accessibilityRole={onModel ? "button" : "text"}
-              accessibilityLabel={`Model: ${model}`}
-              disabled={!onModel}
-              onPress={onModel && (() => release(onModel))}
-              style={styles.model}
-            >
-              <Txt
-                variant="label"
-                tone="mutedForeground"
-                numberOfLines={1}
-                style={styles.modelText}
-              >
-                {model}
-              </Txt>
-              {onModel ? <Icon icon="disclosure" size={14} tone="mutedForeground" /> : null}
-            </Pressable>
-          ) : (
-            <View style={styles.space} />
-          )}
-          {open && undoable ? (
-            <Button
-              label="Undo"
-              size="sm"
-              tone="ghost"
-              accessibilityHint="Brings back the prompt from before the rephrase"
-              onPress={() => {
-                onPrompt(undoable);
-                setRephrased(null);
-              }}
-            />
-          ) : open && context ? (
-            <Txt
-              variant="caption"
-              tone="mutedForeground"
-              accessibilityLabel={`Context used: ${context}`}
-            >
-              {context}
-            </Txt>
-          ) : null}
-          {working && onStop ? (
-            <IconButton
-              icon="stop"
-              label="Stop agent"
-              tone={written ? "filled" : "solid"}
-              busy={stopping}
-              onPress={onStop}
-            />
-          ) : null}
-          {!working || written ? (
-            <IconButton
-              icon="arrow-up"
-              label={sendLabel}
-              tone="solid"
-              busy={sending}
-              disabled={!canSend}
-              onPress={onSend}
-            />
-          ) : null}
-        </View>
-      </View>
-      <Sheet
-        open={adding}
-        title="Attach"
-        onClose={() => setAdding(false)}
-        onClosed={() => {
-          void picker.current?.();
-          picker.current = null;
-        }}
-      >
-        <Group>
-          <Row
-            icon="photos"
-            title="Photos"
-            trail="forward"
-            onPress={() => {
-              picker.current = attachments.pickPhotos;
-              setAdding(false);
-            }}
-          />
-          <Row
-            icon="file"
-            title="Files"
-            trail="forward"
-            onPress={() => {
-              picker.current = attachments.pickFiles;
-              setAdding(false);
-            }}
-          />
-        </Group>
-      </Sheet>
-    </View>
+      }
+      onAttach={() => release(() => setAdding(true))}
+      onRephrase={() => (rephrasing ? stopRephrasing() : void rephrase())}
+      onModel={onModel && (() => release(onModel))}
+      onUndo={
+        undoable
+          ? () => {
+              onPrompt(undoable);
+              setRephrased(null);
+            }
+          : undefined
+      }
+      onStop={onStop}
+      onSend={onSend}
+    >
+      <ComposerEditor
+        prompt={prompt}
+        inserts={inserts}
+        blurs={blurs}
+        attachments={attachments.items}
+        snapshot={environment?.snapshot ?? null}
+        placeholder={placeholder}
+        open={open}
+        disabled={disabled}
+        autoFocus={autoFocus}
+        wave={wave}
+        onPrompt={onPrompt}
+        onQuery={setQuery}
+        onFocused={setFocused}
+        onHeight={setEditorHeight}
+      />
+    </ComposerView>
   );
 }
-
-const useStyles = themed((colors) =>
-  StyleSheet.create({
-    box: {
-      marginHorizontal: 10,
-      marginTop: 6,
-      borderRadius: 24,
-      borderWidth: 1,
-      borderColor: colors.border,
-      backgroundColor: colors.card,
-      overflow: "hidden",
-    },
-    tools: {
-      position: "absolute",
-      left: 2,
-      right: 2,
-      bottom: 0,
-      height: toolsHeight,
-      flexDirection: "row",
-      alignItems: "center",
-      pointerEvents: "box-none",
-    },
-    space: { flex: 1, pointerEvents: "none" },
-    model: {
-      flex: 1,
-      minWidth: 0,
-      minHeight: 44,
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 4,
-      paddingHorizontal: 6,
-    },
-    modelText: { flexShrink: 1 },
-  }),
-);

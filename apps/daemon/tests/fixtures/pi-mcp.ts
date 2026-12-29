@@ -23,6 +23,7 @@ import { Cause, Effect, Exit, Option, Schema, Stream } from "effect";
 
 import { AgentAccountManager } from "../../src/agents/accounts";
 import { LiveSessions } from "../../src/agents/live-sessions";
+import type { AgentManager } from "../../src/agents/request";
 import type { EngineEvent, OpenSessionInput } from "../../src/engines/engine";
 import type { PiAccountRuntime } from "../../src/engines/pi/account-runtime";
 import type { McpScope } from "../../src/engines/pi/mcp";
@@ -261,6 +262,7 @@ await runPromise(
           prompt: string,
           approve: boolean,
           tools?: readonly string[],
+          agentManager?: AgentManager,
         ) =>
           runPromise(
             Effect.scoped(
@@ -273,6 +275,7 @@ await runPromise(
                   resume: Option.none(),
                   mcp,
                   tools,
+                  agentManager,
                 };
 
                 const session = yield* openPiSession(input);
@@ -757,6 +760,67 @@ await runPromise(
             );
 
             await allStopped([logs.larder], "the restricted session");
+
+            for (const model of faux.models)
+              Object.assign(model, {
+                compat: { supportsMidConvoSystemMessages: true, supportsMidConvoToolChanges: true },
+              });
+
+            const created: string[] = [];
+            const answered = async (text: string) => ({ text, isError: false });
+            const manager: AgentManager = {
+              list: () => answered("[]"),
+              create: (settings) => {
+                created.push(settings.name);
+
+                return answered(`Created ${settings.name}.`);
+              },
+              update: () => answered("Updated."),
+              remove: () => answered("Deleted."),
+            };
+
+            const beforeScript = requests.length;
+
+            faux.setResponses(
+              callWithThenSay(
+                "codemode",
+                { code: 'return await tools.create_agent({ name: "Brine", title: "Pickler" });' },
+                "Scripted.",
+              ),
+            );
+
+            const scripted = await sessionTurn(
+              reopenedPi,
+              { type: "bot", bot: "Pickler", servers: ["larder"] },
+              "Add a pickler from a script.",
+              true,
+              undefined,
+              manager,
+            );
+
+            assert.equal(scripted.failure, undefined);
+            assert.ok(!requests[beforeScript]?.tools.includes("create_agent"));
+
+            assert.deepEqual(
+              scripted.events.flatMap((event) =>
+                event.type === "approval.requested" ? [event.request.toolName] : [],
+              ),
+              ["codemode", "create_agent"],
+              "a deferred tool called from a script asks like a direct call",
+            );
+
+            assert.ok(
+              scripted.events.some(
+                (event) =>
+                  event.type === "tool.updated" &&
+                  event.activity.toolName === "create_agent" &&
+                  event.activity.status === "completed",
+              ),
+              "a deferred tool called from a script shows in the thread",
+            );
+
+            assert.deepEqual(created, ["Brine"]);
+            await allStopped([logs.larder], "the scripted session");
 
             console.log(
               JSON.stringify({

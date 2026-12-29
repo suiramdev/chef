@@ -4,6 +4,7 @@ import { create } from "zustand";
 
 import { desktop, userMessage } from "../../../shared/api";
 import { environmentStore } from "../../../shared/model";
+import { syncPlugins } from "../../../shared/plugins";
 import type { ChangeSkills } from "../lib/skills";
 
 export type Resource<Value> =
@@ -126,6 +127,8 @@ export const useMarketplaceStore = create<MarketplaceState>()((set, get) => {
 
       for (const id of Object.keys(environment.accountProviders))
         environment.refreshAccountProviders(id);
+
+      void syncPlugins();
     },
 
     async track(key, work) {

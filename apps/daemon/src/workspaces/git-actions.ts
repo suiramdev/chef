@@ -1,6 +1,7 @@
 import type { MissionWorkspace, WorkspaceChanges, WorkspaceGitAction } from "@chef/domain";
 import { Effect, Option, Schema } from "effect";
 
+import { runOperation } from "../plugins/operations";
 import { RepositoryError } from "../projects/repositories";
 import { attempt, runPromise } from "../shared/errors";
 import { changedFiles, publishRemote, readWorkspaceChanges } from "./changes";
@@ -213,11 +214,11 @@ async function perform(
   await run(["fetch", "--quiet", "--prune"], networkTimeout);
 }
 
-export async function runWorkspaceGit(
+async function runAlone(
   workspace: MissionWorkspace,
   action: WorkspaceGitAction,
   signal: AbortSignal,
-): Promise<WorkspaceChanges> {
+): Promise<void> {
   const key = workspace.workspacePath;
 
   if (busy.has(key))
@@ -233,6 +234,28 @@ export async function runWorkspaceGit(
       Effect.ensuring(Effect.sync(() => busy.delete(key))),
     ),
   );
+}
+
+export async function runWorkspaceGit(
+  missionId: string,
+  workspace: MissionWorkspace,
+  action: WorkspaceGitAction,
+  signal: AbortSignal,
+): Promise<WorkspaceChanges> {
+  if (action.kind === "commit") {
+    const { message, amend, push } = action;
+
+    await runOperation(
+      "changes.commit",
+      { missionId, repositoryId: workspace.repositoryId, message, amend, push },
+      async (input) => {
+        await runAlone(workspace, { ...action, ...input }, signal);
+
+        return gitText(workspace.workspacePath, ["rev-parse", "HEAD"], signal);
+      },
+      (commit) => ({ commit }),
+    );
+  } else await runAlone(workspace, action, signal);
 
   return readWorkspaceChanges(workspace, signal);
 }

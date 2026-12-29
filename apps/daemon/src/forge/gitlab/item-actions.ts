@@ -3,6 +3,8 @@ import type { OpenPullRequestCommand } from "@chef/protocol";
 import { Effect, Match, Result, Schema } from "effect";
 
 import { RepositoryError } from "../../projects/repositories";
+import type { OpenedItem } from "../adapter";
+import { httpsUrl } from "../remote";
 import { glabMessage, mergeCurrent, movedHead } from "./actions";
 import { glabApi, glabFailureKind, glabJson, type JsonBody } from "./glab";
 import { MergeRequest, Project, projectPath } from "./merge-requests";
@@ -30,6 +32,7 @@ const ReviewedMergeRequest = Schema.Struct({
 
 const OpenedMergeRequest = Schema.Struct({
   iid: Schema.Int,
+  web_url: Schema.optional(Schema.String),
   assignees: Schema.optional(People),
   reviewers: Schema.optional(People),
 });
@@ -372,7 +375,7 @@ const isRejected = (cause: unknown) =>
 
 export function openGitlabMergeRequest(
   command: OpenPullRequestCommand,
-): Effect.Effect<{ number: number; problems: ReadonlyArray<string> }, unknown> {
+): Effect.Effect<OpenedItem, unknown> {
   const { hostname, repository } = command.repository;
   const title = command.title.trim();
 
@@ -414,10 +417,11 @@ export function openGitlabMergeRequest(
     const withExtras = yield* create(fields).pipe(Effect.result);
 
     if (Result.isSuccess(withExtras)) {
-      const { iid, assignees, reviewers } = withExtras.success;
+      const { iid, web_url: url = null, assignees, reviewers } = withExtras.success;
 
       return {
         number: iid,
+        url: httpsUrl(url),
         problems: [
           ...new Set([
             ...problems,
@@ -431,7 +435,7 @@ export function openGitlabMergeRequest(
     if (Object.keys(fields).length === 0 || !isRejected(withExtras.failure))
       return yield* Effect.fail(withExtras.failure);
 
-    const { iid } = yield* create({});
+    const { iid, web_url: url = null } = yield* create({});
     const failed = yield* Effect.forEach(Object.entries(fields), ([field, value]) =>
       glabApi(hostname, `${endpoint}/${iid}`, { method: "PUT", body: { [field]: value } }).pipe(
         Effect.as<ReadonlyArray<string>>([]),
@@ -439,6 +443,6 @@ export function openGitlabMergeRequest(
       ),
     );
 
-    return { number: iid, problems: [...problems, ...failed.flat()] };
+    return { number: iid, url: httpsUrl(url), problems: [...problems, ...failed.flat()] };
   });
 }

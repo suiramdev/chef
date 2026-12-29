@@ -237,6 +237,13 @@ export function messageText(message: PiChatMessage | undefined): string {
   return content.map((part) => part.text ?? "").join("");
 }
 
+export function systemText(request: PiModelRequest): string {
+  return request.messages
+    .filter((message) => message.role === "system" || message.role === "developer")
+    .map(messageText)
+    .join("\n");
+}
+
 export function firstUserText(request: PiModelRequest): string {
   return messageText(request.messages.find((message) => message.role === "user"));
 }

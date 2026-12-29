@@ -21,12 +21,9 @@ function Terms(args: ComponentProps<typeof Checkbox>) {
   );
 }
 
-const CHANNELS = [
-  { id: "email", label: "Email" },
-  { id: "push", label: "Push" },
-] as const;
+type Channel = "email" | "push";
 
-type Channel = (typeof CHANNELS)[number]["id"];
+const CHANNELS: Channel[] = ["email", "push"];
 
 function Notifications() {
   const baseId = useId();
@@ -46,21 +43,27 @@ function Notifications() {
           id={`${baseId}-all`}
           checked={allSelected}
           indeterminate={selected.length > 0 && !allSelected}
-          onCheckedChange={(checked) => setSelected(checked ? CHANNELS.map((c) => c.id) : [])}
+          onCheckedChange={(checked) => setSelected(checked ? CHANNELS : [])}
         />
         <Label htmlFor={`${baseId}-all`}>All notifications</Label>
       </div>
       <div className="flex flex-col gap-3 pl-6">
-        {CHANNELS.map((channel) => (
-          <div key={channel.id} className="flex items-center gap-2">
-            <Checkbox
-              id={`${baseId}-${channel.id}`}
-              checked={selected.includes(channel.id)}
-              onCheckedChange={(checked) => toggle(channel.id, checked)}
-            />
-            <Label htmlFor={`${baseId}-${channel.id}`}>{channel.label}</Label>
-          </div>
-        ))}
+        <div className="flex items-center gap-2">
+          <Checkbox
+            id={`${baseId}-email`}
+            checked={selected.includes("email")}
+            onCheckedChange={(checked) => toggle("email", checked)}
+          />
+          <Label htmlFor={`${baseId}-email`}>Email</Label>
+        </div>
+        <div className="flex items-center gap-2">
+          <Checkbox
+            id={`${baseId}-push`}
+            checked={selected.includes("push")}
+            onCheckedChange={(checked) => toggle("push", checked)}
+          />
+          <Label htmlFor={`${baseId}-push`}>Push</Label>
+        </div>
         <div className="flex items-center gap-2">
           <Checkbox id={`${baseId}-sms`} disabled />
           <Label htmlFor={`${baseId}-sms`}>SMS (unavailable)</Label>

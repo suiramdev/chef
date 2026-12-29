@@ -1,0 +1,194 @@
+---
+title: Change the interface
+description: Add pages, tabs, buttons and sections to Chef, or change the ones it has.
+---
+
+The interface part of a plug-in is `src/app.tsx`. It exports one function, which gets `chef` and runs when the plug-in starts.
+
+## Add a page, a tab, a button or a section
+
+```tsx title="src/app.tsx"
+import { definePlugin, type Mission } from "@usechef/plugin-sdk/app";
+
+const Icon = ({ className }: { className?: string }) => (
+  <svg className={className} viewBox="0 0 16 16" fill="none" stroke="currentColor">
+    <path d="M3 8h10M8 3v10" />
+  </svg>
+);
+
+const Branches = ({ mission }: { mission: Mission }) => (
+  <ul>
+    {mission.workspaces.map(({ repositoryId, branch }) => (
+      <li key={repositoryId}>{branch ?? "No branch yet"}</li>
+    ))}
+  </ul>
+);
+
+export default definePlugin((chef) => {
+  chef.missionTab({ id: "branches", title: "Branches", component: Branches });
+
+  chef.button("composer", {
+    id: "run-tests",
+    label: "Ask for tests",
+    icon: Icon,
+    onPress: ({ draft }) => draft.setText(`${draft.text}\n\nRun the tests before you finish.`),
+  });
+});
+```
+
+| Call                               | What it adds                                                                            |
+| ---------------------------------- | --------------------------------------------------------------------------------------- |
+| `chef.page(…)`                     | A page. `sidebar: true` adds a link to it, and `sidebar: "more"` puts it under **More** |
+| `chef.missionTab(…)`               | A tab next to **Activity**, **Changes** and **Files** in a mission                      |
+| `chef.button("composer", …)`       | A button where you write messages                                                       |
+| `chef.button("mission-header", …)` | A button at the top of a mission                                                        |
+| `chef.button("mission-menu", …)`   | An item in every menu of a mission                                                      |
+| `chef.button("message-menu", …)`   | An item in the **⋯** menu of a message                                                  |
+| `chef.section("sidebar", …)`       | A section in the sidebar                                                                |
+| `chef.section("settings", …)`      | A section on your plug-in's own page in **Settings**                                    |
+| `chef.missionBadge(…)`             | A small status on the rows of missions                                                  |
+| `chef.toolCard(…)`                 | A card that shows what a tool did. See [Give agents tools](./plugin-agents.mdx)         |
+
+## Show a status on missions
+
+`useBadge` runs for every mission. It can use hooks. Return `null` to show nothing:
+
+```tsx
+import type { ChefApp } from "@usechef/plugin-sdk/app";
+
+const Dot = ({ className }: { className?: string }) => (
+  <svg className={className} viewBox="0 0 16 16" fill="currentColor">
+    <circle cx="8" cy="8" r="4" />
+  </svg>
+);
+
+const markBranches = (chef: ChefApp) =>
+  chef.missionBadge({
+    id: "branch",
+    title: "Branch",
+    useBadge: ({ workspaces }) =>
+      workspaces.some(({ branch }) => branch)
+        ? { label: "Has one", icon: Dot, tone: "success" }
+        : null,
+  });
+```
+
+The row shows the icon. The mission's details and screen readers get the text too: "Branch: Has one".
+
+## Replace the sidebar, the home page or the mission header
+
+`chef.area` draws your component instead of Chef's. Render the `Original` it gets to keep Chef's version:
+
+```tsx title="src/app.tsx"
+import { definePlugin } from "@usechef/plugin-sdk/app";
+
+export default definePlugin((chef) => {
+  chef.area("home", {
+    component: function Home({ Original }) {
+      const waiting = chef.useMissions().filter(({ status }) => status === "waiting");
+
+      return (
+        <>
+          <p>Missions that need you: {waiting.length}</p>
+          <Original />
+        </>
+      );
+    },
+  });
+});
+```
+
+| Area               | What your component gets                               |
+| ------------------ | ------------------------------------------------------ |
+| `"sidebar"`        | `Original`, `collapsed`                                |
+| `"home"`           | `Original`, `projectId`                                |
+| `"mission-header"` | `Original`, `mission`, `sidebarOpen`, `setSidebarOpen` |
+
+If several plug-ins replace the same area, the first one in the user's order is outermost, and its `Original` is the next one's version. If your component throws, Chef shows that version instead.
+
+Users can always open **Help > Manage Plug-ins** to turn a plug-in off, even if it hides every link.
+
+## Read Chef's data
+
+These hooks update your component when the data changes: `chef.useMissions()`, `chef.useProjects()`, `chef.useAgents()` and `chef.useServers()`. They cover this computer and every connected server.
+
+A mission's `status` is `working`, `waiting` when it needs the user, or `idle`. Two more fields:
+
+- `preparing` is `true` while Chef gets the mission ready, such as its worktree. Its `status` is `working` then.
+- `lastRun` says how the last run ended, as `{ result, endedAt }`.
+
+| `result`      | What happened                                 |
+| ------------- | --------------------------------------------- |
+| `completed`   | The agent went to the end of its work         |
+| `failed`      | An error stopped it                           |
+| `stopped`     | Someone stopped it, or archived the mission   |
+| `interrupted` | Chef closed or crashed while the agent worked |
+
+`lastRun` is `null` until a first run ends, and `undefined` when a connected server has an older Chef. While a new run is going, it keeps the result of the one before, so look at `status` first:
+
+```tsx
+import type { Mission } from "@usechef/plugin-sdk/app";
+
+const hasFailed = ({ status, lastRun }: Mission) =>
+  status === "idle" && lastRun?.result === "failed";
+```
+
+## Act on missions
+
+```tsx
+import type { ChefApp } from "@usechef/plugin-sdk/app";
+
+async function review(chef: ChefApp, projectId: string) {
+  const mission = await chef.startMission({ prompt: "Review the last commit", projectId });
+
+  chef.open({ type: "mission", missionId: mission.id });
+}
+```
+
+There is also `chef.sendMessage`, `chef.archiveMission` and `chef.unarchiveMission`. They do what the user would do in Chef, with the same permissions. They fail with a message you can show when Chef refuses.
+
+## Match Chef's look
+
+- Import Chef's own components, such as `import { Button } from "@usechef/ui/components/button"`.
+- `chef.styles(css)` styles only what your plug-in draws. `chef.globalStyles(css)` styles all of Chef, for a theme.
+- Use Chef's colors, such as `var(--foreground)`, `var(--muted-foreground)` and `var(--border)`. They follow the light and dark themes.
+
+## Change what Chef already has
+
+Every component, button and function in Chef's interface has an address.
+
+1. Choose **Help > Inspect Interface**.
+2. Point at the part you want to change, and click it.
+3. Copy its address, or a starter for your code.
+
+`chef-plugin find reconnect` searches addresses by word instead. This plug-in asks before the **Stop agent** button stops an agent:
+
+```tsx title="src/app.tsx"
+import { definePlugin } from "@usechef/plugin-sdk/app";
+
+export default definePlugin((chef) => {
+  chef.press(
+    "desktop:pages/mission/ui/MissionThread#MissionThread/PromptSubmit[Stop agent]",
+    (next) => {
+      if (confirm("Stop the agent?")) next();
+    },
+  );
+});
+```
+
+| Call                                | What it does                                                              |
+| ----------------------------------- | ------------------------------------------------------------------------- |
+| `chef.press(address, handler)`      | Runs your code on a click. Call `next()` to do what the button did before |
+| `chef.element(address, change)`     | Changes the props of one element                                          |
+| `chef.component(address, Override)` | Draws your component instead. Render the `Original` it gets to add to it  |
+| `chef.function(address, override)`  | Runs your code instead of a function. Call `next(…)` for the original     |
+
+<Callout type="warn" title="These parts can change in any release">
+  They are Chef's own code. An address you copy ends with a fingerprint, such as `@1c9e4f`: if Chef
+  changes that part, your change turns off instead of doing the wrong thing. The calls in the other
+  sections of this page are stable.
+</Callout>
+
+## Go further
+
+The [reference](https://github.com/suiramdev/chef/blob/main/docs/plugins.md#add-pages-tabs-buttons-and-sections) lists every option and field.

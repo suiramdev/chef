@@ -23,6 +23,12 @@ export type ItemList = {
 
 export type ItemContent = Omit<ForgeItemDetail, "projectId" | "repositoryId" | "missions">;
 
+export type OpenedItem = {
+  readonly number: number;
+  readonly url: string | null;
+  readonly problems: ReadonlyArray<string>;
+};
+
 export interface ForgeAdapter {
   list(
     hostname: string,
@@ -47,8 +53,6 @@ export interface ForgeAdapter {
     base: string,
     head: string,
   ): Effect.Effect<Omit<ForgeComparison, "missionId" | "unpublished">, unknown>;
-  open(
-    command: OpenPullRequestCommand,
-  ): Effect.Effect<{ number: number; problems: ReadonlyArray<string> }, unknown>;
+  open(command: OpenPullRequestCommand): Effect.Effect<OpenedItem, unknown>;
   failure(cause: unknown, hostname: string, doing: string): string;
 }

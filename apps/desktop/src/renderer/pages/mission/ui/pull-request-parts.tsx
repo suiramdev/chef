@@ -8,26 +8,22 @@ import type {
   Repository,
   WorkspacePullRequest,
 } from "@chef/domain";
-import { Button } from "@chef/ui/components/button";
-import { IconAi } from "@pixilui/icons/react/ai";
-import { IconGitMerge } from "@pixilui/icons/react/git-merge";
-import { IconPullRequest } from "@pixilui/icons/react/pull-request";
-import { IconPullRequestClosed } from "@pixilui/icons/react/pull-request-closed";
+import type { Button } from "@chef/ui/components/button";
 import { useEffect, useId, useRef, useState, type ComponentProps } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
-import { CheckStateIcon, checkStateLabels } from "../../../shared/ui/check-state";
-import { TitleDescriptionForm } from "../../../shared/ui/title-description-form";
 import type { MissionPrompt } from "../model/use-mission-prompt";
+import {
+  CheckRowView,
+  ChecksListView,
+  ChecksSummaryView,
+  CreatePullRequestView,
+  QuickPromptButtonView,
+  QuickPromptReasonView,
+  WorkspaceStatusMessageView,
+} from "./pull-request-parts-view";
 
 type Provider = WorkspacePullRequest["provider"];
-
-export const stateLabels: Record<PullRequest["state"], string> = {
-  open: "Open",
-  draft: "Draft",
-  merged: "Merged",
-  closed: "Closed",
-};
 
 export function checksSummary(checks: ReadonlyArray<PullRequestCheck>): string {
   if (checks.length === 0) return "No checks reported";
@@ -44,24 +40,6 @@ export function checksSummary(checks: ReadonlyArray<PullRequestCheck>): string {
     .join(" · ");
 }
 
-export function PullRequestStateIcon({ pullRequest }: { pullRequest: PullRequest }) {
-  const Icon =
-    pullRequest.state === "merged"
-      ? IconGitMerge
-      : pullRequest.state === "closed"
-        ? IconPullRequestClosed
-        : IconPullRequest;
-
-  const color =
-    pullRequest.state === "open"
-      ? "text-diff-added-foreground"
-      : pullRequest.state === "closed"
-        ? "text-destructive"
-        : "text-muted-foreground";
-
-  return <Icon aria-hidden="true" className={`shrink-0 ${color}`} />;
-}
-
 export function ChecksSummary({
   checks,
   loaded,
@@ -71,16 +49,13 @@ export function ChecksSummary({
   loaded: boolean;
   provider: Provider;
 }) {
-  if (!loaded)
-    return <span>{`Checks load when you refresh the ${forgeCopy(provider).request}.`}</span>;
-
-  if (checks.length === 0) return <span>No checks reported</span>;
-
   return (
-    <span className="inline-flex min-w-0 items-center gap-1">
-      <CheckStateIcon state={overallCheck(checks)} className="size-3.5" />
-      <span className="truncate">{`Checks: ${checksSummary(checks)}`}</span>
-    </span>
+    <ChecksSummaryView
+      loaded={loaded}
+      request={forgeCopy(provider).request}
+      state={checks.length === 0 ? undefined : overallCheck(checks)}
+      summary={checksSummary(checks)}
+    />
   );
 }
 
@@ -92,36 +67,16 @@ export function ChecksList({
   provider: Provider;
 }) {
   return (
-    <ul
-      aria-label={`Checks for ${changeRequestReference(provider, pullRequest.number)}`}
-      className="divide-y rounded-lg border"
-    >
+    <ChecksListView reference={changeRequestReference(provider, pullRequest.number)}>
       {pullRequest.checks.map((check, index) => (
-        <li
+        <CheckRowView
           key={`${index}:${check.name}`}
-          className="flex min-w-0 items-center gap-2.5 px-3 py-2 text-sm"
-        >
-          <CheckStateIcon state={check.state} />
-          <span className="min-w-0 flex-1 truncate">
-            {check.url ? (
-              <a
-                href={check.url}
-                target="_blank"
-                rel="noreferrer"
-                className="underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                {check.name}
-              </a>
-            ) : (
-              check.name
-            )}
-          </span>
-          <span className="shrink-0 text-xs text-muted-foreground">
-            {checkStateLabels[check.state]}
-          </span>
-        </li>
+          name={check.name}
+          state={check.state}
+          url={check.url}
+        />
       ))}
-    </ul>
+    </ChecksListView>
   );
 }
 
@@ -136,14 +91,10 @@ export function WorkspaceStatusMessage({
   const { name, request } = forgeCopy(provider);
 
   if (result.status === "unavailable")
-    return (
-      <p role="alert" className="text-sm text-destructive">
-        {result.message}
-      </p>
-    );
+    return <WorkspaceStatusMessageView failed>{result.message}</WorkspaceStatusMessageView>;
 
   return (
-    <p className="text-sm text-muted-foreground">
+    <WorkspaceStatusMessageView failed={false}>
       {result.status === "none"
         ? !result.base
           ? `${result.head.repository} has no default branch to target, so a ${request} can't be created here.`
@@ -156,7 +107,7 @@ export function WorkspaceStatusMessage({
         : result.status === "detached"
           ? `This checkout has no branch (detached HEAD), so no ${request} can match it.`
           : `This branch has no ${name} remote, so Chef can't look up its ${request}.`}
-    </p>
+    </WorkspaceStatusMessageView>
   );
 }
 
@@ -181,12 +132,12 @@ export function CreatePullRequest({
   const { request, cli } = forgeCopy(provider);
 
   return (
-    <TitleDescriptionForm
-      label={`Create ${request}`}
-      submitLabel={`Create ${request}`}
-      busyLabel={`Creating ${request}…`}
-      initialTitle={defaultTitle}
-      note={`Creating publishes this branch's current commits to ${head.repository}:${head.branch} with your Git credentials, then opens a ${request} into ${base.repository}:${base.branch} with ${cli}.`}
+    <CreatePullRequestView
+      request={request}
+      cli={cli}
+      head={`${head.repository}:${head.branch}`}
+      base={`${base.repository}:${base.branch}`}
+      defaultTitle={defaultTitle}
       onCancel={onCancel}
       onSubmit={async ({ title, body }) =>
         onCreated(
@@ -234,21 +185,16 @@ export function useQuickPrompt({
 
   return {
     reason: reason && (
-      <span
-        id={reasonId}
-        role={error ? "alert" : undefined}
-        className={error ? "text-destructive" : undefined}
-      >
+      <QuickPromptReasonView id={reasonId} failed={Boolean(error)}>
         {reason}
-      </span>
+      </QuickPromptReasonView>
     ),
     button: (
-      <Button
-        type="button"
+      <QuickPromptButtonView
+        label={label}
         variant={variant}
-        size="sm"
         disabled={prompt.unavailable !== undefined}
-        aria-describedby={reason ? reasonId : undefined}
+        describedBy={reason ? reasonId : undefined}
         onClick={() => {
           setError(undefined);
           prompt.send(message.text, message.mentions).then(
@@ -258,10 +204,7 @@ export function useQuickPrompt({
             },
           );
         }}
-      >
-        <IconAi data-icon="inline-start" aria-hidden="true" />
-        {label}
-      </Button>
+      />
     ),
   };
 }

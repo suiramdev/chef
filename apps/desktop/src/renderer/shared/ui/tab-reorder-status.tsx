@@ -1,3 +1,5 @@
+import { TabReorderStatusView } from "./tab-reorder-status-view";
+
 export function TabReorderStatus({
   reorder,
   label,
@@ -6,13 +8,10 @@ export function TabReorderStatus({
   label: string;
 }) {
   return (
-    <>
-      <p id={reorder.instructionsId} className="sr-only">
-        Drag to reorder, or press Alt+Shift+Left or Right to move this tab.
-      </p>
-      <p role="status" aria-label={label} className="sr-only">
-        {reorder.announcement}
-      </p>
-    </>
+    <TabReorderStatusView
+      instructionsId={reorder.instructionsId}
+      announcement={reorder.announcement}
+      label={label}
+    />
   );
 }

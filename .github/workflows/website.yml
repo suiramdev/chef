@@ -1,7 +1,7 @@
 name: Website
 
-# Publishes apps/website to GitHub Pages, with apps/docs under docs/. It
-# follows main, so the site never describes a version people cannot download yet.
+# Publishes apps/website to GitHub Pages, with apps/docs under docs/ and each
+# Storybook under storybook/. It follows main, so the site never describes a version people cannot download yet.
 # Every build captures the app from the same commit, so no path filter: any
 # change can change the pictures. Pull requests build it without publishing.
 
@@ -68,6 +68,17 @@ jobs:
         env:
           SITE_URL: ${{ steps.pages.outputs.base_url }}
           NEXT_TELEMETRY_DISABLED: "1"
+
+      # The Doop canvas links its components to these paths.
+      - name: Build the Storybooks
+        run: |
+          bun run build:storybook --concurrency=1
+          mkdir -p apps/website/dist/storybook
+          mv packages/ui/storybook-static apps/website/dist/storybook/ui
+          mv apps/desktop/storybook-static apps/website/dist/storybook/desktop
+          mv apps/mobile/storybook-static apps/website/dist/storybook/phone
+          mv apps/website/storybook-static apps/website/dist/storybook/website
+          mv apps/docs/storybook-static apps/website/dist/storybook/docs
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'pull_request'

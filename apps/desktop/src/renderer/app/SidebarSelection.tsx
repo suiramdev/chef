@@ -1,27 +1,5 @@
 import { plural } from "@chef/client-runtime/plural";
 import { isMissionUnread, type Bot, type Mission, type Project } from "@chef/domain";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogMedia,
-  AlertDialogTitle,
-} from "@chef/ui/components/alert-dialog";
-import { Button } from "@chef/ui/components/button";
-import {
-  ContextMenuGroup,
-  ContextMenuItem,
-  ContextMenuLabel,
-  ContextMenuSeparator,
-} from "@chef/ui/components/context-menu";
-import { IconArchive } from "@pixilui/icons/react/archive";
-import { IconDelete } from "@pixilui/icons/react/delete";
-import { IconMailCheck } from "@pixilui/icons/react/mail-check";
-import { IconUndo } from "@pixilui/icons/react/undo";
-import { IconUnread } from "@pixilui/icons/react/unread";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
   createContext,
@@ -46,6 +24,11 @@ import { usePendingMissionDeletionsStore } from "../shared/model";
 import { MissionsHandOffContextMenu } from "../widgets/mission-actions";
 import { listedServers } from "./ServerScope";
 import { type BulkAction, useSidebarSelectionStore } from "./sidebar-selection";
+import {
+  BulkConfirmationView,
+  SelectionMenuItemsView,
+  SidebarSelectionView,
+} from "./SidebarSelectionView";
 
 const keyAttribute = "data-selection-key";
 
@@ -168,50 +151,37 @@ export function SelectionMenuItems() {
   const deletable = missions.length + archived.length + agents.length;
 
   return (
-    <>
-      <ContextMenuGroup>
-        <ContextMenuLabel>{total} selected</ContextMenuLabel>
-        {missions.length > 0 && (
-          <>
-            <ContextMenuItem onClick={() => void markMissions(missions, unread)}>
-              {unread ? <IconMailCheck aria-hidden="true" /> : <IconUnread aria-hidden="true" />}
-              Mark {plural(missions.length, "mission")} as {unread ? "read" : "unread"}
-            </ContextMenuItem>
-            <MissionsHandOffContextMenu
-              missions={missions}
-              bots={handOffBots}
-              label={`Hand off ${plural(missions.length, "mission")}`}
-            />
-          </>
-        )}
-        {archived.length > 0 && (
-          <ContextMenuItem
-            onClick={() => {
-              restart(null);
-              void unarchive(archived);
-            }}
-          >
-            <IconUndo aria-hidden="true" />
-            Unarchive {plural(archived.length, "mission")}
-          </ContextMenuItem>
-        )}
-        {archivable > 0 && (
-          <ContextMenuItem onClick={() => confirm("archive", targets)}>
-            <IconArchive aria-hidden="true" />
-            Archive {counted({ missions: missions.length, projects: projects.length })}
-          </ContextMenuItem>
-        )}
-      </ContextMenuGroup>
-      {deletable > 0 && (
-        <>
-          {total > agents.length && <ContextMenuSeparator />}
-          <ContextMenuItem variant="destructive" onClick={() => confirm("delete", targets)}>
-            <IconDelete aria-hidden="true" />
-            Delete {counted({ missions: missions.length + archived.length, agents: agents.length })}
-          </ContextMenuItem>
-        </>
-      )}
-    </>
+    <SelectionMenuItemsView
+      total={total}
+      missions={missions.length}
+      archived={archived.length}
+      unread={unread}
+      handOff={
+        <MissionsHandOffContextMenu
+          missions={missions}
+          bots={handOffBots}
+          label={`Hand off ${plural(missions.length, "mission")}`}
+        />
+      }
+      archiveLabel={
+        archivable > 0
+          ? counted({ missions: missions.length, projects: projects.length })
+          : undefined
+      }
+      deleteLabel={
+        deletable > 0
+          ? counted({ missions: missions.length + archived.length, agents: agents.length })
+          : undefined
+      }
+      separated={total > agents.length}
+      onMark={() => void markMissions(missions, unread)}
+      onUnarchive={() => {
+        restart(null);
+        void unarchive(archived);
+      }}
+      onArchive={() => confirm("archive", targets)}
+      onDelete={() => confirm("delete", targets)}
+    />
   );
 }
 
@@ -265,7 +235,6 @@ function BulkConfirmation({
   const { missions, archived, projects, agents } = selection;
   const { closeConfirmation, restart } = useSidebarSelectionStore.getState();
   const archiving = action === "archive";
-  const Icon = archiving ? IconArchive : IconDelete;
   const label = archiving
     ? counted({ missions: missions.length, projects: projects.length })
     : counted({ missions: missions.length + archived.length, agents: agents.length });
@@ -327,43 +296,22 @@ function BulkConfirmation({
   }
 
   return (
-    <>
-      <AlertDialogHeader>
-        <AlertDialogMedia>
-          <Icon />
-        </AlertDialogMedia>
-        <AlertDialogTitle>
-          {archiving ? `Archive ${label}?` : `Delete ${label} permanently?`}
-        </AlertDialogTitle>
-        <AlertDialogDescription>
-          {archiving ? archiveDescription(selection) : deleteDescription(selection)}
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-      <ul
-        aria-label={archiving ? "Items to archive" : "Items to delete"}
-        className="max-h-40 min-w-0 overflow-y-auto text-sm"
-      >
-        {names.map((name, index) => (
-          <li key={`${index}:${name}`} className="truncate">
-            {name}
-          </li>
-        ))}
-      </ul>
-      <AlertDialogFooter>
-        <AlertDialogCancel>Cancel</AlertDialogCancel>
-        <Button
-          type="button"
-          variant={archiving ? "default" : "destructive"}
-          onClick={() => {
-            closeConfirmation();
-            restart(null);
-            void (archiving ? archive() : remove());
-          }}
-        >
-          {archiving ? "Archive" : "Delete permanently"}
-        </Button>
-      </AlertDialogFooter>
-    </>
+    <BulkConfirmationView
+      action={action}
+      label={label}
+      description={archiving ? archiveDescription(selection) : deleteDescription(selection)}
+      onConfirm={() => {
+        closeConfirmation();
+        restart(null);
+        void (archiving ? archive() : remove());
+      }}
+    >
+      {names.map((name, index) => (
+        <li key={`${index}:${name}`} className="truncate">
+          {name}
+        </li>
+      ))}
+    </BulkConfirmationView>
   );
 }
 
@@ -419,8 +367,12 @@ export function SidebarSelection({ children }: { children: ReactNode }) {
 
   return (
     <AllServersContext.Provider value={state}>
-      <div
-        className="contents"
+      <SidebarSelectionView
+        count={count}
+        confirming={confirming}
+        confirmation={
+          <BulkConfirmation action={confirmation.action} targets={confirmation.targets} />
+        }
         onClickCapture={click}
         onContextMenuCapture={(event) => {
           if (inSidebar(event)) openMenu(rowKey(event), listedKeys(event.currentTarget));
@@ -428,17 +380,10 @@ export function SidebarSelection({ children }: { children: ReactNode }) {
         onKeyDown={(event) => {
           if (event.key === "Escape" && inSidebar(event) && !menuOpen()) restart(null);
         }}
+        onCancel={closeConfirmation}
       >
         {children}
-      </div>
-      <span role="status" className="sr-only">
-        {count > 0 && `${plural(count, "sidebar item")} selected`}
-      </span>
-      <AlertDialog open={confirming} onOpenChange={(open) => !open && closeConfirmation()}>
-        <AlertDialogContent>
-          <BulkConfirmation action={confirmation.action} targets={confirmation.targets} />
-        </AlertDialogContent>
-      </AlertDialog>
+      </SidebarSelectionView>
     </AllServersContext.Provider>
   );
 }

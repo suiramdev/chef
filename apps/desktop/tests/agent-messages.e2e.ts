@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { createTeam, withPiDesktop } from "./pi-fixture";
 import { messageText, type PiModelRequest, type PiTurn } from "./pi-model-server";
+import { unfoldThinking } from "./thinking";
 
 const systemOf = (request: PiModelRequest) =>
   request.messages
@@ -90,7 +91,9 @@ test("an agent messages another agent's chat and asks for an answer: the message
 
     await expect(transcript.locator('[data-slot="agent-message-stopped"]')).toHaveCount(0);
 
-    await trace.getByRole("button", { name: /^Worked for / }).click();
+    await expect(trace.getByRole("button", { name: /^Thought for / })).toBeVisible();
+
+    await unfoldThinking(trace);
 
     const rows = trace.locator('[data-slot="agent-trace-step"]');
     const asked = rows.filter({ hasText: "Asked Reviewer" });
@@ -167,7 +170,7 @@ test("an agent messages another agent's chat and asks for an answer: the message
   });
 });
 
-test("an agent the user mentions in a mission it doesn't own answers read-only as a collaborator, under its name, and the mission's agent receives its message", async () => {
+test("an agent the user mentions in a mission it doesn't own, asked by the mission's agent, answers read-only as a collaborator, under its name, and the mission's agent receives its message", async () => {
   test.setTimeout(180_000);
   await withPiDesktop(async (desktop, pi) => {
     pi.server.script(
@@ -175,7 +178,10 @@ test("an agent the user mentions in a mission it doesn't own answers read-only a
         sent.kind === "conversation" &&
         !speaks("Dev")(sent) &&
         lastPrompt(sent).includes("fixture:collaborate"),
-      () => ({ text: "I'll wait for Dev's look at the shelves." }),
+      (_sent, step) =>
+        step === 0
+          ? { toolCall: { name: "ask_mentioned_agent", arguments: { agent: "Dev" } } }
+          : { text: "I'll wait for Dev's look at the shelves." },
     );
 
     pi.server.script(
@@ -231,6 +237,9 @@ test("an agent the user mentions in a mission it doesn't own answers read-only a
     }, started.missionId);
 
     const transcript = window.getByRole("log", { name: "Messages", exact: true });
+
+    await expect(transcript.getByRole("separator", { name: /^Now talking with/ })).toHaveCount(0);
+
     const collaboratorLine = transcript.getByRole("button", {
       name: "Message from Dev",
       exact: true,

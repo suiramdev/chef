@@ -1,11 +1,11 @@
 import type { CommandScope } from "@chef/protocol";
-import { Dialog, DialogContent } from "@chef/ui/components/dialog";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { userMessage } from "../../../shared/api";
 import type { RemoteAccessAdapter } from "../api/remote-access";
 import {
+  accessSummary,
   type Device,
   initialPairing,
   type PairingChange,
@@ -13,6 +13,7 @@ import {
   type RemoteListener,
   sameAccess,
 } from "../model/devices";
+import { PairDeviceDialogView } from "./PairDeviceDialogView";
 import { PairedDevice } from "./PairedDevice";
 import { CustomAccess } from "./PairingAccess";
 import { PairingCode } from "./PairingCode";
@@ -34,11 +35,9 @@ export function PairDeviceDialog({
   ...props
 }: PairDeviceProps & { open: boolean; onOpenChange(open: boolean): void }) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-full overflow-y-auto sm:max-w-lg" showCloseButton={false}>
-        <PairDevice {...props} open={open} onDone={() => onOpenChange(false)} />
-      </DialogContent>
-    </Dialog>
+    <PairDeviceDialogView open={open} onOpenChange={onOpenChange}>
+      <PairDevice {...props} open={open} onDone={() => onOpenChange(false)} />
+    </PairDeviceDialogView>
   );
 }
 
@@ -173,7 +172,8 @@ function PairDevice({
     return (
       <PairedDevice
         key={step.device.id}
-        device={replacing ? { ...step.device, name: replacing.name } : step.device}
+        name={replacing ? replacing.name : step.device.name}
+        access={accessSummary(step.device.scopes)}
         here={here}
         rename={async (name) => applyDevices(await adapter.renameDevice(step.device.id, name))}
         onDone={onDone}

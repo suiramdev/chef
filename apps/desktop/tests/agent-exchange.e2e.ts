@@ -72,7 +72,7 @@ test("messages an agent sends to another agent fold into its chain of thought, e
     });
 
     const trace = transcript.locator('[data-slot="run-trace"]');
-    const worked = trace.getByRole("button", { name: /^Worked for / });
+    const worked = trace.getByRole("button", { name: /^Thought for / });
 
     await expect(transcript.locator('[data-slot="agent-exchange"]')).toHaveCount(0);
     await expect(transcript.getByText("Is the pantry hinge safe?")).toHaveCount(0);
@@ -82,6 +82,7 @@ test("messages an agent sends to another agent fold into its chain of thought, e
 
     await worked.focus();
     await window.keyboard.press("Enter");
+    await trace.getByRole("button", { name: "Sent 2 messages", exact: true }).press("Enter");
 
     const rows = trace.locator('[data-slot="agent-trace-step"]');
     const first = rows.nth(0).getByRole("button").first();

@@ -1,47 +1,17 @@
-import type {
-  ChangedFile,
-  WorkspaceChanges as WorkspaceChangesData,
-  WorkspaceFileDiff,
-} from "@chef/domain";
-import { Button } from "@chef/ui/components/button";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@chef/ui/components/collapsible";
-import { Spinner } from "@chef/ui/components/spinner";
-import { IconAdd } from "@pixilui/icons/react/add";
-import { IconArrowRight } from "@pixilui/icons/react/arrow-right";
-import { IconCopyCheck } from "@pixilui/icons/react/copy-check";
-import { IconDiff } from "@pixilui/icons/react/diff";
-import { IconForward } from "@pixilui/icons/react/forward";
-import { IconMinus } from "@pixilui/icons/react/minus";
-import { IconProgress } from "@pixilui/icons/react/progress";
-import { IconUndo } from "@pixilui/icons/react/undo";
-import { IconWarning } from "@pixilui/icons/react/warning";
+import type { WorkspaceChanges as WorkspaceChangesData, WorkspaceFileDiff } from "@chef/domain";
 import { useEffect, useRef, useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
+import {
+  ChangedFileRowView,
+  FileDiffErrorView,
+  FileDiffLoadingView,
+  FileDiffSectionView,
+  NoFileDiffView,
+} from "./ChangedFileRowView";
 import { FileDiffViewer } from "./FileDiffViewer";
 
 export type FileChange = WorkspaceChangesData["files"][number];
-
-const fileStatuses: Record<
-  ChangedFile["status"],
-  { label: string; Icon: typeof IconAdd; color: string }
-> = {
-  added: { label: "Added", Icon: IconAdd, color: "text-diff-added-foreground" },
-  modified: {
-    label: "Modified",
-    Icon: IconDiff,
-    color: "text-diff-modified-foreground",
-  },
-  deleted: { label: "Deleted", Icon: IconMinus, color: "text-diff-removed-foreground" },
-  renamed: { label: "Renamed", Icon: IconArrowRight, color: "text-diff-moved-foreground" },
-  copied: { label: "Copied", Icon: IconCopyCheck, color: "text-diff-moved-foreground" },
-  untracked: { label: "Untracked", Icon: IconProgress, color: "text-diff-added-foreground" },
-  conflicted: { label: "Conflicted", Icon: IconWarning, color: "text-destructive" },
-};
 
 export function fileKey(file: { path: string; staged: boolean }) {
   return `${file.staged}:${file.path}`;
@@ -107,163 +77,45 @@ export function ChangedFileRow({
     };
   }, [missionId, repositoryId, file.path, file.staged, open, version]);
 
-  const separator = file.path.lastIndexOf("/");
-  const directory = file.path.slice(0, separator + 1);
-  const name = file.path.slice(separator + 1);
-  const { Icon, label, color } = fileStatuses[file.status];
-  const countsLabel = file.lineChanges
-    ? `${file.lineChanges.additions} added lines, ${file.lineChanges.deletions} removed lines`
-    : "Line counts unavailable";
-
   return (
-    <li className="group/row min-w-0">
-      <Collapsible open={open} onOpenChange={onOpenChange}>
-        <div className="flex min-w-0 items-center hover:bg-hover has-focus-visible:bg-hover">
-          <CollapsibleTrigger
-            aria-label={`${file.path} — ${file.staged ? "Staged" : "Working tree"}`}
-            title={file.path}
-            render={
-              <button
-                type="button"
-                className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pr-1 pl-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-              />
-            }
-          >
-            <IconForward aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-            <span role="img" aria-label={label} title={label} className={`flex shrink-0 ${color}`}>
-              <Icon still aria-hidden="true" className="size-3.5" />
-            </span>
-            <span className="flex min-w-0 flex-1 items-baseline gap-2">
-              <span className="truncate font-medium">{name}</span>
-              {directory && (
-                <span className="truncate text-xs text-muted-foreground">{directory}</span>
-              )}
-            </span>
-            <span
-              role="img"
-              aria-label={countsLabel}
-              title={countsLabel}
-              className="flex shrink-0 items-center gap-1.5 text-xs tabular-nums"
-            >
-              {file.lineChanges ? (
-                <>
-                  <span className="text-diff-added-foreground">+{file.lineChanges.additions}</span>
-                  <span className="text-diff-removed-foreground">
-                    −{file.lineChanges.deletions}
-                  </span>
-                </>
-              ) : (
-                <span className="text-muted-foreground">—</span>
-              )}
-            </span>
-          </CollapsibleTrigger>
-          {!readOnly && (
-            <div
-              className={`flex shrink-0 items-center pr-1.5 transition-opacity duration-100 ease-out motion-reduce:transition-none ${busy ? "" : "pointer-fine:opacity-0 pointer-fine:group-hover/row:opacity-100 pointer-fine:group-focus-within/row:opacity-100"}`}
-            >
-              {busy ? (
-                <span className="flex size-6 items-center justify-center">
-                  <Spinner aria-hidden="true" />
-                </span>
-              ) : file.staged ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={`Unstage ${file.path}`}
-                  title="Unstage"
-                  disabled={disabled}
-                  onClick={onUnstage}
-                >
-                  <IconMinus aria-hidden="true" />
-                </Button>
-              ) : (
-                <>
-                  {file.status !== "conflicted" && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label={`Discard changes to ${file.path}`}
-                      title={file.status === "untracked" ? "Delete file" : "Discard changes"}
-                      disabled={disabled}
-                      onClick={onDiscard}
-                    >
-                      <IconUndo aria-hidden="true" />
-                    </Button>
-                  )}
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label={
-                      file.status === "conflicted"
-                        ? `Mark ${file.path} as resolved`
-                        : `Stage ${file.path}`
-                    }
-                    title={file.status === "conflicted" ? "Mark as resolved" : "Stage"}
-                    disabled={disabled}
-                    onClick={onStage}
-                  >
-                    <IconAdd aria-hidden="true" />
-                  </Button>
-                </>
-              )}
-            </div>
-          )}
-        </div>
-        <CollapsibleContent>
-          {open && (
-            <section
-              aria-label="File diff"
-              aria-busy={reading}
-              className="min-w-0 space-y-2 border-t bg-card"
-            >
-              {file.originalPath && (
-                <p className="px-3 pt-3 text-xs break-all text-muted-foreground">
-                  {file.originalPath} → {file.path}
-                </p>
-              )}
-              <p className="sr-only">
-                {file.staged
-                  ? "Staged changes: HEAD → index"
-                  : "Working tree changes: index → file"}
-              </p>
-              {reading && (
-                <p role="status" className="sr-only">
-                  Reading file diff…
-                </p>
-              )}
-              {state.status === "loading" && (
-                <div aria-hidden="true" className="space-y-3 px-3 py-4">
-                  <div className="h-2 w-2/3 rounded-sm bg-muted" />
-                  <div className="h-2 w-1/2 rounded-sm bg-muted" />
-                  <div className="h-2 w-3/4 rounded-sm bg-muted" />
-                </div>
-              )}
-              {state.status === "error" && (
-                <p role="alert" className="px-3 py-4 text-sm text-destructive">
-                  {state.message}
-                </p>
-              )}
-              {state.status === "ready" &&
-                (state.diff.original === null || state.diff.modified === null ? (
-                  <p className="px-3 py-4 text-sm text-muted-foreground">
-                    This file contains binary or non-UTF-8 data. Review it in your local editor.
-                  </p>
-                ) : state.diff.original === "" && state.diff.modified === "" ? (
-                  <p className="px-3 py-4 text-sm text-muted-foreground">This file is empty.</p>
-                ) : (
-                  <FileDiffViewer
-                    file={state.diff.file}
-                    original={state.diff.original}
-                    modified={state.diff.modified}
-                  />
-                ))}
-            </section>
-          )}
-        </CollapsibleContent>
-      </Collapsible>
-    </li>
+    <ChangedFileRowView
+      path={file.path}
+      status={file.status}
+      staged={file.staged}
+      additions={file.lineChanges?.additions}
+      deletions={file.lineChanges?.deletions}
+      open={open}
+      busy={busy}
+      disabled={disabled}
+      readOnly={readOnly}
+      onOpenChange={onOpenChange}
+      onStage={onStage}
+      onUnstage={onUnstage}
+      onDiscard={onDiscard}
+    >
+      <FileDiffSectionView
+        path={file.path}
+        originalPath={file.originalPath}
+        staged={file.staged}
+        reading={reading}
+      >
+        {state.status === "loading" && <FileDiffLoadingView />}
+        {state.status === "error" && <FileDiffErrorView message={state.message} />}
+        {state.status === "ready" &&
+          (state.diff.original === null || state.diff.modified === null ? (
+            <NoFileDiffView reason="binary" />
+          ) : state.diff.original === "" && state.diff.modified === "" ? (
+            <NoFileDiffView reason="empty" />
+          ) : (
+            <FileDiffViewer
+              path={state.diff.file.path}
+              originalPath={state.diff.file.originalPath}
+              status={state.diff.file.status}
+              original={state.diff.original}
+              modified={state.diff.modified}
+            />
+          ))}
+      </FileDiffSectionView>
+    </ChangedFileRowView>
   );
 }

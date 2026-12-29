@@ -1,6 +1,7 @@
 import type { Snapshot } from "@chef/protocol";
 import { Effect, Match } from "effect";
 
+import { archiveMission } from "../../missions/archive";
 import { busyMissionIds } from "../../missions/deletion";
 import { RepositoryError } from "../../projects/repositories";
 import { attempt } from "../../shared/errors";
@@ -25,7 +26,11 @@ const types = [
 export const isMissionCommand = commandsOf(types);
 
 export const missionCommand: Handler<CommandOf<(typeof types)[number]>> = (
-  {
+  services,
+  { id, send },
+  command,
+) => {
+  const {
     store,
     threads,
     terminals,
@@ -34,11 +39,9 @@ export const missionCommand: Handler<CommandOf<(typeof types)[number]>> = (
     readSnapshot,
     snapshotChanged,
     pullRequestWatcher,
-  },
-  { id, send },
-  command,
-) =>
-  Effect.gen(function* () {
+  } = services;
+
+  return Effect.gen(function* () {
     const { deleteMissions, deleteIdleArchivedMissions } = deletion;
 
     const stopMission = (snapshot: Snapshot, missionId: string) =>
@@ -140,6 +143,9 @@ export const missionCommand: Handler<CommandOf<(typeof types)[number]>> = (
         Match.when({ type: "rename-mission" }, ({ missionId, name }) =>
           attempt(() => store.renameMission(missionId, name)),
         ),
+        Match.when({ type: "set-mission-archived", archived: true }, ({ missionId }) =>
+          attempt(() => archiveMission(services, missionId)).pipe(Effect.as(true)),
+        ),
         Match.when({ type: "set-mission-archived" }, ({ missionId, archived }) =>
           attempt(() => store.setMissionArchived(missionId, archived)).pipe(
             Effect.tap(() => Effect.sync(() => pullRequestWatcher.poke())),
@@ -159,3 +165,4 @@ export const missionCommand: Handler<CommandOf<(typeof types)[number]>> = (
 
     return changed;
   });
+};

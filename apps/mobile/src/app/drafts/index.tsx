@@ -3,7 +3,6 @@ import { formatCompactRelativeTime } from "@chef/client-runtime/relative-time";
 import { defaultDraftTitle, type Draft } from "@chef/domain";
 import { router } from "expo-router";
 import { useState } from "react";
-import { View } from "react-native";
 
 import { useNow } from "../../model/clock";
 import { environments, type EnvironmentView } from "../../model/environments";
@@ -14,12 +13,8 @@ import {
   liveProjects,
   useEnvironments,
 } from "../../model/use-environments";
-import { IconButton } from "../../ui/controls";
-import { Empty } from "../../ui/feedback";
-import { SearchField } from "../../ui/field";
-import { PlainRows, Row, SectionHeader } from "../../ui/list";
+import { DraftGroupView, DraftRowView, DraftsView } from "../../screens/drafts/index-view";
 import { PickSheet } from "../../ui/pick-sheet";
-import { NavBar, Screen } from "../../ui/screen";
 import { toastError } from "../../ui/toast";
 
 const openDraft = (environment: EnvironmentView, draftId: string) =>
@@ -69,69 +64,53 @@ export default function DraftsScreen() {
   );
 
   const row = (environment: EnvironmentView, draft: Draft) => (
-    <Row
+    <DraftRowView
       key={draft.id}
-      icon={draft.launchedAt ? "message-done" : "note"}
       title={draft.title}
-      detail={draft.body.replace(/\s+/g, " ").trim() || "Empty"}
-      detailLines={1}
-      value={formatCompactRelativeTime(draft.updatedAt, now)}
+      body={draft.body}
+      started={Boolean(draft.launchedAt)}
+      updated={formatCompactRelativeTime(draft.updatedAt, now)}
       onPress={() => openDraft(environment, draft.id)}
     />
   );
 
   return (
-    <Screen
-      header={
-        <NavBar
-          title="Drafts"
-          actions={
-            places.length > 0 ? (
-              <IconButton icon="add" label="New draft" onPress={() => setCreating(true)} />
-            ) : null
-          }
+    <DraftsView
+      onNew={places.length > 0 ? () => setCreating(true) : undefined}
+      searchable={all.some((environment) => (environment.snapshot?.drafts.length ?? 0) > 0)}
+      query={query}
+      onQuery={setQuery}
+      empty={groups.length === 0}
+      sheet={
+        <PickSheet
+          open={creating}
+          title="Project"
+          search={places.length > 8 ? "Search projects" : undefined}
+          value={undefined}
+          options={places.map(({ environment, project }) => ({
+            value: project.id,
+            label: project.name,
+            detail: all.length > 1 ? environment.label : undefined,
+          }))}
+          onClose={() => setCreating(false)}
+          onPick={(projectId) => {
+            setCreating(false);
+            void create(projectId);
+          }}
         />
       }
     >
-      {all.some((environment) => (environment.snapshot?.drafts.length ?? 0) > 0) ? (
-        <SearchField value={query} onChangeText={setQuery} placeholder="Search drafts" />
-      ) : null}
-      {groups.length === 0 ? (
-        <Empty
-          icon="note"
-          title={search ? "No drafts match" : "No drafts yet"}
-          detail={search ? undefined : "Write a mission down now and start it later."}
-        />
-      ) : (
-        groups.map(({ environment, project, pending, launched }) => (
-          <View key={`${environment.key} ${project.id}`}>
-            <SectionHeader
-              title={all.length > 1 ? `${project.name} on ${environment.label}` : project.name}
-              count={pending.length}
-            />
-            <PlainRows>
-              {pending.map((draft) => row(environment, draft))}
-              {launched.map((draft) => row(environment, draft))}
-            </PlainRows>
-          </View>
-        ))
-      )}
-      <PickSheet
-        open={creating}
-        title="Project"
-        search={places.length > 8 ? "Search projects" : undefined}
-        value={undefined}
-        options={places.map(({ environment, project }) => ({
-          value: project.id,
-          label: project.name,
-          detail: all.length > 1 ? environment.label : undefined,
-        }))}
-        onClose={() => setCreating(false)}
-        onPick={(projectId) => {
-          setCreating(false);
-          void create(projectId);
-        }}
-      />
-    </Screen>
+      {groups.map(({ environment, project, pending, launched }) => (
+        <DraftGroupView
+          key={`${environment.key} ${project.id}`}
+          project={project.name}
+          server={all.length > 1 ? environment.label : undefined}
+          count={pending.length}
+        >
+          {pending.map((draft) => row(environment, draft))}
+          {launched.map((draft) => row(environment, draft))}
+        </DraftGroupView>
+      ))}
+    </DraftsView>
   );
 }

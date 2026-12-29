@@ -5,6 +5,7 @@ import type { Page } from "playwright";
 import { missionTitle } from "./mission-sidebar";
 import { choosePi, createTeam, withPiDesktop } from "./pi-fixture";
 import { firstUserText, submit } from "./pi-model-server";
+import { unfoldThinking } from "./thinking";
 
 async function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
@@ -97,7 +98,7 @@ test("a mission an agent starts with create_mission and hands to another agent n
     const transcript = window.getByRole("log", { name: "Messages", exact: true });
     const trace = transcript.locator('[data-slot="run-trace"]');
 
-    await trace.getByRole("button", { name: /^Worked for / }).click();
+    await unfoldThinking(trace);
 
     const started = trace.getByRole("button", { name: /^Started a mission\s*Child task/ });
 

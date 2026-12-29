@@ -1,9 +1,7 @@
 import anthropic from "../assets/logos/anthropic.svg";
 import openai from "../assets/logos/openai.svg";
 import openrouter from "../assets/logos/openrouter.svg";
-
-import shared from "../styles/shared.module.css";
-import styles from "./ModelOrder.module.css";
+import { ModelOrderView, OrderedModelView } from "./ModelOrderView";
 
 const models = [
   { name: "Claude Opus 5.5", detail: "Anthropic", state: "Used up", logo: anthropic },
@@ -18,26 +16,17 @@ const models = [
 
 export function ModelOrder() {
   return (
-    <div className={`${shared.pane} ${styles.pane}`}>
-      <ol className={styles.models}>
-        {models.map(({ name, detail, state, logo }, index) => (
-          <li key={name} className={styles.model} data-used-up={state === "Used up" || undefined}>
-            <span className={styles.order} aria-hidden="true">
-              {index + 1}
-            </span>
-            <span className={styles.logo}>
-              <img src={logo} width="20" height="20" alt="" />
-            </span>
-            <div>
-              <p className={styles.heading}>
-                <span className={styles.name}>{name}</span>
-                {state && <span className={styles.state}>{state}</span>}
-              </p>
-              <p className={styles.detail}>{detail}</p>
-            </div>
-          </li>
-        ))}
-      </ol>
-    </div>
+    <ModelOrderView>
+      {models.map(({ name, detail, state, logo }, index) => (
+        <OrderedModelView
+          key={name}
+          order={index + 1}
+          name={name}
+          detail={detail}
+          state={state}
+          logo={logo}
+        />
+      ))}
+    </ModelOrderView>
   );
 }

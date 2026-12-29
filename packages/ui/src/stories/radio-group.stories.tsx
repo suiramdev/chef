@@ -4,17 +4,11 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useId, useState, type ComponentProps } from "react";
 import { expect, userEvent } from "storybook/test";
 
-const PLANS = [
-  { value: "starter", label: "Starter", disabled: false },
-  { value: "team", label: "Team", disabled: false },
-  { value: "business", label: "Business", disabled: false },
-  { value: "enterprise", label: "Enterprise (contact sales)", disabled: true },
-] as const;
+const PLANS = ["Starter", "Team", "Business", "Enterprise (contact sales)"];
 
 function PlanPicker(args: ComponentProps<typeof RadioGroup>) {
   const baseId = useId();
-  const [plan, setPlan] = useState<string>("starter");
-  const current = PLANS.find((item) => item.value === plan);
+  const [plan, setPlan] = useState("Starter");
 
   return (
     <div className="flex w-72 flex-col gap-3">
@@ -25,25 +19,21 @@ function PlanPicker(args: ComponentProps<typeof RadioGroup>) {
         {...args}
         aria-labelledby={`${baseId}-legend`}
         value={plan}
-        onValueChange={(value) => {
-          const next = PLANS.find((item) => item.value === value);
-
-          if (next) setPlan(next.value);
-        }}
+        onValueChange={(value) => setPlan(String(value))}
       >
-        {PLANS.map((item) => (
-          <div key={item.value} className="flex items-center gap-2">
+        {PLANS.map((label, index) => (
+          <div key={label} className="flex items-center gap-2">
             <RadioGroupItem
-              id={`${baseId}-${item.value}`}
-              value={item.value}
-              disabled={item.disabled}
+              id={`${baseId}-${index}`}
+              value={label}
+              disabled={label.startsWith("Enterprise")}
             />
-            <Label htmlFor={`${baseId}-${item.value}`}>{item.label}</Label>
+            <Label htmlFor={`${baseId}-${index}`}>{label}</Label>
           </div>
         ))}
       </RadioGroup>
       <p role="status" className="text-sm text-muted-foreground">
-        Selected plan: {current?.label}
+        Selected plan: {plan}
       </p>
     </div>
   );

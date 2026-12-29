@@ -1,21 +1,12 @@
 import { formatByteSize } from "@chef/client-runtime/format-bytes";
 import type { Mission, WorkspaceFile } from "@chef/domain";
-import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
-import { Button } from "@chef/ui/components/button";
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@chef/ui/components/empty";
-import { IconClose } from "@pixilui/icons/react/close";
 import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { fileKey, useFileEdits } from "../model/file-edits";
 import type { OpenFile } from "../model/file-explorer";
+import { FileErrorView, FileLoadingView, FileViewerView, NoPreviewView } from "./FileViewerView";
 import { MediaViewer } from "./MediaViewer";
 
 const CodeViewer = lazy(() =>
@@ -43,9 +34,6 @@ export function FileViewer({
   const [state, setState] = useState<FileState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const reads = useRef(0);
-  const separator = path.lastIndexOf("/");
-  const name = path.slice(separator + 1);
-  const folder = path.slice(0, Math.max(separator, 0));
 
   useEffect(() => {
     const read = ++reads.current;
@@ -75,56 +63,21 @@ export function FileViewer({
   }, [mission.id, repositoryId, path, version, attempt]);
 
   return (
-    <section
-      aria-label={`File ${path}`}
-      aria-busy={state.status === "loading"}
-      className="absolute inset-0 z-10 flex min-h-0 min-w-0 flex-col bg-background"
+    <FileViewerView
+      path={path}
+      size={state.status === "ready" ? state.file.size : undefined}
+      loading={state.status === "loading"}
+      onClose={onClose}
     >
-      <header className="flex min-h-11 min-w-0 shrink-0 items-center gap-2 border-b pr-2 pl-4">
-        <h2 className="flex min-w-0 flex-1 items-baseline gap-2 text-sm" title={path}>
-          <span className="max-w-full shrink-0 truncate font-medium">{name}</span>
-          {folder && <span className="truncate text-xs text-muted-foreground">{folder}</span>}
-        </h2>
-        {state.status === "ready" && (
-          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-            {formatByteSize(state.file.size)}
-          </span>
-        )}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Close file"
-          title="Close file"
-          onClick={onClose}
-        >
-          <IconClose aria-hidden="true" />
-        </Button>
-      </header>
       {state.status === "loading" ? (
-        <FileLoading />
+        <FileLoadingView />
       ) : state.status === "error" ? (
-        <Empty>
-          <EmptyHeader>
-            <EmptyTitle>Couldn't open this file</EmptyTitle>
-            <EmptyDescription role="alert">{state.message}</EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setAttempt((value) => value + 1)}
-            >
-              Try again
-            </Button>
-          </EmptyContent>
-        </Empty>
+        <FileErrorView message={state.message} onRetry={() => setAttempt((value) => value + 1)} />
       ) : (
         <FileContent
           mission={mission}
           repositoryId={repositoryId}
-          name={name}
+          name={path.slice(path.lastIndexOf("/") + 1)}
           file={state.file}
           onDiskStale={() => {
             reads.current += 1;
@@ -132,18 +85,7 @@ export function FileViewer({
           }}
         />
       )}
-    </section>
-  );
-}
-
-function FileLoading() {
-  return (
-    <p
-      role="status"
-      className="p-4 text-sm transition-opacity delay-300 duration-150 starting:opacity-0 motion-reduce:transition-none"
-    >
-      <ThinkingShimmer>Opening file…</ThinkingShimmer>
-    </p>
+    </FileViewerView>
   );
 }
 
@@ -176,7 +118,7 @@ function FileContent({
       <EditorBoundary
         fallback={unavailable("The editor didn't load", "Close this file and open it again.")}
       >
-        <Suspense fallback={<FileLoading />}>
+        <Suspense fallback={<FileLoadingView />}>
           <CodeViewer
             target={{ missionId: mission.id, repositoryId, path: file.path }}
             disk={content}
@@ -246,27 +188,16 @@ function NoPreview({
   const workspace = mission.workspaces.find((item) => item.repositoryId === repositoryId);
 
   return (
-    <Empty>
-      <EmptyHeader>
-        <EmptyTitle>{title}</EmptyTitle>
-        <EmptyDescription>{description}</EmptyDescription>
-      </EmptyHeader>
-      {server === null && workspace && (
-        <EmptyContent>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              void desktop
-                .showInFolder(`${workspace.workspacePath}/${path}`)
-                .catch((cause: unknown) => toast.error(userMessage(cause)))
-            }
-          >
-            {desktop.folderLabel()}
-          </Button>
-        </EmptyContent>
-      )}
-    </Empty>
+    <NoPreviewView
+      title={title}
+      description={description}
+      showInFolder={server === null && workspace ? desktop.folderLabel() : undefined}
+      onShowInFolder={() => {
+        if (workspace)
+          void desktop
+            .showInFolder(`${workspace.workspacePath}/${path}`)
+            .catch((cause: unknown) => toast.error(userMessage(cause)));
+      }}
+    />
   );
 }

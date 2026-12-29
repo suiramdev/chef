@@ -1,20 +1,8 @@
 import type { Mission } from "@chef/domain";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogMedia,
-  AlertDialogTitle,
-} from "@chef/ui/components/alert-dialog";
-import { Spinner } from "@chef/ui/components/spinner";
-import { IconArchive } from "@pixilui/icons/react/archive";
 
 import { useDesktopState } from "../../../shared/api";
 import { useArchiveMission } from "../model/use-archive-mission";
+import { ArchiveMissionDialogView } from "./ArchiveMissionDialogView";
 
 export function ArchiveMissionDialog({
   mission,
@@ -32,31 +20,16 @@ export function ArchiveMissionDialog({
     view.snapshot.activity.some((activity) => activity.missionId === mission.id);
 
   return (
-    <AlertDialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogMedia>
-            <IconArchive />
-          </AlertDialogMedia>
-          <AlertDialogTitle>Archive “{mission.name}”?</AlertDialogTitle>
-          <AlertDialogDescription>
-            The mission becomes read-only and moves to Archived, at the bottom of the sidebar.
-            {mission.mode === "worktree" &&
-              (mission.workspaces.length > 1
-                ? " Its worktrees stay on disk."
-                : " Its worktree stays on disk.")}{" "}
-            You can unarchive it or delete it permanently from there.
-            {active &&
-              " Its agent is still working and keeps running; archiving doesn't stop it or discard its state."}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-          <AlertDialogAction disabled={pending} onClick={() => void archive()}>
-            {pending && <Spinner />}Archive
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <ArchiveMissionDialogView
+      name={mission.name}
+      worktrees={
+        mission.mode === "worktree" ? (mission.workspaces.length > 1 ? "several" : "one") : "none"
+      }
+      active={active}
+      pending={pending}
+      open={open}
+      onOpenChange={onOpenChange}
+      onArchive={() => void archive()}
+    />
   );
 }

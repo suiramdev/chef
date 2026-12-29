@@ -1,5 +1,7 @@
+import { npmPageSource } from "@chef/domain";
+
 export const packageName = (source: string) =>
-  source
+  (npmPageSource(source) ?? source)
     .replace(/^npm:/, "")
     .replace(/^(git:|https?:\/\/|ssh:\/\/)/, "")
     .replace(/(.)@[^/@]+$/, "$1")

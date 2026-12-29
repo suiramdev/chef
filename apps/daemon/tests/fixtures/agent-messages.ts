@@ -83,6 +83,7 @@ await runPromise(
 
         const queues = new Map<string, FauxResponseStep[]>();
         const prompts = new Map<string, string[]>();
+        const systems = new Map<string, string>();
         const results = new Map<string, ToolResult>();
         const faux = fauxProvider({
           provider: "faux",
@@ -95,6 +96,7 @@ await runPromise(
           const step = queues.get(speaker)?.shift();
 
           prompts.set(speaker, [...(prompts.get(speaker) ?? []), lastPrompt(context)]);
+          systems.set(speaker, systemOf(context));
 
           for (const message of context.messages)
             if (message.role === "toolResult")
@@ -351,6 +353,8 @@ await runPromise(
           "Lead's chat records each message it sent, and none it was refused",
         );
 
+        assert.match(systems.get("Lead") ?? "", /Agent chat context supplied by Chef/);
+
         assert.equal(
           messagesIn(cellarMission.id).filter((message) => message.role === "user").length,
           1,
@@ -392,7 +396,53 @@ await runPromise(
         assert.deepEqual(steered?.author, authorOf(lead));
         assert.match(prompts.get("Dev")?.at(-1) ?? "", /Message from Lead:\nUse pnpm\./);
 
-        speak("Dev", reply("Checking with Reviewer."));
+        speak(
+          "Dev",
+          call("delegate", "create_mission", {
+            prompt: "Fix the hinge.",
+            owner: "Reviewer",
+            subMission: true,
+          }),
+          reply("Reviewer has the hinge in a sub-mission."),
+        );
+
+        speak("Reviewer", reply("Hinge fixed."));
+        await toMission(devMission, "Delegate the hinge to @Reviewer in a sub-mission.", [
+          { start: 22, end: 31, target: { type: "bot", botId: reviewer.id } },
+        ]);
+
+        await threads.until(() =>
+          messagesIn(devMission.id).some(
+            (message) => message.text === "Reviewer has the hinge in a sub-mission.",
+          ),
+        );
+
+        const handedOver = (await database.snapshot()).missions.find(
+          (mission) => mission.parentMissionId === devMission.id,
+        );
+
+        assert.equal(results.get("delegate")?.isError, false, results.get("delegate")?.text);
+        assert.equal(handedOver?.ownerBotId, reviewer.id, "Reviewer owns the sub-mission");
+        assert.equal(await ownerOf(devMission), dev.id, "Dev keeps the conversation");
+        assert.ok(
+          !threads.events.some(
+            (event) =>
+              event.type === "run-started" &&
+              event.missionId === devMission.id &&
+              event.agent?.botId === reviewer.id,
+          ),
+          "a mention alone gives Reviewer no turn in Dev's conversation",
+        );
+
+        await quiet();
+
+        speak(
+          "Dev",
+          call("ask-lead", "ask_mentioned_agent", { agent: "Lead" }),
+          call("ask-reviewer", "ask_mentioned_agent", { agent: "reviewer" }),
+          reply("Checking with Reviewer."),
+        );
+
         speak(
           "Reviewer",
           act(bash("collaborator-touch", "touch collaborator.txt")),
@@ -413,7 +463,10 @@ await runPromise(
             event.agent?.botId === reviewer.id,
         );
 
+        assert.match(results.get("ask-lead")?.text ?? "", /doesn't mention Lead/);
+        assert.equal(results.get("ask-reviewer")?.isError, false);
         assert.ok(collaboration, "Reviewer gets a turn of its own in the Mission");
+        assert.match(systems.get("Reviewer") ?? "", /Project context supplied by Chef/);
         assert.match(
           results.get("collaborator-touch")?.text ?? "",
           /read-only/,

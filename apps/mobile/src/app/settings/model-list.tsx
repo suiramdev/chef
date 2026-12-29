@@ -4,18 +4,19 @@ import {
   visibleModels,
 } from "@chef/client-runtime/agent-models";
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
 
 import { providerIdOf } from "../../model/models";
 import { useRemote } from "../../model/remote";
-import { SwitchRow, useSave } from "../../settings/parts";
+import {
+  AddModelSheet,
+  ListedModelView,
+  ModelGroupView,
+  ModelListView,
+  ModelOptionsSheet,
+} from "../../screens/settings/model-list-view";
+import { useSave } from "../../settings/parts";
 import { type ServerPage, ServerPageScreen } from "../../settings/server-page";
-import { Button } from "../../ui/controls";
 import { Loading, Problem } from "../../ui/feedback";
-import { Field, SearchField } from "../../ui/field";
-import { Group, Row, SectionHeader } from "../../ui/list";
-import { ProviderLogo } from "../../ui/provider-logo";
-import { Sheet } from "../../ui/sheet";
 
 function ModelList({ environment, snapshot, editable }: ServerPage) {
   const [account] = snapshot.agentAccounts;
@@ -71,75 +72,37 @@ function ModelList({ environment, snapshot, editable }: ServerPage) {
   ];
 
   return (
-    <>
-      <SearchField value={query} onChangeText={setQuery} placeholder="Search models" />
-      {groups.map((group) =>
-        group.models.length === 0 ? null : (
-          <View key={group.title}>
-            <SectionHeader title={group.title} count={group.models.length} />
-            <Group>
-              {group.models.map((model) => (
-                <Row
-                  key={model.id}
-                  media={<ProviderLogo provider={providerIdOf(model.id)} />}
-                  title={model.name}
-                  detail={model.id}
-                  value={model.enabled ? undefined : "Hidden"}
-                  tone={model.enabled ? "default" : "dim"}
-                  trail={editable ? "forward" : undefined}
-                  onPress={editable ? () => setOpen(model.id) : undefined}
-                />
-              ))}
-            </Group>
-          </View>
-        ),
-      )}
-      {editable ? (
+    <ModelListView
+      query={query}
+      onQuery={setQuery}
+      editable={editable}
+      onAdd={() => setAdding(true)}
+      sheets={
         <>
-          <View style={styles.gap} />
-          <Group>
-            <Row icon="add" title="Add custom model" onPress={() => setAdding(true)} />
-          </Group>
-        </>
-      ) : null}
-      <Sheet open={opened !== undefined} title={opened?.name} onClose={() => setOpen(null)}>
-        {opened ? (
-          <Group>
-            <SwitchRow
-              title="Show in the picker"
-              value={opened.enabled}
-              onChange={(enabled) => update(opened.id, { enabled })}
-            />
-            <SwitchRow
-              title="Favorite"
-              detail="Listed first"
-              value={opened.favorite}
-              onChange={(favorite) => update(opened.id, { favorite })}
-            />
-            {opened.custom ? (
-              <Row
-                title="Remove"
-                tone="destructive"
-                icon="delete"
-                onPress={() => {
-                  setOpen(null);
-                  void persist(models.filter((model) => model.id !== opened.id));
-                }}
-              />
-            ) : null}
-          </Group>
-        ) : null}
-      </Sheet>
-      <Sheet
-        open={adding}
-        title="Add custom model"
-        onClose={() => setAdding(false)}
-        footer={
-          <Button
-            label="Add"
+          <ModelOptionsSheet
+            open={opened !== undefined}
+            name={opened?.name}
+            enabled={opened?.enabled ?? false}
+            favorite={opened?.favorite ?? false}
+            custom={opened?.custom ?? false}
+            onClose={() => setOpen(null)}
+            onEnabled={async (enabled) => (opened ? update(opened.id, { enabled }) : false)}
+            onFavorite={async (favorite) => (opened ? update(opened.id, { favorite }) : false)}
+            onRemove={() => {
+              setOpen(null);
+              void persist(models.filter((model) => model.id !== opened?.id));
+            }}
+          />
+          <AddModelSheet
+            open={adding}
+            model={id}
+            name={name}
+            problem={problem}
             busy={busy}
-            disabled={!newId || problem !== null}
-            onPress={() =>
+            onModel={setId}
+            onName={setName}
+            onClose={() => setAdding(false)}
+            onAdd={() =>
               void persist([
                 ...models,
                 {
@@ -160,23 +123,26 @@ function ModelList({ environment, snapshot, editable }: ServerPage) {
               })
             }
           />
-        }
-      >
-        <View style={styles.form}>
-          <Field
-            label="Model ID"
-            value={id}
-            onChangeText={setId}
-            maxLength={256}
-            autoCapitalize="none"
-            autoCorrect={false}
-            placeholder="provider/model"
-            error={problem}
-          />
-          <Field label="Name" value={name} onChangeText={setName} maxLength={128} />
-        </View>
-      </Sheet>
-    </>
+        </>
+      }
+    >
+      {groups.map((group) =>
+        group.models.length === 0 ? null : (
+          <ModelGroupView key={group.title} title={group.title} count={group.models.length}>
+            {group.models.map((model) => (
+              <ListedModelView
+                key={model.id}
+                provider={providerIdOf(model.id)}
+                name={model.name}
+                model={model.id}
+                enabled={model.enabled}
+                onPress={editable ? () => setOpen(model.id) : undefined}
+              />
+            ))}
+          </ModelGroupView>
+        ),
+      )}
+    </ModelListView>
   );
 }
 
@@ -187,8 +153,3 @@ export default function ModelListScreen() {
     </ServerPageScreen>
   );
 }
-
-const styles = StyleSheet.create({
-  gap: { height: 14 },
-  form: { paddingHorizontal: 16, gap: 14 },
-});

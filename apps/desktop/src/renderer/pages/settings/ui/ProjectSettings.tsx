@@ -1,11 +1,3 @@
-import { Badge } from "@chef/ui/components/badge";
-import { Button } from "@chef/ui/components/button";
-import { IconAdd } from "@pixilui/icons/react/add";
-import { IconBack } from "@pixilui/icons/react/back";
-import { IconEdit } from "@pixilui/icons/react/edit";
-import { IconKnowledge } from "@pixilui/icons/react/knowledge";
-import { IconUndo } from "@pixilui/icons/react/undo";
-import { Link } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { toast } from "sonner";
 
@@ -16,8 +8,15 @@ import { desktop, useDesktopState } from "../../../shared/api";
 import { remoteLabel, repositorySummary } from "../lib/repositories";
 import { BaseBranchSetting } from "./BaseBranchSetting";
 import { ProjectMenu, setProjectArchived } from "./ProjectActions";
+import {
+  AddRepositoryButton,
+  EditProjectButton,
+  NewMissionLink,
+  ProjectNotFound,
+  ProjectSettingsView,
+  RepositoryRow,
+} from "./ProjectSettingsView";
 import { RelocateRepositoryDialog } from "./RelocateRepositoryDialog";
-import { SettingsPage, SettingsRow, SettingsSection, SettingsCard } from "./SettingsLayout";
 
 const providerNames = {
   github: "GitHub",
@@ -42,135 +41,52 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
 
   if (view.status !== "ready") return null;
 
-  const back = (
-    <Button
-      variant="ghost"
-      size="sm"
-      render={<Link to="/settings/projects" aria-label="Back to projects" />}
-      className="text-muted-foreground"
-    >
-      <IconBack aria-hidden="true" />
-      Projects
-    </Button>
-  );
-
-  if (!project)
-    return (
-      <SettingsPage back={back} title="Project not found">
-        <p role="alert" className="text-sm text-muted-foreground">
-          This project isn’t available. Find your projects in the list.
-        </p>
-      </SettingsPage>
-    );
+  if (!project) return <ProjectNotFound />;
 
   return (
-    <SettingsPage
-      back={back}
-      eyebrow={project.archivedAt === null ? "Projects" : "Archive"}
-      title={
-        project.archivedAt === null ? (
-          project.name
-        ) : (
-          <span className="flex flex-wrap items-center gap-2">
-            {project.name}
-            <Badge variant="secondary">Archived</Badge>
-          </span>
-        )
-      }
-      description={repositorySummary(project)}
+    <ProjectSettingsView
+      name={project.name}
+      archived={project.archivedAt !== null}
+      summary={repositorySummary(project)}
       icon={
-        <span
-          aria-hidden="true"
-          className="grid size-10 shrink-0 place-items-center rounded-lg border bg-muted/40 [&_img]:size-6 [&_svg]:size-5"
-        >
-          <ProjectIcon project={project}>
-            <RepositoryIcon
-              repository={project.repositories.length === 1 ? project.repositories[0] : undefined}
-            />
-          </ProjectIcon>
-        </span>
-      }
-      actions={
-        <>
-          {project.archivedAt === null ? (
-            <Button size="sm" render={<Link to="/" search={{ projectId: project.id }} />}>
-              New mission
-            </Button>
-          ) : (
-            <Button size="sm" onClick={() => void setProjectArchived(project, false)}>
-              <IconUndo aria-hidden="true" />
-              Restore
-            </Button>
-          )}
-          <ProjectDrawer
-            key={project.id}
-            project={project}
-            trigger={
-              <Button type="button" variant="outline" size="sm">
-                <IconEdit aria-hidden="true" />
-                Edit project
-              </Button>
-            }
+        <ProjectIcon project={project}>
+          <RepositoryIcon
+            repository={project.repositories.length === 1 ? project.repositories[0] : undefined}
           />
-          <ProjectMenu project={project} />
-        </>
+        </ProjectIcon>
       }
+      newMission={<NewMissionLink projectId={project.id} />}
+      editProject={
+        <ProjectDrawer key={project.id} project={project} trigger={<EditProjectButton />} />
+      }
+      addRepository={
+        <ProjectDrawer
+          key={`${project.id}-attach`}
+          project={project}
+          trigger={<AddRepositoryButton />}
+        />
+      }
+      menu={<ProjectMenu project={project} />}
+      onRestore={() => void setProjectArchived(project, false)}
     >
-      <SettingsSection
-        title="Repositories"
-        description="Local checkouts in this project. New worktrees start from each one’s base branch, and pull requests target it."
-        action={
-          <ProjectDrawer
-            key={`${project.id}-attach`}
-            project={project}
-            trigger={
-              <Button type="button" variant="ghost" size="sm">
-                <IconAdd aria-hidden="true" />
-                Add repository
-              </Button>
+      {project.repositories.length > 0 &&
+        project.repositories.map((repository) => (
+          <RepositoryRow
+            key={repository.id}
+            icon={<RepositoryIcon repository={repository} />}
+            name={repository.name}
+            path={repository.repositoryPath}
+            remoteUrl={repository.remoteUrl}
+            remote={
+              repository.remoteUrl
+                ? `${repository.provider ? `${providerNames[repository.provider]} · ` : ""}${remoteLabel(repository.remoteUrl)}`
+                : ""
             }
-          />
-        }
-      >
-        {project.repositories.length === 0 ? (
-          <SettingsCard>
-            <SettingsRow
-              icon={<IconKnowledge />}
-              title="No repositories yet"
-              description="Add an existing local repository or clone one from Git."
-            />
-          </SettingsCard>
-        ) : (
-          <SettingsCard render={<ul aria-label="Project repositories" />}>
-            {project.repositories.map((repository) => (
-              <li key={repository.id}>
-                <SettingsRow
-                  icon={<RepositoryIcon repository={repository} />}
-                  title={repository.name}
-                  description={
-                    <>
-                      <span className="block truncate" title={repository.repositoryPath}>
-                        {repository.repositoryPath}
-                      </span>
-                      {repository.remoteUrl && (
-                        <span className="block truncate" title={repository.remoteUrl}>
-                          {repository.provider && `${providerNames[repository.provider]} · `}
-                          {remoteLabel(repository.remoteUrl)}
-                        </span>
-                      )}
-                    </>
-                  }
-                >
-                  <div className="flex shrink-0 items-center gap-1">
-                    <BaseBranchSetting projectId={project.id} repository={repository} />
-                    <RelocateRepositoryDialog project={project} repository={repository} />
-                  </div>
-                </SettingsRow>
-              </li>
-            ))}
-          </SettingsCard>
-        )}
-      </SettingsSection>
-    </SettingsPage>
+          >
+            <BaseBranchSetting projectId={project.id} repository={repository} />
+            <RelocateRepositoryDialog project={project} repository={repository} />
+          </RepositoryRow>
+        ))}
+    </ProjectSettingsView>
   );
 }

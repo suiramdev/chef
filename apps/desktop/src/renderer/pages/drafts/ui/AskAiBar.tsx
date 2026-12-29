@@ -1,14 +1,6 @@
 import { assistsDrafts, type AssistantChoice } from "@chef/client-runtime/drafts";
 import type { Project } from "@chef/domain";
 import type { ImproveDraftCommand } from "@chef/protocol";
-import { Button } from "@chef/ui/components/button";
-import { Composer, ComposerControl } from "@chef/ui/components/composer";
-import { Kbd } from "@chef/ui/components/kbd";
-import { LoadingText } from "@chef/ui/components/spinner";
-import { IconAi } from "@pixilui/icons/react/ai";
-import { IconCheck } from "@pixilui/icons/react/check";
-import { IconClose } from "@pixilui/icons/react/close";
-import { IconUndo } from "@pixilui/icons/react/undo";
 import { useEffect, useRef, useState } from "react";
 
 import { ModelSelector } from "../../../features/select-model";
@@ -20,6 +12,7 @@ import {
   type ComposerAttachment,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
+import { AppliedView, AskAiActionsView, AskAiBarView, AskAiHintView } from "./AskAiBarView";
 
 export type AskAiPhase =
   | { kind: "compose"; error: string | null }
@@ -95,36 +88,16 @@ export function AskAiBar({
   }, [working, onStop]);
 
   return (
-    <section
-      aria-label="Ask AI"
-      className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-2 motion-safe:duration-200 motion-safe:ease-out"
-      onKeyDown={(event) => {
-        if (event.key !== "Escape" || event.defaultPrevented) return;
-        event.preventDefault();
-
-        if (working) onStop();
-        else onClose();
-      }}
-    >
+    <AskAiBarView working={working} onStop={onStop} onClose={onClose}>
       {phase.kind === "applied" ? (
-        <Composer>
-          <div className="flex min-h-14 flex-wrap items-center gap-2 px-4 py-2.5">
-            <span className="flex min-w-0 flex-1 items-center gap-2 text-sm">
-              <IconCheck aria-hidden="true" className="size-4 shrink-0 text-chart-2" />
-              <span className="truncate" role="status">
-                {`Applied “${phase.instruction}” to ${target}${phase.retitled ? " and title" : ""}`}
-              </span>
-            </span>
-            <Button variant="ghost" size="sm" onClick={onUndo}>
-              <IconUndo aria-hidden="true" />
-              Undo
-            </Button>
-            <Button ref={done} variant="outline" size="sm" onClick={onClose}>
-              Done
-              <Kbd>Esc</Kbd>
-            </Button>
-          </div>
-        </Composer>
+        <AppliedView
+          doneRef={done}
+          instruction={phase.instruction}
+          target={target}
+          retitled={phase.retitled}
+          onUndo={onUndo}
+          onClose={onClose}
+        />
       ) : (
         <PromptComposer
           ref={composer}
@@ -154,18 +127,7 @@ export function AskAiBar({
                 : undefined
           }
           autoFocus
-          header={
-            <p className="flex items-center gap-1.5 px-4 pt-3 text-xs text-muted-foreground">
-              {working ? (
-                <LoadingText>{`Working on ${target}…`}</LoadingText>
-              ) : (
-                <>
-                  <IconAi aria-hidden="true" className="size-3.5 text-chart-2" />
-                  {`Ask AI about ${target}. It can read this project’s code.`}
-                </>
-              )}
-            </p>
-          }
+          header={<AskAiHintView working={working} target={target} />}
           controls={
             <>
               <ModelSelector
@@ -182,18 +144,17 @@ export function AskAiBar({
             </>
           }
           submit={
-            <>
-              <ComposerControl icon={<IconClose />} aria-label="Close" onClick={onClose} />
+            <AskAiActionsView onClose={onClose}>
               <PromptSubmit
                 mode={working ? "stop" : "send"}
                 label={working ? "Stop" : "Ask AI"}
                 onStop={onStop}
                 disabled={!working && (!instruction.text.trim() || assistant === null)}
               />
-            </>
+            </AskAiActionsView>
           }
         />
       )}
-    </section>
+    </AskAiBarView>
   );
 }

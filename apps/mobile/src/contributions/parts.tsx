@@ -1,4 +1,4 @@
-import type { ForgeItem, ForgeLabel, PullRequestCheck } from "@chef/domain";
+import type { ForgeItem, PullRequestCheck } from "@chef/domain";
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 
@@ -27,14 +27,14 @@ export function itemLook({
     : { icon: "pull-request", tone: "added", label: "Open" };
 }
 
-export function StateBadge({ look }: { readonly look: Look }) {
+export function StateBadge({ icon, tone, label }: Look) {
   const styles = useStyles();
 
   return (
     <View style={styles.state}>
-      <Icon icon={look.icon} size={16} tone={look.tone} />
-      <Txt variant="label" tone={look.tone}>
-        {look.label}
+      <Icon icon={icon} size={16} tone={tone} />
+      <Txt variant="label" tone={tone}>
+        {label}
       </Txt>
     </View>
   );
@@ -62,17 +62,21 @@ export function CheckMark({
   return <Icon icon={icon} size={size} tone={tone} />;
 }
 
-export function LabelBadge({ label }: { readonly label: ForgeLabel }) {
+export function LabelBadge({
+  name,
+  color: value,
+}: {
+  readonly name: string;
+  readonly color: string;
+}) {
   const styles = useStyles();
-  const color = /^#?[0-9a-f]{6}$/i.test(label.color)
-    ? `#${label.color.replace("#", "")}`
-    : undefined;
+  const color = /^#?[0-9a-f]{6}$/i.test(value) ? `#${value.replace("#", "")}` : undefined;
 
   return (
     <View style={styles.label}>
       <View style={[styles.dot, color ? { backgroundColor: color } : null]} />
       <Txt variant="caption" numberOfLines={1}>
-        {label.name}
+        {name}
       </Txt>
     </View>
   );

@@ -83,7 +83,7 @@ function pullRequest(
   };
 }
 
-test("once the agent calls its work finished, a toast above the composer asks the agent for the pull request or opens the creation form, marks it ready, has its conflicts fixed, then squashes and merges it", async () => {
+test("once the agent calls its work finished, a toast above the composer asks the agent for the pull request or opens the creation form, marks it ready, has its conflicts fixed, then squashes and merges it and suggests archiving or deleting the mission", async () => {
   test.setTimeout(120_000);
   const socketDirectory = await mkdtemp(path.join(tmpdir(), "chef-gh-"));
   const socket = path.join(socketDirectory, "api.sock");
@@ -429,6 +429,68 @@ test("once the agent calls its work finished, a toast above the composer asks th
           await expect(conversation.getByText(/^Work finished/)).toHaveCount(0);
 
           expect(merges).toEqual([{ id: "PR_21", method: "SQUASH", expected: "c0ffee" }]);
+
+          const merged = conversation.getByText(
+            "Pull request #21 is merged. Archive this mission?",
+            { exact: true },
+          );
+
+          const archive = conversation.getByRole("button", { name: "Archive", exact: true });
+          const missionState = async () => {
+            const reply = await request(window, { type: "snapshot" });
+
+            if (reply.type !== "snapshot") throw new Error("Expected a snapshot");
+            const mission = reply.snapshot.missions.find((item) => item.id === started.missionId);
+
+            return mission ? (mission.archivedAt === null ? "active" : "archived") : "deleted";
+          };
+
+          await expect(merged).toBeVisible();
+
+          await desktop.screenshot(test.info().outputPath("merged.png"));
+
+          await conversation.getByRole("button", { name: "Delete…", exact: true }).click();
+          const deletion = window.getByRole("alertdialog", { name: /^Delete “.*” permanently\?$/ });
+
+          await expect(deletion).toBeVisible();
+
+          await deletion.getByRole("button", { name: "Cancel", exact: true }).click();
+
+          await expect(deletion).toHaveCount(0);
+          expect(await missionState()).toBe("active");
+
+          await archive.click();
+
+          await expect.poll(missionState).toBe("archived");
+          await expect(conversation).toHaveCount(0);
+
+          await window.getByRole("button", { name: "Undo", exact: true }).click();
+
+          await expect.poll(missionState).toBe("active");
+
+          await window.evaluate((id) => {
+            location.hash = `/missions/${id}`;
+          }, started.missionId);
+
+          await expect(merged).toBeVisible();
+
+          await conversation.getByRole("button", { name: "Close toast", exact: true }).click();
+
+          await expect(merged).toHaveCount(0);
+          await expect(message).toBeFocused();
+
+          await message.fill("fixture:again");
+          await message.press("Enter");
+
+          await expect(conversation.getByText("Checked once more.")).toHaveCount(2, {
+            timeout: 30_000,
+          });
+
+          await window.reload();
+
+          await expect(conversation.getByText("Checked once more.")).toHaveCount(2);
+          await expect(composer.getByRole("button", { name: "Stop agent" })).toHaveCount(0);
+          await expect(merged).toHaveCount(0);
         }),
       catch: (error) => error,
     }).pipe(

@@ -1,8 +1,15 @@
-import { EffortLevel, HandOffNote, handOffNoteLimit, ModelId, ProjectId } from "@chef/domain";
+import {
+  askMentionedAgentToolName,
+  EffortLevel,
+  HandOffNote,
+  handOffNoteLimit,
+  ModelId,
+  ProjectId,
+} from "@chef/domain";
 import { SendMessageCommand, StartMissionCommand } from "@chef/protocol";
 import { Effect, Schema } from "effect";
 
-import type { AgentMessages, AgentMissions } from "../../agents/request";
+import type { AgentCollaborators, AgentMessages, AgentMissions } from "../../agents/request";
 import { runPromise } from "../../shared/errors";
 import type { PiTool } from "./sdk";
 import { answer } from "./tool-reply";
@@ -224,5 +231,27 @@ export const missionMessageTool = (messages: AgentMessages): PiTool => ({
       Effect.flatMap(decodeMissionMessage(params), (request) =>
         answer(messages.toMission(request)),
       ),
+    ),
+});
+
+const decodeCollaborator = Schema.decodeUnknownEffect(Schema.Struct({ agent: Schema.String }));
+
+export const collaboratorTool = (collaborators: AgentCollaborators): PiTool => ({
+  name: askMentionedAgentToolName,
+  label: "Ask mentioned agent",
+  description:
+    "Ask an agent the user mentioned in this message for its own answer in this conversation. It reads the conversation and the workspaces, can't change anything, and its answer comes back to you as a new message. Use it only when the user wants that agent's view here. When the user wants the agent to do work, start a Mission it owns with create_mission instead. You keep answering this conversation either way. It returns at once, so end your turn instead of waiting for the answer.",
+  promptSnippet: "Ask an agent the user mentioned for its view, read-only, in this conversation.",
+  parameters: {
+    type: "object",
+    additionalProperties: false,
+    required: ["agent"],
+    properties: {
+      agent: { type: "string", description: "The mentioned agent, by name." },
+    },
+  },
+  execute: (_toolCallId, params) =>
+    runPromise(
+      Effect.flatMap(decodeCollaborator(params), ({ agent }) => answer(collaborators.ask(agent))),
     ),
 });

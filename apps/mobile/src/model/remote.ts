@@ -14,7 +14,10 @@ type Entry<Value> = {
   readonly loading: boolean;
 };
 
-export type Remote<Value> = Entry<Value> & { readonly refresh: () => Promise<void> };
+export type Remote<Value> = Entry<Value> & {
+  readonly refresh: () => Promise<void>;
+  readonly reload: () => Promise<void>;
+};
 
 const idle: Entry<never> = { value: undefined, error: null, loading: false };
 const kept = new Map<string, Entry<unknown>>();
@@ -81,12 +84,17 @@ export function useRemote<Type extends Reply["type"]>(
     return read;
   }, [environmentKey, expected, id, timeoutMs]);
 
+  const reload = useCallback(
+    (): Promise<void> => (id === null ? undefined : reading.get(id))?.then(refresh) ?? refresh(),
+    [id, refresh],
+  );
+
   useEffect(() => {
     if (connected) void refresh();
   }, [connected, refresh, refreshOn]);
 
   // SAFETY: an entry is only ever written under an id holding its command, by the call that expected this reply type.
-  return { ...(entry as Entry<Extract<Reply, { type: Type }>>), refresh };
+  return { ...(entry as Entry<Extract<Reply, { type: Type }>>), refresh, reload };
 }
 
 export type Send = {

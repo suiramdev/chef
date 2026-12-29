@@ -4,7 +4,6 @@ import { pickHeadline } from "@chef/client-runtime/headline";
 import { mentionedRepositoryId, type Project, threadApprovalMode } from "@chef/domain";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
 
 import { useAttachments } from "../model/attachments";
 import type { EnvironmentView } from "../model/environments";
@@ -20,34 +19,19 @@ import {
   useEnvironment,
   useEnvironments,
 } from "../model/use-environments";
+import {
+  BranchRowView,
+  NewMissionView,
+  NoServerView,
+  type WorkspaceMode,
+  WorkspaceSheet,
+} from "../screens/new-view";
 import { Composer } from "../ui/composer";
-import { Button } from "../ui/controls";
-import { Banner, Empty } from "../ui/feedback";
 import { Icon } from "../ui/icon";
-import { Group, Row, SectionHeader } from "../ui/list";
 import { ModelSheet } from "../ui/model-sheet";
 import { type PickOption, PickSheet } from "../ui/pick-sheet";
 import { ProjectIcon } from "../ui/project-icon";
-import { goBack, NavBar, Screen } from "../ui/screen";
-import { Sheet } from "../ui/sheet";
-import { Txt } from "../ui/text";
 import { toastError } from "../ui/toast";
-
-type Mode = "worktree" | "branch" | "checkout";
-
-const modes: ReadonlyArray<{ id: Mode; label: string; detail: string }> = [
-  {
-    id: "worktree",
-    label: "New worktree",
-    detail: "Its own copy and branch. Nothing else changes.",
-  },
-  { id: "branch", label: "Existing branch", detail: "A worktree on a branch you pick" },
-  {
-    id: "checkout",
-    label: "Existing checkout",
-    detail: "Works in the folder already open on the server",
-  },
-];
 
 function BranchRow({
   environment,
@@ -80,11 +64,9 @@ function BranchRow({
 
   return (
     <>
-      <Row
+      <BranchRowView
         title={project.repositories.length > 1 ? repository.name : existing ? "Branch" : "From"}
-        media={<View style={styles.indent} />}
-        value={shown}
-        trail="choose"
+        branch={shown}
         onPress={() => setOpen(true)}
       />
       <PickSheet
@@ -151,7 +133,7 @@ export default function NewMissionScreen() {
         null);
 
   const [prompt, setPrompt] = useState(seed?.prompt ?? emptyPrompt);
-  const [mode, setMode] = useState<Mode>(seed?.branches ? "branch" : "worktree");
+  const [mode, setMode] = useState<WorkspaceMode>(seed?.branches ? "branch" : "worktree");
   const [bases, setBases] = useState<Readonly<Record<string, string>>>({});
   const [branches, setBranches] = useState<Readonly<Record<string, string>>>(seed?.branches ?? {});
   const [model, setModel] = useState<string | null>(null);
@@ -163,17 +145,7 @@ export default function NewMissionScreen() {
   const connected = environment?.state === "connected";
   const allowed = allows(environment, "operate");
 
-  if (!environment)
-    return (
-      <Screen modal header={<NavBar title="New mission" close />}>
-        <Empty
-          icon="server"
-          title="No server yet"
-          detail="Pair this phone with a computer running Chef first."
-          action={<Button label="Add a server" onPress={() => router.replace("/pair")} />}
-        />
-      </Screen>
-    );
+  if (!environment) return <NoServerView onAdd={() => router.replace("/pair")} />;
 
   const mentioned = [
     ...new Set(prompt.mentions.flatMap(({ target }) => mentionedRepositoryId(target) ?? [])),
@@ -262,73 +234,40 @@ export default function NewMissionScreen() {
   }));
 
   return (
-    <Screen modal header={<NavBar title="New mission" close onBack={() => goBack()} />}>
-      <Txt variant="display" accessibilityRole="header" style={styles.headline}>
-        {headline}?
-      </Txt>
-      {connected ? null : (
-        <View style={styles.banner}>
-          <Banner
-            icon="server-off"
-            title={`${environment.label} isn’t connected`}
-            detail="Pick another server, or wait for this one."
-          />
-        </View>
-      )}
-      {connected && !allowed ? (
-        <View style={styles.banner}>
-          <Banner
-            icon="lock"
-            title="This phone can only read"
-            detail={`Pair it again with Operate access to start missions on ${environment.label}.`}
-          />
-        </View>
-      ) : null}
-      <Composer
-        environment={environment}
-        projectId={project?.id ?? null}
-        mission={null}
-        prompt={prompt}
-        onPrompt={setPrompt}
-        attachments={attachments}
-        tall
-        autoFocus={!seed}
-        placeholder="What would you like to work on?"
-        model={[modelLabel(catalog, model), traitsText(traits)].filter(Boolean).join(" · ")}
-        onModel={() => setSheet("model")}
-        sending={busy}
-        disabled={!connected || !allowed || busy}
-        sendLabel="Start mission"
-        onSend={() => void start()}
-      />
-      <View style={styles.gap} />
-      <Group>
-        {all.length > 1 ? (
-          <Row
-            icon="laptop"
-            title="Server"
-            value={environment.label}
-            trail="choose"
-            onPress={() => setSheet("server")}
-          />
-        ) : null}
-        <Row
-          media={<ProjectIcon project={project} />}
-          title="Project"
-          value={project?.name ?? "No project"}
-          trail="choose"
-          onPress={() => setSheet("project")}
+    <NewMissionView
+      headline={headline}
+      server={environment.label}
+      connected={connected}
+      allowed={allowed}
+      project={project?.name ?? null}
+      projectIcon={<ProjectIcon project={project} />}
+      mode={mode}
+      onServer={all.length > 1 ? () => setSheet("server") : undefined}
+      onProject={() => setSheet("project")}
+      onWorkspace={
+        project && project.repositories.length > 0 ? () => setSheet("workspace") : undefined
+      }
+      composer={
+        <Composer
+          environment={environment}
+          projectId={project?.id ?? null}
+          mission={null}
+          prompt={prompt}
+          onPrompt={setPrompt}
+          attachments={attachments}
+          tall
+          autoFocus={!seed}
+          placeholder="What would you like to work on?"
+          model={[modelLabel(catalog, model), traitsText(traits)].filter(Boolean).join(" · ")}
+          onModel={() => setSheet("model")}
+          sending={busy}
+          disabled={!connected || !allowed || busy}
+          sendLabel="Start mission"
+          onSend={() => void start()}
         />
-        {project && project.repositories.length > 0 ? (
-          <Row
-            icon="git-branch"
-            title="Workspace"
-            value={modes.find(({ id }) => id === mode)?.label}
-            trail="choose"
-            onPress={() => setSheet("workspace")}
-          />
-        ) : null}
-        {project && mode !== "checkout"
+      }
+      branches={
+        project && mode !== "checkout"
           ? repositories.map((repository) => (
               <BranchRow
                 key={`${mode}:${repository.id}`}
@@ -345,78 +284,67 @@ export default function NewMissionScreen() {
                 }
               />
             ))
-          : null}
-      </Group>
-      <PickSheet
-        open={sheet === "server"}
-        title="Server"
-        options={serverOptions}
-        value={environment.key}
-        onClose={() => setSheet(null)}
-        onPick={choose}
-      />
-      <PickSheet<string | null>
-        open={sheet === "project"}
-        title="Project"
-        search="Search projects"
-        options={[
-          {
-            value: null,
-            label: "No project",
-            detail: "Without any repository",
-            media: <ProjectIcon project={null} />,
-          },
-          ...projects.map((entry) => ({
-            value: entry.id,
-            label: entry.name,
-            detail: entry.repositories.map((repository) => repository.name).join(", "),
-            media: <ProjectIcon project={entry} />,
-          })),
-        ]}
-        value={project?.id ?? null}
-        onClose={() => setSheet(null)}
-        onPick={(id) => {
-          setChosenProject(id);
-          setPrompt((current) => ({
-            text: current.text,
-            mentions: current.mentions.filter(({ target }) => attachedId(target) !== undefined),
-          }));
-        }}
-      />
-      <Sheet open={sheet === "workspace"} title="Workspace" onClose={() => setSheet(null)}>
-        <Group>
-          {modes.map(({ id, label, detail }) => (
-            <Row
-              key={id}
-              title={label}
-              detail={detail}
-              trail={mode === id ? "check" : undefined}
-              onPress={() => {
-                setMode(id);
-                setSheet(null);
-              }}
-            />
-          ))}
-        </Group>
-        <SectionHeader title="" />
-      </Sheet>
-      <ModelSheet
-        open={sheet === "model"}
-        catalog={catalog}
-        choice={{ model, traits }}
-        onClose={() => setSheet(null)}
-        onChange={(choice) => {
-          setModel(choice.model);
-          setTraits(choice.traits);
-        }}
-      />
-    </Screen>
+          : null
+      }
+      sheets={
+        <>
+          <PickSheet
+            open={sheet === "server"}
+            title="Server"
+            options={serverOptions}
+            value={environment.key}
+            onClose={() => setSheet(null)}
+            onPick={choose}
+          />
+          <PickSheet<string | null>
+            open={sheet === "project"}
+            title="Project"
+            search="Search projects"
+            options={[
+              {
+                value: null,
+                label: "No project",
+                detail: "Without any repository",
+                media: <ProjectIcon project={null} />,
+              },
+              ...projects.map((entry) => ({
+                value: entry.id,
+                label: entry.name,
+                detail: entry.repositories.map((repository) => repository.name).join(", "),
+                media: <ProjectIcon project={entry} />,
+              })),
+            ]}
+            value={project?.id ?? null}
+            onClose={() => setSheet(null)}
+            onPick={(id) => {
+              setChosenProject(id);
+              setPrompt((current) => ({
+                text: current.text,
+                mentions: current.mentions.filter(({ target }) => attachedId(target) !== undefined),
+              }));
+            }}
+          />
+          <WorkspaceSheet
+            open={sheet === "workspace"}
+            mode={mode}
+            onClose={() => setSheet(null)}
+            onMode={(next) => {
+              setMode(next);
+              setSheet(null);
+            }}
+          />
+          <ModelSheet
+            open={sheet === "model"}
+            catalog={catalog}
+            choice={{ model, traits }}
+            onClose={() => setSheet(null)}
+            onChange={(choice) => {
+              setModel(choice.model);
+              setTraits(choice.traits);
+            }}
+          />
+        </>
+      }
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  headline: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12 },
-  banner: { paddingHorizontal: 16, paddingBottom: 8 },
-  gap: { height: 14 },
-  indent: { width: 22 },
-});

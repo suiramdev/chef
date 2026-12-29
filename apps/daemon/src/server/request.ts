@@ -59,7 +59,11 @@ export function serveConnection(
           compatible,
         });
 
-        if (compatible) connection.client = command.client;
+        if (compatible) {
+          connection.client = command.client;
+          connection.accepts = new Set(command.accepts);
+        }
+
         const machine = yield* attempt(() => store.machine());
         send(helloReply(id, machine, listener.listening, connection.scopes, process.env));
 

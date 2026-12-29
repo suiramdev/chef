@@ -1,68 +1,21 @@
 import { changeRequestReference, forgeCopy } from "@chef/client-runtime/forge-copy";
 import { creatableBranches, isOpen } from "@chef/client-runtime/work-done";
 import type { WorkspaceBranch, WorkspaceGitAction, WorkspacePullRequest } from "@chef/domain";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@chef/ui/components/alert-dialog";
-import { Button } from "@chef/ui/components/button";
-import { ButtonGroup } from "@chef/ui/components/button-group";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@chef/ui/components/dropdown-menu";
-import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupButton,
-  InputGroupTextarea,
-} from "@chef/ui/components/input-group";
-import { Kbd, KbdGroup } from "@chef/ui/components/kbd";
-import { LoadingText, Spinner } from "@chef/ui/components/spinner";
-import { IconAi } from "@pixilui/icons/react/ai";
-import { IconArrowDown } from "@pixilui/icons/react/arrow-down";
-import { IconArrowUp } from "@pixilui/icons/react/arrow-up";
-import { IconCloudUpload } from "@pixilui/icons/react/cloud-upload";
-import { IconDisclosure } from "@pixilui/icons/react/disclosure";
-import { IconGitBranch } from "@pixilui/icons/react/git-branch";
-import { IconMore } from "@pixilui/icons/react/more";
-import { IconPullRequest } from "@pixilui/icons/react/pull-request";
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
 import type { FileChange } from "./ChangedFileRow";
-import { ChecksSummary, PullRequestStateIcon } from "./pull-request-parts";
+import {
+  BranchCardView,
+  CommitBoxView,
+  DiscardDialogView,
+  FoundPullRequestView,
+  LastCommitView,
+  NoPullRequestView,
+} from "./git-panel-parts-view";
+import { ChecksSummary } from "./pull-request-parts";
 
 type Kind = WorkspaceGitAction["kind"];
-
-const modifier = navigator.platform.startsWith("Mac") ? "⌘" : "Ctrl";
-const subjectLimit = 72;
-
-const busyLabels: Partial<Record<Kind, string>> = {
-  push: "Pushing…",
-  pull: "Pulling…",
-  fetch: "Fetching…",
-};
-
-function syncAction(branch: WorkspaceBranch): { kind: "push" | "pull"; label: string } | null {
-  if (!branch.name) return null;
-
-  if (!branch.upstream)
-    return branch.publishRemote ? { kind: "push", label: "Publish branch" } : null;
-
-  if (branch.behind > 0) return { kind: "pull", label: `Pull ${branch.behind}` };
-  if (branch.ahead > 0) return { kind: "push", label: `Push ${branch.ahead}` };
-
-  return null;
-}
 
 export function BranchCard({
   branch,
@@ -81,131 +34,20 @@ export function BranchCard({
   onAction(kind: "push" | "pull" | "fetch"): void;
   onShowPullRequest(): void;
 }) {
-  const sync = syncAction(branch);
-  const SyncIcon = !sync
-    ? null
-    : !branch.upstream
-      ? IconCloudUpload
-      : sync.kind === "pull"
-        ? IconArrowDown
-        : IconArrowUp;
-
-  const syncing = pending === "push" || pending === "pull" || pending === "fetch";
-
   return (
-    <div className="divide-y rounded-lg border">
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
-        <div className="min-w-0 flex-1 space-y-0.5">
-          <div className="flex min-w-0 items-center gap-2 text-sm">
-            <IconGitBranch aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-            {branch.name ? (
-              <span className="truncate font-mono text-xs font-medium" title={branch.name}>
-                {branch.name}
-              </span>
-            ) : (
-              <span className="truncate text-muted-foreground">Detached HEAD</span>
-            )}
-            {branch.upstream ? (
-              <span className="flex min-w-0 shrink-0 items-center gap-2 text-xs text-muted-foreground">
-                <span aria-hidden="true">→</span>
-                <span className="sr-only">tracking</span>
-                <span className="truncate font-mono" title={branch.upstream}>
-                  {branch.name && branch.upstream.endsWith(`/${branch.name}`)
-                    ? branch.upstream.slice(0, -branch.name.length - 1)
-                    : branch.upstream}
-                </span>
-                {branch.ahead > 0 || branch.behind > 0 ? (
-                  <span
-                    role="img"
-                    aria-label={`${branch.ahead} to push, ${branch.behind} to pull`}
-                    className="flex shrink-0 items-center gap-1.5 tabular-nums"
-                  >
-                    {branch.ahead > 0 && (
-                      <span className="inline-flex items-center">
-                        <IconArrowUp aria-hidden="true" className="size-3" />
-                        {branch.ahead}
-                      </span>
-                    )}
-                    {branch.behind > 0 && (
-                      <span className="inline-flex items-center">
-                        <IconArrowDown aria-hidden="true" className="size-3" />
-                        {branch.behind}
-                      </span>
-                    )}
-                  </span>
-                ) : (
-                  <span className="shrink-0">· Up to date</span>
-                )}
-              </span>
-            ) : (
-              branch.name && (
-                <span className="shrink-0 text-xs text-muted-foreground">· Not published</span>
-              )
-            )}
-          </div>
-          <LastCommit branch={branch} />
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          {syncing && pending !== sync?.kind && (
-            <span className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
-              <Spinner aria-hidden="true" />
-              {busyLabels[pending]}
-            </span>
-          )}
-          {sync && SyncIcon && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={disabled}
-              onClick={() => onAction(sync.kind)}
-            >
-              {syncing && pending === sync.kind ? (
-                <Spinner data-icon="inline-start" aria-hidden="true" />
-              ) : (
-                <SyncIcon data-icon="inline-start" aria-hidden="true" />
-              )}
-              {syncing && pending === sync.kind ? busyLabels[sync.kind] : sync.label}
-            </Button>
-          )}
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="More Git actions"
-                  title="More Git actions"
-                  disabled={disabled}
-                />
-              }
-            >
-              <IconMore aria-hidden="true" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-44">
-              <DropdownMenuItem
-                disabled={!branch.upstream && !branch.publishRemote}
-                onClick={() => onAction("fetch")}
-              >
-                Fetch
-              </DropdownMenuItem>
-              <DropdownMenuItem disabled={!branch.upstream} onClick={() => onAction("pull")}>
-                Pull
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                disabled={!branch.name || (!branch.upstream && !branch.publishRemote)}
-                onClick={() => onAction("push")}
-              >
-                {branch.upstream ? "Push" : "Publish branch"}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          {refresh}
-        </div>
-      </div>
-      <PullRequestRow entry={pullRequest} onShow={onShowPullRequest} />
-    </div>
+    <BranchCardView
+      name={branch.name}
+      upstream={branch.upstream}
+      publishable={branch.publishRemote !== null}
+      ahead={branch.ahead}
+      behind={branch.behind}
+      lastCommit={<LastCommit branch={branch} />}
+      pullRequest={<PullRequestRow entry={pullRequest} onShow={onShowPullRequest} />}
+      pending={pending}
+      disabled={disabled}
+      refresh={refresh}
+      onAction={onAction}
+    />
   );
 }
 
@@ -222,48 +64,26 @@ function PullRequestRow({
 
   if (result.status === "found") {
     const { pullRequest } = result;
-    const reference = changeRequestReference(provider, pullRequest.number);
 
     return (
-      <div className="flex min-w-0 items-center gap-2 px-3 py-2 text-sm">
-        <span className="flex shrink-0 [&_svg]:size-4">
-          <PullRequestStateIcon pullRequest={pullRequest} />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium">
-            <span className="text-muted-foreground tabular-nums">{reference}</span>{" "}
-            {pullRequest.title}
-          </span>
-          {isOpen(pullRequest) && (
-            <span className="block text-xs text-muted-foreground">
-              <ChecksSummary checks={pullRequest.checks} loaded provider={provider} />
-            </span>
-          )}
-        </span>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          aria-label={`View ${request} ${reference}`}
-          onClick={onShow}
-        >
-          View
-        </Button>
-      </div>
+      <FoundPullRequestView
+        request={request}
+        reference={changeRequestReference(provider, pullRequest.number)}
+        title={pullRequest.title}
+        state={pullRequest.state}
+        checks={
+          isOpen(pullRequest) && (
+            <ChecksSummary checks={pullRequest.checks} loaded provider={provider} />
+          )
+        }
+        onShow={onShow}
+      />
     );
   }
 
   if (!creatableBranches(entry)) return null;
 
-  return (
-    <div className="flex min-w-0 items-center gap-2 px-3 py-2 text-sm">
-      <IconPullRequest aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-      <span className="min-w-0 flex-1 truncate text-muted-foreground">{`No ${request} yet`}</span>
-      <Button type="button" variant="outline" size="sm" onClick={onShow}>
-        {`Create ${request}`}
-      </Button>
-    </div>
-  );
+  return <NoPullRequestView request={request} onShow={onShow} />;
 }
 
 export function CommitBox({
@@ -285,20 +105,12 @@ export function CommitBox({
   disabled: boolean;
   onCommit(action: { message: string; amend: boolean; push: boolean }): Promise<boolean>;
 }) {
-  const id = useId();
   const [message, setMessage] = useState("");
   const [writing, setWriting] = useState(false);
   const [writeError, setWriteError] = useState<string>();
   const request = useRef<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
-  const all = staged === 0;
-  const files = all ? unstaged : staged;
-  const committing = pending === "commit";
-  const canPush = Boolean(branch.name && (branch.upstream || branch.publishRemote));
   const alreadyPushed = Boolean(branch.upstream) && branch.ahead === 0;
-  const canAmend = branch.lastCommit !== null && !alreadyPushed;
-  const ready = !disabled && !committing && !writing && files > 0 && message.trim() !== "";
-  const subject = message.split("\n", 1)[0]!.trim().length;
 
   useEffect(
     () => () => {
@@ -313,12 +125,6 @@ export function CommitBox({
 
   async function commit(options: { amend: boolean; push: boolean }) {
     if (await onCommit({ message, ...options })) setMessage("");
-  }
-
-  function submit(event: FormEvent) {
-    event.preventDefault();
-
-    if (ready) void commit({ amend: false, push: false });
   }
 
   async function generate() {
@@ -366,127 +172,22 @@ export function CommitBox({
   }
 
   return (
-    <form aria-label="Commit" onSubmit={submit} className="space-y-2">
-      <label htmlFor={`${id}-message`} className="sr-only">
-        Commit message
-      </label>
-      <InputGroup>
-        <InputGroupTextarea
-          ref={input}
-          id={`${id}-message`}
-          aria-describedby={`${id}-hint`}
-          aria-busy={writing || undefined}
-          placeholder="Summary on the first line, details below"
-          value={message}
-          readOnly={writing || committing}
-          onChange={(event) => setMessage(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) submit(event);
-          }}
-          className="max-h-60 min-h-16"
-        />
-        <InputGroupAddon align="block-end">
-          {writing ? (
-            <>
-              <span
-                data-working
-                role="status"
-                className="flex min-w-0 items-center gap-1.5 text-xs"
-              >
-                <LoadingText>Writing a commit message…</LoadingText>
-              </span>
-              <InputGroupButton size="xs" onClick={stop}>
-                Stop
-              </InputGroupButton>
-            </>
-          ) : (
-            <InputGroupButton
-              size="xs"
-              aria-label="Generate commit message"
-              title={
-                message.trim()
-                  ? "Rewrite this message from the changes, keeping what you wrote"
-                  : "Write a message from the changes with AI"
-              }
-              disabled={committing || files === 0}
-              onClick={() => void generate()}
-            >
-              <IconAi data-icon="inline-start" aria-hidden="true" />
-              Generate
-            </InputGroupButton>
-          )}
-          {subject > 50 && (
-            <span
-              title={`Keep the first line under ${subjectLimit} characters`}
-              className={`ml-auto text-xs tabular-nums ${subject > subjectLimit ? "text-destructive" : "text-muted-foreground"}`}
-            >
-              {subject}/{subjectLimit}
-            </span>
-          )}
-        </InputGroupAddon>
-      </InputGroup>
-      <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-        <p
-          id={`${id}-hint`}
-          className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground"
-        >
-          <span>
-            {files === 0
-              ? "Nothing to commit."
-              : all
-                ? `Nothing staged — commits all ${unstaged} ${unstaged === 1 ? "change" : "changes"}.`
-                : `${staged} staged ${staged === 1 ? "change" : "changes"}.`}
-          </span>
-          {files > 0 && (
-            <KbdGroup>
-              <Kbd>{modifier}</Kbd>
-              <Kbd>↵</Kbd>
-              <span className="sr-only">to commit</span>
-            </KbdGroup>
-          )}
-        </p>
-        <ButtonGroup>
-          <Button type="submit" size="sm" disabled={!ready}>
-            {committing && <Spinner data-icon="inline-start" aria-hidden="true" />}
-            {committing ? "Committing…" : all ? "Commit all" : "Commit"}
-          </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  type="button"
-                  size="icon-sm"
-                  aria-label="More commit actions"
-                  disabled={disabled || committing || writing}
-                />
-              }
-            >
-              <IconDisclosure aria-hidden="true" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
-              <DropdownMenuItem
-                disabled={!ready || !canPush}
-                onClick={() => void commit({ amend: false, push: true })}
-              >
-                {all ? "Commit all and push" : "Commit and push"}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                disabled={!canAmend}
-                onClick={() => void commit({ amend: true, push: false })}
-              >
-                {message.trim() ? "Amend last commit" : "Amend last commit, keep message"}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </ButtonGroup>
-      </div>
-      {writeError && (
-        <p role="alert" className="text-xs text-destructive">
-          {writeError}
-        </p>
-      )}
-    </form>
+    <CommitBoxView
+      inputRef={input}
+      message={message}
+      staged={staged}
+      unstaged={unstaged}
+      canPush={Boolean(branch.name && (branch.upstream || branch.publishRemote))}
+      canAmend={branch.lastCommit !== null && !alreadyPushed}
+      committing={pending === "commit"}
+      writing={writing}
+      writeError={writeError}
+      disabled={disabled}
+      onMessageChange={setMessage}
+      onCommit={(options) => void commit(options)}
+      onGenerate={() => void generate()}
+      onStop={stop}
+    />
   );
 }
 
@@ -495,15 +196,12 @@ function LastCommit({ branch }: { branch: WorkspaceBranch }) {
   const pushed = Boolean(branch.upstream) && branch.ahead === 0;
 
   return (
-    <p
-      className="flex min-w-0 items-center gap-1.5 pl-6 text-xs text-muted-foreground"
-      title={branch.lastCommit.message}
-    >
-      <span className="sr-only">Last commit: </span>
-      <span className="shrink-0 font-mono">{branch.lastCommit.hash.slice(0, 7)}</span>
-      <span className="min-w-0 truncate">{branch.lastCommit.subject}</span>
-      {!pushed && <span className="shrink-0">· not pushed</span>}
-    </p>
+    <LastCommitView
+      hash={branch.lastCommit.hash}
+      subject={branch.lastCommit.subject}
+      message={branch.lastCommit.message}
+      pushed={pushed}
+    />
   );
 }
 
@@ -516,36 +214,16 @@ export function DiscardDialog({
   onCancel(): void;
   onConfirm(): void;
 }) {
-  const deletes = files?.filter((file) => file.status === "untracked").length ?? 0;
   const only = files?.length === 1 ? files[0] : undefined;
 
   return (
-    <AlertDialog
+    <DiscardDialogView
       open={files !== undefined}
-      onOpenChange={(open) => {
-        if (!open) onCancel();
-      }}
-    >
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>
-            {only
-              ? `Discard changes to ${only.path.slice(only.path.lastIndexOf("/") + 1)}?`
-              : `Discard ${files?.length ?? 0} changes?`}
-          </AlertDialogTitle>
-          <AlertDialogDescription>
-            {deletes > 0
-              ? `${deletes === 1 && only ? "This new file is" : `${deletes} new ${deletes === 1 ? "file is" : "files are"}`} deleted. This can't be undone.`
-              : "Your working tree changes are lost. This can't be undone."}
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <Button type="button" variant="destructive" onClick={onConfirm}>
-            Discard
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+      count={files?.length ?? 0}
+      newFiles={files?.filter((file) => file.status === "untracked").length ?? 0}
+      fileName={only?.path.slice(only.path.lastIndexOf("/") + 1)}
+      onCancel={onCancel}
+      onConfirm={onConfirm}
+    />
   );
 }

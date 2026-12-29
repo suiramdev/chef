@@ -1,12 +1,12 @@
 import { agentInstall, outdated } from "@chef/client-runtime/marketplace-entries";
 import type { MarketplaceAgent, MarketplaceCatalog } from "@chef/domain";
-import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { entryKey } from "../model/actions";
 import { useMarketplaceStore } from "../model/store";
+import { AgentEntryView } from "./AgentEntryView";
 import { InstallAgentDialog } from "./InstallAgentDialog";
-import { EntryAction, EntryAvatar, EntryRow } from "./MarketplaceLayout";
+import { EntryAction } from "./MarketplaceLayout";
 import { useAgentUpdate } from "./use-agent-update";
 
 export function AgentEntry({
@@ -22,15 +22,12 @@ export function AgentEntry({
   const busy = useMarketplaceStore((state) => state.running.has(entryKey("agent", agent.slug)));
 
   return (
-    <EntryRow
-      media={<EntryAvatar avatar={agent.avatar} installing={busy} />}
+    <AgentEntryView
+      slug={agent.slug}
+      avatar={agent.avatar}
       name={agent.name}
-      description={agent.summary}
-      link={(children, className) => (
-        <Link to="/marketplace/agents/$slug" params={{ slug: agent.slug }} className={className}>
-          {children}
-        </Link>
-      )}
+      summary={agent.summary}
+      installing={busy}
     >
       <EntryAction
         name={agent.name}
@@ -44,6 +41,6 @@ export function AgentEntry({
         <InstallAgentDialog agent={agent} catalog={catalog} onClose={() => setInstalling(false)} />
       )}
       {dialog}
-    </EntryRow>
+    </AgentEntryView>
   );
 }

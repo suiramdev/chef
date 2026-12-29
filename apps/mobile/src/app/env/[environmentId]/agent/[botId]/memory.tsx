@@ -1,16 +1,16 @@
 import type { AgentMemoryFile } from "@chef/domain";
 import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
 
 import { useRemote, useSend } from "../../../../../model/remote";
 import { allows, useEnvironment } from "../../../../../model/use-environments";
-import { Button, IconButton } from "../../../../../ui/controls";
-import { Empty, Loading, Problem } from "../../../../../ui/feedback";
-import { Field } from "../../../../../ui/field";
-import { Group, Row } from "../../../../../ui/list";
-import { NavBar, Screen } from "../../../../../ui/screen";
-import { Sheet } from "../../../../../ui/sheet";
+import {
+  AgentMemoryView,
+  MemoryEditorView,
+  MemoryFilesView,
+  MemoryFileView,
+  MemoryStatusView,
+} from "../../../../../screens/env/environmentId/agent/botId/memory-view";
 import { toast } from "../../../../../ui/toast";
 
 export default function AgentMemoryScreen() {
@@ -51,87 +51,48 @@ export default function AgentMemoryScreen() {
   };
 
   return (
-    <Screen
-      header={
-        <NavBar
-          title="Memory"
-          subtitle={`What ${bot?.name ?? "this agent"} learned`}
-          actions={
-            <IconButton
-              icon="regenerate"
-              label="Refresh"
-              busy={remote.loading}
-              onPress={() => void remote.refresh()}
-            />
-          }
+    <AgentMemoryView
+      agent={bot?.name ?? "this agent"}
+      refreshing={remote.loading}
+      onRefresh={() => void remote.refresh()}
+      editor={
+        <MemoryEditorView
+          open={open !== null}
+          name={open?.name}
+          text={text}
+          editable={admin}
+          saving={pending === "save"}
+          deleting={pending === "delete"}
+          busy={busy}
+          unchanged={text === open?.content}
+          onText={setText}
+          onSave={() => void change("save")}
+          onDelete={() => void change("delete")}
+          onClose={() => setOpen(null)}
         />
       }
     >
-      {remote.error ? (
-        <Problem message={remote.error} onRetry={() => void remote.refresh()} />
-      ) : !remote.value ? (
-        <Loading label="Loading memory" />
-      ) : files.length === 0 ? (
-        <Empty
-          icon="memory"
-          title="Nothing learned yet"
-          detail="Notes the agent keeps for itself show up here."
+      {remote.error || files.length === 0 ? (
+        <MemoryStatusView
+          state={remote.error ? "failed" : remote.value ? "empty" : "loading"}
+          error={remote.error}
+          onRetry={() => void remote.refresh()}
         />
       ) : (
-        <>
-          <View style={styles.gap} />
-          <Group>
-            {files.map((file) => (
-              <Row
-                key={file.name}
-                icon="memory"
-                title={file.name}
-                detail={file.content ?? "Too large to show"}
-                detailLines={2}
-                trail={file.content === null ? undefined : "forward"}
-                onPress={
-                  file.content === null
-                    ? undefined
-                    : () => {
-                        setOpen(file);
-                        setText(file.content ?? "");
-                      }
-                }
-              />
-            ))}
-          </Group>
-        </>
+        <MemoryFilesView>
+          {files.map((file) => (
+            <MemoryFileView
+              key={file.name}
+              name={file.name}
+              text={file.content}
+              onOpen={() => {
+                setOpen(file);
+                setText(file.content ?? "");
+              }}
+            />
+          ))}
+        </MemoryFilesView>
       )}
-      <Sheet
-        open={open !== null}
-        title={open?.name}
-        onClose={() => setOpen(null)}
-        footer={
-          admin ? (
-            <>
-              <Button
-                label="Save"
-                busy={pending === "save"}
-                disabled={busy || text === open?.content}
-                onPress={() => void change("save")}
-              />
-              <Button
-                label="Delete"
-                tone="destructive"
-                busy={pending === "delete"}
-                disabled={busy}
-                onPress={() => void change("delete")}
-              />
-            </>
-          ) : undefined
-        }
-      >
-        <View style={styles.form}>
-          <Field area editable={admin} value={text} onChangeText={setText} />
-        </View>
-      </Sheet>
-    </Screen>
+    </AgentMemoryView>
   );
 }
-
-const styles = StyleSheet.create({ gap: { height: 8 }, form: { paddingHorizontal: 16 } });

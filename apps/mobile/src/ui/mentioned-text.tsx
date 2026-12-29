@@ -12,14 +12,17 @@ import {
   type PromptMention,
 } from "@chef/domain";
 import type { Snapshot } from "@chef/protocol";
-import { Image } from "expo-image";
 import type { ReactNode } from "react";
-import { Platform, StyleSheet, View } from "react-native";
 
-import { type Colors, fonts } from "../lib/theme";
+import type { Colors } from "../lib/theme";
 import { AvatarImage } from "./avatar";
 import { Icon, type IconName } from "./icon";
-import { Txt } from "./text";
+import {
+  MentionedAttachmentView,
+  MentionedTextView,
+  MentionPortraitView,
+  MentionView,
+} from "./mentioned-text-view";
 
 const kindIcons = {
   project: "folders",
@@ -55,8 +58,7 @@ function mediaOf(target: MentionTarget, kind: MentionKind, snapshot: Snapshot | 
   if (target.type === "bot") {
     const bot = snapshot?.bots.find(({ id }) => id === target.botId);
 
-    if (bot?.image)
-      return <Image source={{ uri: bot.image }} style={styles.portrait} contentFit="cover" />;
+    if (bot?.image) return <MentionPortraitView picture={bot.image} />;
 
     if (bot) return <AvatarImage avatar={botAvatar(bot)} size={18} />;
   }
@@ -94,9 +96,9 @@ export function MentionedText({
 
     if (attachment) {
       parts.push(
-        <View key={start} style={styles.attachment}>
+        <MentionedAttachmentView key={start}>
           {renderAttachment(attachment)}
-        </View>,
+        </MentionedAttachmentView>,
       );
 
       continue;
@@ -106,27 +108,16 @@ export function MentionedText({
     const media = mediaOf(payloadOf(mention).target, mention.kind, snapshot);
 
     parts.push(
-      <Txt key={start} style={styles.mention}>
-        {media ? <View style={styles.media}>{media}</View> : null}
-        {target.type === "pi" ? defaultAgentName : withoutAtSign(mention.label)}
-        {mention.kind === "skill" ? <Txt> skill</Txt> : null}
-      </Txt>,
+      <MentionView
+        key={start}
+        label={target.type === "pi" ? defaultAgentName : withoutAtSign(mention.label)}
+        media={media}
+        skill={mention.kind === "skill"}
+      />,
     );
   }
 
   parts.push(text.slice(cursor));
 
-  return <Txt>{parts}</Txt>;
+  return <MentionedTextView>{parts}</MentionedTextView>;
 }
-
-const loweredToTextBaseline = (offset: number) =>
-  Platform.OS === "web"
-    ? ({ verticalAlign: "middle" } as const)
-    : { transform: [{ translateY: offset }] };
-
-const styles = StyleSheet.create({
-  mention: { fontFamily: fonts.medium },
-  media: { width: 21, height: 17, ...loweredToTextBaseline(2) },
-  portrait: { width: 18, height: 18, borderRadius: 4 },
-  attachment: loweredToTextBaseline(5),
-});

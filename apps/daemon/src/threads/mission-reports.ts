@@ -63,6 +63,11 @@ export function waitingDetail(ask: ApprovalAsk, waitedMs: number): string {
       `${waited} to answer: ${ask.questions.map((question) => question.question).join(" / ")}`,
     );
 
+  if (ask.credentials)
+    return clipped(
+      `${waited} to enter ${ask.credentials.fields.map(({ label }) => label).join(" and ")} in the secure form in the mission. Never take a credential from the chat.`,
+    );
+
   const input = Option.getOrUndefined(decodeAsk(ask.input));
   const target = input?.command ?? input?.path ?? input?.file_path ?? input?.url;
 

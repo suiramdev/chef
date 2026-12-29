@@ -9,7 +9,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { Option } from "effect";
 
-import type { EngineEvent } from "../src/engines/engine";
+import { EngineConnectionLost, type EngineEvent } from "../src/engines/engine";
 import { piAgentModel } from "../src/engines/pi/accounts";
 import {
   beginPiTurn,
@@ -26,6 +26,7 @@ import {
 } from "../src/engines/pi/messages";
 import type { PiModel } from "../src/engines/pi/sdk";
 import { piModelSelection } from "../src/engines/pi/session-models";
+import { stallMessage } from "../src/engines/pi/stream-watchdog";
 
 // SAFETY: these builders follow the shapes of the SDK's AgentSessionEvent, which Chef subscribes to.
 const assistantStart = (): PiRecord => ({
@@ -353,6 +354,28 @@ describe("Pi record mapper", () => {
 
     expect(outcome).toEqual(Option.some(expected));
     expect(state.active).toBe(false);
+  });
+
+  test.each([
+    [stallMessage(60_000), true],
+    ["Request timed out.", true],
+    ["Connection error.", true],
+    ["fetch failed", true],
+    ["read ECONNRESET", true],
+    ["getaddrinfo ENOTFOUND api.example.invalid", true],
+    ["terminated", true],
+    ["529 overloaded", false],
+    ["429 Too many requests", false],
+    ["OAuth token refresh failed: invalid_grant (HTTP 401).", false],
+    ["Your account was terminated.", false],
+  ])("a turn that failed with %p lost its connection: %p", (message, lost) => {
+    const { outcome } = replay([assistantEnd("error", message), settled()]);
+    const failed = Option.getOrUndefined(outcome);
+
+    expect(PiTurnOutcome.$is("Failed")(failed) && failed.error.message).toBe(message);
+    expect(
+      PiTurnOutcome.$is("Failed")(failed) && failed.error instanceof EngineConnectionLost,
+    ).toBe(lost);
   });
 
   test("agent_end alone does not end the turn, since Pi may still retry or follow up", () => {

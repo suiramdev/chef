@@ -8,35 +8,23 @@ import {
   navigationMenuTriggerStyle,
 } from "@chef/ui/components/navigation-menu";
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import type { ReactNode } from "react";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 
-const guides = [
-  { href: "#introduction", title: "Introduction", description: "What the library offers." },
-  { href: "#installation", title: "Installation", description: "Add it to a new project." },
-  { href: "#theming", title: "Theming", description: "Adapt colors and typography." },
-];
+function LinkList({ children }: { children: ReactNode }) {
+  return <ul className="grid w-96 grid-cols-2 gap-1">{children}</ul>;
+}
 
-const components = [
-  { href: "#accordion", title: "Accordion", description: "Stacked, expandable sections." },
-  { href: "#tabs", title: "Tabs", description: "Switch between related panels." },
-  { href: "#tooltip", title: "Tooltip", description: "Short hints on hover or focus." },
-  { href: "#pagination", title: "Pagination", description: "Move through long lists." },
-];
-
-function LinkList({ items }: { items: typeof guides }) {
+function PageLink({ href, title, children }: { href: string; title: string; children: string }) {
   return (
-    <ul className="grid w-96 grid-cols-2 gap-1">
-      {items.map((item) => (
-        <li key={item.href}>
-          <NavigationMenuLink href={item.href}>
-            <span className="flex flex-col gap-0.5">
-              <span className="font-medium">{item.title}</span>
-              <span className="text-muted-foreground">{item.description}</span>
-            </span>
-          </NavigationMenuLink>
-        </li>
-      ))}
-    </ul>
+    <li>
+      <NavigationMenuLink href={href}>
+        <span className="flex flex-col gap-0.5">
+          <span className="font-medium">{title}</span>
+          <span className="text-muted-foreground">{children}</span>
+        </span>
+      </NavigationMenuLink>
+    </li>
   );
 }
 
@@ -57,13 +45,36 @@ const meta = {
           <NavigationMenuItem>
             <NavigationMenuTrigger>Getting started</NavigationMenuTrigger>
             <NavigationMenuContent>
-              <LinkList items={guides} />
+              <LinkList>
+                <PageLink href="#introduction" title="Introduction">
+                  What the library offers.
+                </PageLink>
+                <PageLink href="#installation" title="Installation">
+                  Add it to a new project.
+                </PageLink>
+                <PageLink href="#theming" title="Theming">
+                  Adapt colors and typography.
+                </PageLink>
+              </LinkList>
             </NavigationMenuContent>
           </NavigationMenuItem>
           <NavigationMenuItem>
             <NavigationMenuTrigger>Components</NavigationMenuTrigger>
             <NavigationMenuContent>
-              <LinkList items={components} />
+              <LinkList>
+                <PageLink href="#accordion" title="Accordion">
+                  Stacked, expandable sections.
+                </PageLink>
+                <PageLink href="#tabs" title="Tabs">
+                  Switch between related panels.
+                </PageLink>
+                <PageLink href="#tooltip" title="Tooltip">
+                  Short hints on hover or focus.
+                </PageLink>
+                <PageLink href="#pagination" title="Pagination">
+                  Move through long lists.
+                </PageLink>
+              </LinkList>
             </NavigationMenuContent>
           </NavigationMenuItem>
           <NavigationMenuItem>
