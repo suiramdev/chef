@@ -567,12 +567,12 @@ test("an agent reviews a pull request, and each finding is published, reviewed, 
     await window.getByRole("button", { name: "AI review", exact: true }).click();
     const start = window.getByRole("dialog", { name: "AI review" });
 
-    await expect(start.getByRole("combobox", { name: "Agent" })).toContainText("Reviewer");
+    await expect(start.getByRole("combobox", { name: "Reviewer" })).toContainText("Default");
 
     await start.getByRole("textbox", { name: "Note (optional)" }).fill("Check the disk cache.");
     await desktop.screenshot(test.info().outputPath("ai-review-start.png"));
     await start.getByRole("button", { name: "Start review" }).click();
-    const card = window.getByRole("article", { name: "AI review by Reviewer" });
+    const card = window.getByRole("article", { name: "AI review by Chef" });
 
     await expect(card).toContainText("is reading the changes");
     await expect(window.getByRole("button", { name: "Reviewing…" })).toBeVisible();

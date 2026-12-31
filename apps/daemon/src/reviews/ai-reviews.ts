@@ -11,6 +11,7 @@ import {
   type AiReview,
   type AiReviewReport,
   type Bot,
+  type ChosenModel,
   type ForgeItemTarget,
   type ToolActivity,
 } from "@chef/domain";
@@ -18,10 +19,8 @@ import type { Command } from "@chef/protocol";
 import { Option, Result, Schema } from "effect";
 
 import type { AgentAccountManager } from "../agents/accounts";
-import { resolveDefaultBotId } from "../agents/bots";
 import { runAgent } from "../agents/run";
 import { actOnForgeItem, readForgeItem } from "../forge/items";
-import { cookAssistantAccount } from "../generation/cook-assistant";
 import { RepositoryError } from "../projects/repositories";
 import { ApprovalBroker, type ApprovalRun } from "../threads/approvals/approval-broker";
 import { ThreadError } from "../threads/errors";
@@ -32,7 +31,6 @@ import { itemKey, onlyInside, openSubject, readingTools, type ReviewSubject } fr
 const timeLimit = 30 * 60_000;
 const linkedLimit = 5;
 const linkedDocumentLimit = 8000;
-const reviewerName = "Reviewer";
 
 const messages = {
   stopped: "You stopped this review before it finished.",
@@ -45,6 +43,7 @@ const messages = {
 interface ReviewRun extends ApprovalRun<ReviewRun> {
   review: AiReview;
   readonly bot: Bot | null;
+  readonly model: ChosenModel;
   stopped: boolean;
   finished: Promise<void>;
 }
@@ -146,7 +145,7 @@ export class AiReviews {
     return reviews.map((review) => this.runs.get(review.id)?.review ?? review);
   }
 
-  async start({ item, botId, note, again }: CommandInput<"start-ai-review">): Promise<AiReview> {
+  async start({ item, reviewer, note, again }: CommandInput<"start-ai-review">): Promise<AiReview> {
     const running = () =>
       [...this.runs.values()].find((run) => itemKey(run.review.item) === itemKey(item));
 
@@ -169,7 +168,7 @@ export class AiReviews {
       if (existing) return existing;
     }
 
-    const bot = this.reviewer(snapshot, botId, detail.projectId);
+    const { bot, model } = this.reviewer(snapshot, reviewer, detail.projectId);
     const started = running();
 
     if (started) return started.review;
@@ -186,12 +185,13 @@ export class AiReviews {
       ended: false,
       agentName: bot?.name,
       bot,
+      model,
       stopped: false,
       finished: Promise.resolve(),
       review: {
         id,
         item,
-        agent: { id: bot?.id ?? null, name: bot?.name ?? "Pi" },
+        agent: { id: bot?.id ?? null, name: bot?.name ?? "Chef" },
         note,
         headCommit: pullRequest.headCommit,
         runsCommands: pullRequest.headRepository?.toLowerCase() === detail.repository.toLowerCase(),
@@ -361,27 +361,23 @@ export class AiReviews {
   }
 
   private reviewer(
-    snapshot: Pick<Awaited<ReturnType<Database["snapshot"]>>, "bots" | "defaultBotId">,
-    botId: string | null,
+    { bots, agentAccounts }: Awaited<ReturnType<Database["snapshot"]>>,
+    reviewer: CommandInput<"start-ai-review">["reviewer"],
     projectId: string | null,
-  ): Bot | null {
-    const available = snapshot.bots.filter((bot) => botAvailableIn(bot, projectId));
+  ): Pick<ReviewRun, "bot" | "model"> {
+    if (reviewer.type === "model") return { bot: null, model: reviewer.model };
+    const bot = bots.find(({ id }) => id === reviewer.botId);
 
-    if (botId === null) {
-      const defaultId = resolveDefaultBotId(snapshot.defaultBotId, available);
+    if (!bot || !botAvailableIn(bot, projectId))
+      throw new ThreadError("This agent isn't available in this project. Choose another.");
 
-      return (
-        available.find(({ name }) => name === reviewerName) ??
-        available.find(({ id }) => id === defaultId) ??
-        null
-      );
-    }
+    const agentAccountId =
+      bot.agentAccountId ?? agentAccounts.find(({ harnessId }) => harnessId === bot.harnessId)?.id;
 
-    const bot = available.find(({ id }) => id === botId);
+    if (!agentAccountId)
+      throw new ThreadError("This agent needs a model provider. Add one in Settings.", "account");
 
-    if (!bot) throw new ThreadError("This agent isn't available in this project. Choose another.");
-
-    return bot;
+    return { bot, model: { agentAccountId, model: bot.model, effort: bot.effort } };
   }
 
   private async finish(run: ReviewRun, directory: string, subject: ReviewSubject): Promise<void> {
@@ -450,8 +446,8 @@ export class AiReviews {
         ),
     );
 
-    const agent = await this.accounts.resolve(await this.accountOf(run.bot));
-    const model = run.bot?.model ?? agent.defaultModel;
+    const agent = await this.accounts.resolve(run.model.agentAccountId);
+    const model = run.model.model ?? agent.defaultModel;
     const previous = await this.previousFindings(run.review);
     const askUser = this.approvals.permission(run, {
       scope: {
@@ -475,7 +471,7 @@ export class AiReviews {
       pi: agent.pi,
       environment: agent.environment,
       model,
-      effort: run.bot?.effort ?? (model === agent.defaultModel ? agent.defaultEffort : null),
+      effort: run.model.effort ?? (model === agent.defaultModel ? agent.defaultEffort : null),
       prompt: reviewPrompt({ detail, linked, checkout, previous, note }),
       instructions: reviewerInstructions(run.bot, runsCommands),
       cwd: checkout.path,
@@ -521,21 +517,6 @@ export class AiReviews {
         run.review.headCommit,
       ),
     };
-  }
-
-  private async accountOf(bot: Bot | null): Promise<string> {
-    const snapshot = await this.database.snapshot();
-    const account =
-      bot?.agentAccountId ??
-      (bot
-        ? snapshot.agentAccounts.find(({ harnessId }) => harnessId === bot.harnessId)
-        : cookAssistantAccount(snapshot)
-      )?.id;
-
-    if (!account)
-      throw new ThreadError("This review needs a model provider. Add one in Settings.", "account");
-
-    return account;
   }
 
   private async previousFindings(review: AiReview): Promise<ReadonlyArray<AiFinding>> {

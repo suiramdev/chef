@@ -5,29 +5,29 @@ import { useState } from "react";
 
 import { OwnerIcon } from "../../../features/select-owner";
 import { useDesktopState, userMessage } from "../../../shared/api";
+import { useChosenModel } from "../model/use-chosen-model";
 import { useItem } from "./item-context";
 import { itemNoun } from "./item-parts";
+import { ModelChoice } from "./ModelChoice";
 import { ReviewerOptionView, StartAiReviewView } from "./StartAiReviewView";
-
-const reviewerName = "Reviewer";
 
 export function StartAiReview() {
   const { detail, aiReviews, announce, openReview, setReviewPanel } = useItem();
   const { view } = useDesktopState();
-  const [chosen, setChosen] = useState(aiReviews.reviews[0]?.agent.id);
+  const [chosen, setChosen] = useState(aiReviews.reviews[0]?.agent.id ?? null);
+  const { model, choose, remember } = useChosenModel("review");
   const [note, setNote] = useState("");
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string>();
   const snapshot = view.status === "ready" ? view.snapshot : undefined;
   const agents = (snapshot?.bots ?? []).filter((bot) => botAvailableIn(bot, detail.projectId));
-  const agent =
-    agents.find(({ id }) => id === chosen) ??
-    agents.find(({ name }) => name === reviewerName) ??
-    agents.find(({ id }) => id === snapshot?.defaultBotId) ??
-    agents[0];
+  const agent = agents.find(({ id }) => id === chosen);
+  const reviewer = agent
+    ? ({ type: "agent", botId: agent.id } as const)
+    : model && ({ type: "model", model } as const);
 
   async function start() {
-    if (starting) return;
+    if (starting || !reviewer) return;
     setStarting(true);
     setError(undefined);
 
@@ -35,11 +35,12 @@ export function StartAiReview() {
       await aiReviews.run({
         type: "start-ai-review",
         item: forgeItemTarget(detail),
-        botId: agent?.id ?? null,
+        reviewer,
         note,
         again: true,
       });
 
+      if (!agent) remember();
       announce("AI review started.");
       setReviewPanel(null);
       openReview();
@@ -60,20 +61,32 @@ export function StartAiReview() {
       note={note}
       noteLimit={aiReviewNoteLimit}
       starting={starting}
+      ready={reviewer !== undefined}
+      modelPicker={
+        agent ? undefined : (
+          <ModelChoice
+            label="Model that reviews"
+            model={model}
+            disabled={starting}
+            onChoose={choose}
+          />
+        )
+      }
       error={error}
       onAgentChange={setChosen}
       onNoteChange={setNote}
       onStart={() => void start()}
       onCancel={() => setReviewPanel(null)}
     >
-      {agents.map((bot) => (
-        <ReviewerOptionView
-          key={bot.id}
-          id={bot.id}
-          name={bot.name}
-          icon={<OwnerIcon owner={bot} className="size-4.5" />}
-        />
-      ))}
+      {agents.length > 0 &&
+        agents.map((bot) => (
+          <ReviewerOptionView
+            key={bot.id}
+            id={bot.id}
+            name={bot.name}
+            icon={<OwnerIcon owner={bot} className="size-4.5" />}
+          />
+        ))}
     </StartAiReviewView>
   );
 }

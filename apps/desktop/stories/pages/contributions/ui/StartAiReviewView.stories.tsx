@@ -1,3 +1,4 @@
+import { Button } from "@chef/ui/components/button";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, screen, userEvent } from "storybook/test";
 
@@ -20,9 +21,9 @@ const meta = {
   args: {
     noun: "pull request",
     forgeName: "GitHub",
-    agentId: "reviewer",
-    agentName: "Reviewer",
-    agentIcon: <PersonAvatar name="Reviewer" />,
+    agentId: null,
+    modelPicker: <Button variant="outline">Opus</Button>,
+    ready: true,
     note: "",
     noteLimit: 2000,
     starting: false,
@@ -45,7 +46,7 @@ type Story = StoryObj<typeof meta>;
 
 export const Ready: Story = {
   play: async ({ args, canvas }) => {
-    await userEvent.click(canvas.getByRole("combobox", { name: "Agent" }));
+    await userEvent.click(canvas.getByRole("combobox", { name: "Reviewer" }));
     await userEvent.click(await screen.findByRole("option", { name: "Lead" }));
     await expect(args.onAgentChange).toHaveBeenCalledWith("lead");
     await userEvent.click(canvas.getByRole("button", { name: "Start review" }));
@@ -53,10 +54,31 @@ export const Ready: Story = {
   },
 };
 
-export const WithoutAgents: Story = {
-  args: { agentId: null, agentName: undefined, agentIcon: undefined },
+export const WithAnAgent: Story = {
+  args: {
+    agentId: "reviewer",
+    agentName: "Reviewer",
+    agentIcon: <PersonAvatar name="Reviewer" />,
+    modelPicker: undefined,
+  },
+  play: async ({ args, canvas }) => {
+    await userEvent.click(canvas.getByRole("combobox", { name: "Reviewer" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Default" }));
+    await expect(args.onAgentChange).toHaveBeenCalledWith(null);
+  },
+};
+
+export const WithoutModelProvider: Story = {
+  args: { ready: false },
   play: async ({ canvas }) => {
-    await expect(canvas.queryByRole("combobox", { name: "Agent" })).not.toBeInTheDocument();
+    await expect(canvas.getByRole("button", { name: "Start review" })).toBeDisabled();
+  },
+};
+
+export const WithoutAgents: Story = {
+  args: { children: undefined },
+  play: async ({ canvas }) => {
+    await expect(canvas.queryByRole("combobox", { name: "Reviewer" })).not.toBeInTheDocument();
   },
 };
 

@@ -1,6 +1,7 @@
 import { forgeCopy } from "@chef/client-runtime/forge-copy";
 import { findingsPrompt } from "@chef/client-runtime/forge-item-prompts";
 import type { AiFinding, AiReview } from "@chef/domain";
+import { IconAi } from "@pixilui/icons/react/ai";
 import { useEffect, useRef, useState } from "react";
 
 import { OwnerIcon } from "../../../features/select-owner";
@@ -30,7 +31,11 @@ export function ReviewerIcon({ review, className }: { review: AiReview; classNam
       ? view.snapshot.bots.find(({ id }) => id === review.agent.id)
       : undefined;
 
-  return bot && <OwnerIcon owner={bot} className={className} />;
+  return bot ? (
+    <OwnerIcon owner={bot} className={className} />
+  ) : (
+    <IconAi aria-hidden="true" className={className} />
+  );
 }
 
 export function useFindingHandOff(review: AiReview, findings: ReadonlyArray<AiFinding>) {

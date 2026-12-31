@@ -1363,6 +1363,14 @@ export const AiReviewStatus = Schema.Literals(["running", "completed", "failed",
 
 export type AiReviewStatus = typeof AiReviewStatus.Type;
 
+export const ChosenModel = Schema.Struct({
+  agentAccountId: Schema.String,
+  model: Schema.NullOr(Schema.String),
+  effort: Schema.NullOr(EffortLevel),
+});
+
+export type ChosenModel = typeof ChosenModel.Type;
+
 export const AiReview = Schema.Struct({
   id: UUID,
   item: ForgeItemTarget,
@@ -1492,11 +1500,7 @@ export type GuideSection = typeof GuideSection.Type;
 export const ReadingGuide = Schema.Struct({
   id: UUID,
   item: ForgeItemTarget,
-  writer: Schema.Struct({
-    agentAccountId: Schema.String,
-    model: Schema.NullOr(Schema.String),
-    effort: Schema.NullOr(EffortLevel),
-  }),
+  writer: ChosenModel,
   headCommit: Schema.String,
   status: AiReviewStatus,
   message: Schema.NullOr(Schema.String),

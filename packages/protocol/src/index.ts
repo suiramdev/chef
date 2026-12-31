@@ -50,6 +50,7 @@ import {
   EffortLevel,
   EngineCapabilities,
   AiReview,
+  ChosenModel,
   guideQuestionLimit,
   ReadingGuide,
   aiFindingLimit,
@@ -1306,7 +1307,10 @@ export const Command = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("start-ai-review"),
     item: ForgeItemTarget,
-    botId: Schema.NullOr(BotId),
+    reviewer: Schema.Union([
+      Schema.Struct({ type: Schema.Literal("model"), model: ChosenModel }),
+      Schema.Struct({ type: Schema.Literal("agent"), botId: BotId }),
+    ]),
     note: Schema.String.check(Schema.isMaxLength(aiReviewNoteLimit)),
     again: Schema.Boolean,
   }),
@@ -1345,7 +1349,7 @@ export const Command = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("write-reading-guide"),
     item: ForgeItemTarget,
-    writer: ReadingGuide.fields.writer,
+    writer: ChosenModel,
     again: Schema.Boolean,
   }),
   Schema.Struct({ type: Schema.Literal("stop-reading-guide"), item: ForgeItemTarget }),

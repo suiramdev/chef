@@ -13,6 +13,7 @@
   "packages/ui/src/components/fluid/lib/shortcut.tsx": "Shortcut parsing and a platform context; renders nothing.",
   "apps/desktop/src/renderer/shared/ui/server-scope.tsx": "Context provider; renders only its children.",
   "apps/desktop/src/renderer/features/select-model/ui/ModelSelector.tsx": "Maps accounts and models to ModelPicker, whose parts have stories.",
+  "apps/desktop/src/renderer/pages/contributions/ui/ModelChoice.tsx": "Passes a chosen model to ModelSelector, whose parts have stories.",
   "apps/desktop/src/renderer/features/select-owner/ui/OwnerIcon.tsx": "Turns an owner into AgentAvatarBadge, which has a story.",
   "apps/desktop/src/renderer/widgets/mission-actions/ui/RenameMissionDialog.tsx": "Connects the rename request to RenameDialog, which has a story.",
   "apps/desktop/src/renderer/pages/marketplace/ui/RemoveAgentDialog.tsx": "Works out which skills go unused for RemoveEntryDialog, whose view has a story.",

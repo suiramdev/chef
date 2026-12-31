@@ -8,7 +8,10 @@ import {
   SelectValue,
 } from "@chef/ui/components/select";
 import { Textarea } from "@chef/ui/components/textarea";
+import { IconAi } from "@pixilui/icons/react/ai";
 import { useId, type ReactNode } from "react";
+
+const defaultValue = "default";
 
 export function ReviewerOptionView({
   id,
@@ -36,6 +39,8 @@ export function StartAiReviewView({
   note,
   noteLimit,
   starting,
+  ready,
+  modelPicker,
   error,
   children,
   onAgentChange,
@@ -51,9 +56,11 @@ export function StartAiReviewView({
   note: string;
   noteLimit: number;
   starting: boolean;
+  ready: boolean;
+  modelPicker?: ReactNode;
   error?: string;
   children?: ReactNode;
-  onAgentChange(id: string): void;
+  onAgentChange(id: string | null): void;
   onNoteChange(note: string): void;
   onStart(): void;
   onCancel(): void;
@@ -72,29 +79,42 @@ export function StartAiReviewView({
       <div className="flex flex-col gap-1">
         <h2 className="weight-semibold">AI review</h2>
         <p className="text-caption text-pretty text-muted-foreground">
-          {`An agent reads this ${noun} in its own copy and lists the problems it finds. Nothing goes to ${forgeName} until you publish it.`}
+          {`${agentName ?? "Chef"} reads this ${noun} in a separate copy and lists the problems. Nothing goes to ${forgeName} until you publish it.`}
         </p>
       </div>
-      {agentName !== undefined && (
+      {children && (
         <div className="flex flex-col gap-2">
-          <Label htmlFor={`${id}-agent`}>Agent</Label>
+          <Label htmlFor={`${id}-agent`}>Reviewer</Label>
           <Select
-            value={agentId}
+            value={agentId ?? defaultValue}
             disabled={starting}
             onValueChange={(value) => {
-              if (value) onAgentChange(value);
+              if (value) onAgentChange(value === defaultValue ? null : value);
             }}
           >
             <SelectTrigger id={`${id}-agent`} className="w-full">
               <SelectValue>
                 <span className="flex min-w-0 items-center gap-2">
-                  {agentIcon}
-                  <span className="truncate">{agentName}</span>
+                  {agentId === null ? <IconAi aria-hidden="true" /> : agentIcon}
+                  <span className="truncate">{agentName ?? "Default"}</span>
                 </span>
               </SelectValue>
             </SelectTrigger>
-            <SelectContent>{children}</SelectContent>
+            <SelectContent>
+              <ReviewerOptionView
+                id={defaultValue}
+                name="Default"
+                icon={<IconAi aria-hidden="true" />}
+              />
+              {children}
+            </SelectContent>
           </Select>
+        </div>
+      )}
+      {modelPicker && (
+        <div className="flex min-w-0 flex-col items-start gap-2">
+          <p className="weight-semibold">Model</p>
+          {modelPicker}
         </div>
       )}
       <div className="flex flex-col gap-2">
@@ -117,7 +137,7 @@ export function StartAiReviewView({
         <Button type="button" variant="ghost" size="sm" disabled={starting} onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" size="sm" loading={starting}>
+        <Button type="submit" size="sm" disabled={!ready} loading={starting}>
           {error ? "Try again" : "Start review"}
         </Button>
       </div>

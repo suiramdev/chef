@@ -295,8 +295,25 @@ await runPromise(
         const script = (...steps: FauxResponseStep[]) => pi.script(...steps.map(observing));
 
         let reviews = await open(database);
-        const start = (options: { botId?: string; note?: string; again?: boolean } = {}) =>
-          reviews.start({ item: target, botId: null, note: "", again: false, ...options });
+        const { agentAccounts, bots } = await database.snapshot();
+        const piAccount = agentAccounts.find(({ harnessId }) => harnessId === "pi");
+        const reviewerAgent = bots.find(({ name }) => name === "Reviewer");
+
+        assert.ok(piAccount && reviewerAgent);
+
+        const byModel = {
+          type: "model",
+          model: { agentAccountId: piAccount.id, model: null, effort: null },
+        } as const;
+
+        const byAgent = { type: "agent", botId: reviewerAgent.id } as const;
+        const start = (
+          options: {
+            reviewer?: typeof byModel | typeof byAgent;
+            note?: string;
+            again?: boolean;
+          } = {},
+        ) => reviews.start({ item: target, reviewer: byModel, note: "", again: false, ...options });
 
         await serve(headCommit);
         script(
@@ -314,7 +331,7 @@ await runPromise(
         const first = await start({ note: "Look at the sign." });
 
         assert.equal(first.status, "running");
-        assert.equal(first.agent.name, "Reviewer");
+        assert.deepEqual(first.agent, { id: null, name: "Chef" });
         assert.equal((await start()).id, first.id, "one review runs at a time");
 
         const done = await settled(first.id);
@@ -360,7 +377,8 @@ await runPromise(
         assert.match(trusted, /BASE RULE/);
         assert.match(trusted, /Look at the sign\./);
         assert.doesNotMatch(trusted, /HEAD RULE|maintenance mode/);
-        assert.match(request.system, /You are Reviewer, Code reviewer/);
+        assert.match(request.system, /You are reviewing a proposed change/);
+        assert.doesNotMatch(request.system, /You are Reviewer/);
         assert.doesNotMatch(request.system, /HEAD RULE|maintenance mode/);
         const change = untrusted.slice(
           untrusted.indexOf(`<change-${mark}>`),
@@ -388,7 +406,10 @@ await runPromise(
         assert.ok(strings && subtracts);
         await reviews.dismiss(first.id, subtracts.id, " On purpose. ");
         script(act(submit("again", [finding({ title: "The total SUBTRACTS." })])));
-        const again = await settled((await start({ again: true })).id);
+        const again = await settled((await start({ again: true, reviewer: byAgent })).id);
+
+        assert.deepEqual(again.agent, { id: reviewerAgent.id, name: "Reviewer" });
+        assert.match(requests.at(-1)?.system ?? "", /You are Reviewer, Code reviewer/);
 
         assert.notEqual(again.id, first.id);
         assert.match(requests.at(-1)?.prompt ?? "", /On purpose\./);
