@@ -1,5 +1,6 @@
 import NumberFlow from "@number-flow/react";
 import { IconAgentTeam } from "@pixilui/icons/react/agent-team";
+import { IconAiCheck } from "@pixilui/icons/react/ai-check";
 import { IconChat } from "@pixilui/icons/react/chat";
 import { IconCoffee } from "@pixilui/icons/react/coffee";
 import { IconEnhance } from "@pixilui/icons/react/enhance";
@@ -98,6 +99,12 @@ const kinds: Record<
     icon: IconEnhance,
     swatch: "var(--chart-2)",
     describe: (count) => `${plural(count, "next prompt")} suggested`,
+  },
+  "ai-review": {
+    label: "AI reviews",
+    icon: IconAiCheck,
+    swatch: "var(--chart-4)",
+    describe: (count) => `${plural(count, "review")} of a pull request`,
   },
 };
 

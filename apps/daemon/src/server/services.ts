@@ -21,6 +21,7 @@ import type { MissionRefresher } from "../missions/refresh";
 import type { DaemonParts } from "../plugins/daemon-parts";
 import type { Plugins } from "../plugins/plugins";
 import type { KeepAwake } from "../power/keep-awake";
+import type { AiReviews } from "../reviews/ai-reviews";
 import type { TerminalManager } from "../terminals/terminal-manager";
 import type { ThreadManager } from "../threads/thread-manager";
 import type { RemoteEndpoint } from "./remote-endpoint";
@@ -50,6 +51,7 @@ export interface Services {
   readonly commitMessages: CommitMessageWriter;
   readonly pullRequestTexts: PullRequestWriter;
   readonly cookAssistant: CookAssistant;
+  readonly aiReviews: AiReviews;
   readonly remote: RemoteEndpoint;
   readonly deletion: MissionDeletion;
   readonly refreshMission: MissionRefresher;

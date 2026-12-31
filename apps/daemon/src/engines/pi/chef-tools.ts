@@ -420,7 +420,7 @@ export const showTool = (interfaces: AgentInterfaces, calls: InterfaceCalls): Pi
 
 export const resultTool = (
   schema: NonNullable<AgentRequest["schema"]>,
-  submit: (value: Schema.Json) => void,
+  submit: (value: Schema.Json) => string | undefined,
 ): PiTool => ({
   name: resultToolName,
   label: "Submit result",
@@ -430,7 +430,10 @@ export const resultTool = (
   execute: (_toolCallId, params) =>
     runPromise(
       Effect.gen(function* () {
-        submit(yield* decodeResult(params));
+        const refused = submit(yield* decodeResult(params));
+
+        if (refused !== undefined)
+          return { content: text(refused), details: undefined, isError: true };
 
         return { content: text("Result received."), details: undefined, terminate: true };
       }),

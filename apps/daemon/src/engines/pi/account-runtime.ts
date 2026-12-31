@@ -80,6 +80,7 @@ export interface PiSessionOpen {
 
 export interface PiSessionRequest {
   readonly cwd: string;
+  readonly untrusted?: boolean;
   readonly resume: string | null;
   // SAFETY: a session entry to continue from instead of the session's latest one, set after the thread was rewound.
   readonly resumeAt?: string;
@@ -377,7 +378,7 @@ export class PiAccountRuntime {
     await mkdir(sessionDir, { recursive: true, mode: 0o700 });
 
     const [discovered, skillStates] = await Promise.all([
-      discoverSkills(this.runtime.skills, [request.cwd]),
+      discoverSkills(this.runtime.skills, request.untrusted ? [] : [request.cwd]),
       this.runtime.skillStates(),
     ]);
 
@@ -413,6 +414,7 @@ export class PiAccountRuntime {
       additionalExtensionPaths: [anthropicAuthExtensionPath],
       noExtensions: !request.extensions,
       noSkills: true,
+      noContextFiles: request.untrusted,
       additionalSkillPaths: [
         ...skills.map((skill) => skill.directory),
         ...(request.agentSkills ? [request.agentSkills] : []),
