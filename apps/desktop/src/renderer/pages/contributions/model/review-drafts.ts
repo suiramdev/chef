@@ -1,7 +1,11 @@
 import type { ForgeReviewComment } from "@chef/domain";
 import { create } from "zustand";
 
-export type DraftComment = ForgeReviewComment & { id: string; headCommit: string };
+export type DraftComment = ForgeReviewComment & {
+  id: string;
+  headCommit: string;
+  findingId: string | null;
+};
 
 export type DraftPlace = Omit<DraftComment, "id" | "body">;
 

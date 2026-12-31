@@ -70,6 +70,7 @@ export function NewMissionComposer({
   const seededMentions = useLocation({ select: (location) => location.state.newMissionMentions });
   const seededBranches = useLocation({ select: (location) => location.state.newMissionBranches });
   const seededDraftId = useLocation({ select: (location) => location.state.newMissionDraftId });
+  const seededFindings = useLocation({ select: (location) => location.state.newMissionFindings });
   const id = useId();
   const projects =
     view.status === "ready"
@@ -370,6 +371,19 @@ export function NewMissionComposer({
       });
 
       destination.rememberProject(project?.id ?? null);
+
+      if (seededFindings && serverId === localServerId)
+        void desktop
+          .aiReview({
+            type: "assign-ai-findings",
+            missionId: response.missionId,
+            ...seededFindings,
+          })
+          .catch((failure) =>
+            toast.error("The AI review doesn’t show this mission", {
+              description: userMessage(failure),
+            }),
+          );
 
       if (current.current)
         await navigate({

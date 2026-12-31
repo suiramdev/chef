@@ -73,6 +73,7 @@ export function DiffView({
   patch,
   fallback,
   split,
+  excerpt,
   notes,
   renderNote,
   onLine,
@@ -83,6 +84,7 @@ export function DiffView({
   patch: string;
   fallback?: ReactNode;
   split?: boolean;
+  excerpt?: boolean;
   notes?: ReadonlyArray<DiffPlace>;
   renderNote?(line: number, side: DiffSide): ReactNode;
   onLine?: (line: number, side: DiffSide) => void;
@@ -93,7 +95,14 @@ export function DiffView({
   );
 
   return diff ? (
-    <Diff diff={diff} split={split} notes={notes} renderNote={renderNote} onLine={onLine} />
+    <Diff
+      diff={diff}
+      split={split}
+      excerpt={excerpt}
+      notes={notes}
+      renderNote={renderNote}
+      onLine={onLine}
+    />
   ) : (
     fallback
   );

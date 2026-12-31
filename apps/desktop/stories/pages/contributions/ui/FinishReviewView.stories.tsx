@@ -6,17 +6,21 @@ import { FinishReviewView } from "../../../../src/renderer/pages/contributions/u
 const meta = {
   title: "Contributions/Finish review",
   component: FinishReviewView,
+  decorators: [
+    (Story) => (
+      <div className="w-96 max-w-full">
+        <Story />
+      </div>
+    ),
+  ],
   args: {
-    open: true,
     own: false,
-    awaited: true,
     comments: 0,
     outdated: false,
     summary: "",
     verdict: "comment",
     empty: true,
     sending: false,
-    onOpenChange: fn(),
     onSummaryChange: fn(),
     onVerdictChange: fn(),
     onSend: fn(),
@@ -27,21 +31,6 @@ const meta = {
 export default meta;
 
 type Story = StoryObj<typeof meta>;
-
-export const Closed: Story = {
-  args: { open: false },
-  play: async ({ args, canvas }) => {
-    await userEvent.click(canvas.getByRole("button", { name: "Review changes" }));
-    await expect(args.onOpenChange).toHaveBeenCalled();
-  },
-};
-
-export const ClosedWithComments: Story = {
-  args: { open: false, comments: 3, empty: false },
-  play: async ({ canvas }) => {
-    await expect(canvas.getByRole("button", { name: "Finish review (3)" })).toBeVisible();
-  },
-};
 
 export const Empty: Story = {
   play: async ({ args }) => {
@@ -68,7 +57,7 @@ export const Written: Story = {
 };
 
 export const OwnPullRequest: Story = {
-  args: { own: true, awaited: false },
+  args: { own: true },
   play: async () => {
     await expect(await screen.findAllByRole("radio")).toHaveLength(1);
   },

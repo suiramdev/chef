@@ -4,6 +4,7 @@ import {
   type AgentChange,
   AiReview,
   type AgentMemoryFile,
+  ReadingGuide,
   type Bot,
   TerminalEvent,
   ThreadEvent,
@@ -226,6 +227,7 @@ declare global {
       onThreadEvent(listener: (push: { threadId: string; event: ThreadEvent }) => void): () => void;
       onAgentAccountLogin(listener: (login: AgentAccountLogin) => void): () => void;
       onAiReviewChange(listener: (review: typeof AiReview.Encoded) => void): () => void;
+      onReadingGuideChange(listener: (guide: typeof ReadingGuide.Encoded) => void): () => void;
       onRemoteAccessChange(listener: (push: RemoteAccessPush) => void): () => void;
       onConnectionChange(listener: (state: ConnectionState) => void): () => void;
       appUpdate(): Promise<typeof AppUpdate.Encoded>;
@@ -246,7 +248,16 @@ export type AiReviewCommand = Extract<
       | "stop-ai-review"
       | "answer-ai-review"
       | "dismiss-ai-finding"
-      | "publish-ai-review";
+      | "publish-ai-review"
+      | "mark-ai-findings-published"
+      | "assign-ai-findings";
+  }
+>;
+
+export type ReadingGuideCommand = Extract<
+  Command,
+  {
+    type: "reading-guide" | "write-reading-guide" | "stop-reading-guide" | "ask-reading-guide";
   }
 >;
 
@@ -623,6 +634,18 @@ export const desktop = {
   },
   onAiReviewChange: (listener: (review: AiReview) => void): (() => void) =>
     window.chef.onAiReviewChange((review) => listener(Schema.decodeUnknownSync(AiReview)(review))),
+  readingGuide: async (command: ReadingGuideCommand): Promise<ReadingGuide | null> => {
+    const response = await send(command);
+
+    if (response.type !== "reading-guide")
+      throw new Error("Unexpected response from the local service");
+
+    return response.guide;
+  },
+  onReadingGuideChange: (listener: (guide: ReadingGuide) => void): (() => void) =>
+    window.chef.onReadingGuideChange((guide) =>
+      listener(Schema.decodeUnknownSync(ReadingGuide)(guide)),
+    ),
   forgeRepositoryChoices: async (
     repository: ForgeRepositoryTarget,
   ): Promise<ForgeRepositoryChoices> => {

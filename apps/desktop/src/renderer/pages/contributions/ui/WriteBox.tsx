@@ -10,6 +10,10 @@ export function WriteBox({
   sendLabel,
   failure,
   autoFocus = false,
+  primary,
+  note,
+  resetLabel,
+  secondary,
   children,
   onSend,
   onCancel,
@@ -20,6 +24,10 @@ export function WriteBox({
   sendLabel: string;
   failure: string;
   autoFocus?: boolean;
+  primary?: boolean;
+  note?: string;
+  resetLabel?: string;
+  secondary?: { label: string; onSend(body: string): void };
   children?: ReactNode;
   onSend(body: string): Promise<void> | void;
   onCancel?(): void;
@@ -52,6 +60,14 @@ export function WriteBox({
       busy={busy}
       error={error}
       autoFocus={autoFocus}
+      primary={primary}
+      note={note}
+      resetLabel={resetLabel}
+      secondaryLabel={secondary?.label}
+      onReset={() => setBody(initialBody)}
+      onSecondary={() => {
+        if (body.trim()) secondary?.onSend(body);
+      }}
       onBodyChange={setBody}
       onSend={() => void send()}
       onCancel={onCancel}

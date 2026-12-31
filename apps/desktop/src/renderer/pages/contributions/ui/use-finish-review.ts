@@ -1,14 +1,16 @@
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
+import { toast } from "sonner";
 
 import { userMessage } from "../../../shared/api";
 import { useReviewDrafts, useReviewDraftStore } from "../model/review-drafts";
-import { FinishReviewView, type Verdict } from "./FinishReviewView";
+import type { FinishReviewView, Verdict } from "./FinishReviewView";
 import { useItem, type PullRequestDetail } from "./item-context";
 
-export function FinishReview({ pullRequest }: { pullRequest: PullRequestDetail }) {
-  const { itemId, detail, tab, act, announce, openTab } = useItem();
+export function useFinishReview(
+  pullRequest: PullRequestDetail,
+): ComponentProps<typeof FinishReviewView> {
+  const { itemId, detail, act, aiReviews, announce, setReviewPanel } = useItem();
   const drafts = useReviewDrafts(itemId);
-  const [open, setOpen] = useState(false);
   const [summary, setSummary] = useState("");
   const [chosen, setChosen] = useState<Verdict>("comment");
   const [sending, setSending] = useState(false);
@@ -18,9 +20,26 @@ export function FinishReview({ pullRequest }: { pullRequest: PullRequestDetail }
   const empty = verdict !== "approve" && drafts.length === 0 && !summary.trim();
   const [draftCommit, ...otherCommits] = new Set(drafts.map((draft) => draft.headCommit));
   const outdated = drafts.some((draft) => draft.headCommit !== pullRequest.headCommit);
-  const awaited = pullRequest.reviewers.some(
-    (reviewer) => reviewer.name === detail.viewer.name && reviewer.state === "waiting",
-  );
+
+  function markFindings() {
+    const sent = new Set(drafts.flatMap(({ findingId }) => findingId ?? []));
+    const review = aiReviews.reviews.find(({ status }) => status === "completed");
+    const findingIds =
+      review?.findings.flatMap(({ id, state, publishedAt }) =>
+        sent.has(id) && publishedAt === null && (state === "confirmed" || state === "unverified")
+          ? [id]
+          : [],
+      ) ?? [];
+
+    if (!review || findingIds.length === 0) return;
+    aiReviews
+      .run({ type: "mark-ai-findings-published", reviewId: review.id, findingIds })
+      .catch((failure) =>
+        toast.error("The AI review doesn’t show what you published", {
+          description: userMessage(failure),
+        }),
+      );
+  }
 
   async function send() {
     if (sending || empty) return;
@@ -43,12 +62,13 @@ export function FinishReview({ pullRequest }: { pullRequest: PullRequestDetail }
         })),
       });
 
+      markFindings();
       useReviewDraftStore.getState().reviewSent(itemId, new Set(drafts.map((draft) => draft.id)));
 
       announce("Review sent.");
       setSummary("");
       setChosen("comment");
-      setOpen(false);
+      setReviewPanel(null);
     } catch (failure) {
       setError(`Your review wasn’t sent. ${userMessage(failure)}`);
     } finally {
@@ -56,27 +76,18 @@ export function FinishReview({ pullRequest }: { pullRequest: PullRequestDetail }
     }
   }
 
-  return (
-    <FinishReviewView
-      open={open}
-      own={own}
-      awaited={awaited}
-      comments={drafts.length}
-      outdated={outdated}
-      summary={summary}
-      verdict={verdict}
-      empty={empty}
-      sending={sending}
-      error={error}
-      onOpenChange={(next) => {
-        if (sending) return;
-        if (next && tab !== "files" && drafts.length === 0) return openTab("files");
-        setOpen(next);
-      }}
-      onSummaryChange={setSummary}
-      onVerdictChange={setChosen}
-      onSend={() => void send()}
-      onCancel={() => setOpen(false)}
-    />
-  );
+  return {
+    own,
+    comments: drafts.length,
+    outdated,
+    summary,
+    verdict,
+    empty,
+    sending,
+    error,
+    onSummaryChange: setSummary,
+    onVerdictChange: setChosen,
+    onSend: () => void send(),
+    onCancel: () => setReviewPanel(null),
+  };
 }

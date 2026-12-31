@@ -11,9 +11,15 @@ export function WriteBoxView({
   busy = false,
   error,
   autoFocus = false,
+  primary = false,
+  note = "Markdown",
+  resetLabel,
+  secondaryLabel,
   children,
   onBodyChange,
   onSend,
+  onReset,
+  onSecondary,
   onCancel,
 }: {
   label: string;
@@ -23,9 +29,15 @@ export function WriteBoxView({
   busy?: boolean;
   error?: string;
   autoFocus?: boolean;
+  primary?: boolean;
+  note?: string;
+  resetLabel?: string;
+  secondaryLabel?: string;
   children?: ReactNode;
   onBodyChange(body: string): void;
   onSend(): void;
+  onReset?(): void;
+  onSecondary?(): void;
   onCancel?(): void;
 }) {
   const id = useId();
@@ -71,16 +83,32 @@ export function WriteBoxView({
           onChange={onBodyChange}
         />
         <div className="flex flex-wrap items-center gap-2">
-          <span className="flex-1 ps-1 text-caption text-muted-foreground">Markdown</span>
+          <span className="flex-1 ps-1 text-caption text-muted-foreground">{note}</span>
+          {resetLabel && (
+            <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onReset}>
+              {resetLabel}
+            </Button>
+          )}
           {onCancel && (
             <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onCancel}>
               Cancel
             </Button>
           )}
           {children}
+          {secondaryLabel && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy || !body.trim()}
+              onClick={onSecondary}
+            >
+              {secondaryLabel}
+            </Button>
+          )}
           <Button
             type="submit"
-            variant={error ? "default" : "secondary"}
+            variant={error || primary ? "default" : "secondary"}
             size="sm"
             disabled={!body.trim()}
             loading={busy}

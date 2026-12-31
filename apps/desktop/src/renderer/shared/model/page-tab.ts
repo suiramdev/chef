@@ -8,6 +8,7 @@ declare module "@tanstack/history" {
     newMissionPrompt?: string;
     newMissionMentions?: ReadonlyArray<PromptMention>;
     newMissionBranches?: Readonly<Record<string, string>>;
+    newMissionFindings?: { reviewId: string; findingIds: ReadonlyArray<string> };
     agentPrompt?: string;
     agentMentions?: ReadonlyArray<PromptMention>;
     newMissionDraftId?: string;
