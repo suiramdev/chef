@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -267,6 +267,45 @@ await Effect.runPromise(
               "Ships",
               "refused commands push nothing",
             );
+
+            const memory = [
+              { name: "2025-01-31-release-owner.md", content: "Ana owns releases.\n" },
+              { name: "2025-02-01-staging.md", content: "Staging is on port 4000.\n" },
+            ];
+
+            const chats = path.join(dataDir, "agent-chats");
+            const folders = () => readdir(chats).catch((): string[] => []);
+            const before = yield* Effect.promise(folders);
+
+            const taken = yield* client.request({ type: "create-bot", ...developer, memory });
+            assert.ok(taken.type === "error" && taken.code === "name-taken");
+            assert.deepEqual(
+              yield* Effect.promise(folders),
+              before,
+              "a copy refused for its name leaves nothing behind",
+            );
+
+            const copied = yield* client.request({
+              type: "create-bot",
+              ...developer,
+              name: "Copied",
+              memory,
+            });
+
+            assert.ok(copied.type === "bot", JSON.stringify(copied));
+            const remembered = yield* client.request({
+              type: "agent-memory",
+              botId: copied.bot.id,
+            });
+
+            assert.ok(remembered.type === "agent-memory");
+            assert.deepEqual(
+              remembered.files.map(({ name, content }) => ({ name, content })),
+              memory,
+              "an agent created with memory files has them from the start",
+            );
+
+            snapshotOf(yield* client.request({ type: "delete-bot", botId: copied.bot.id }));
 
             client.close();
             watcher.close();

@@ -9,6 +9,7 @@ import {
   agentChangeSummaryLimit,
   agentMemoryFileCountLimit,
   agentMemoryFileLimit,
+  type AgentMemoryCopy,
   type AgentMemoryFile,
   AgentMemoryName,
   agentRuleLimit,
@@ -368,6 +369,14 @@ export async function saveMemory(chatDirectory: string, name: string, content: s
   if ((await readSmall(path)) === null) throw new LearningError("This memory no longer exists.");
 
   await writeAtomically(path, content);
+}
+
+export async function writeMemory(chatDirectory: string, files: AgentMemoryCopy) {
+  if (files.length === 0) return;
+  await mkdir(memoryFolder(chatDirectory), { recursive: true, mode: 0o700 });
+
+  for (const { name, content } of files)
+    await writeAtomically(memoryPath(chatDirectory, name), content);
 }
 
 export async function deleteMemory(chatDirectory: string, name: string) {

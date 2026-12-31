@@ -28,8 +28,11 @@ export const botCommand: Handler<CommandOf<(typeof types)[number]>> = (
     }
 
     if (command.type === "create-bot") {
-      const { type: _, ...input } = command;
-      const bot = yield* attempt(() => bots.create(input));
+      const { type: _, memory = [], ...input } = command;
+      const bot = yield* attempt(() =>
+        threads.withAgentMemory(memory, (botId) => bots.create(input, botId)),
+      );
+
       send({ id, type: "bot", bot });
       broadcast({ type: "snapshot-changed", snapshot: yield* attempt(readSnapshot) });
 

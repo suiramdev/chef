@@ -317,7 +317,7 @@ const agentRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "agents/$agentId",
   params: {
-    parse: (params) => ({ agentId: Schema.decodeUnknownSync(BotId)(params.agentId) }),
+    parse: (params) => ({ agentId: Schema.decodeUnknownSync(ScopedId)(params.agentId) }),
   },
 });
 

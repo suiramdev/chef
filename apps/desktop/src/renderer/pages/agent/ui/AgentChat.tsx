@@ -22,6 +22,7 @@ import {
   PromptSubmit,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
+import { ServerOffline } from "../../../shared/ui/server-offline";
 import { ChatTranscript, useAgentChat, type ThreadState } from "../../../widgets/chat-transcript";
 import { ConversationToasts } from "../../../widgets/conversation-toasts";
 import { agentMood } from "../model/agent-mood";
@@ -119,7 +120,7 @@ export function AgentChat({
   onMoodChange(mood: AgentMood | undefined): void;
   onEntries(entries: ThreadState["entries"]): void;
 }) {
-  const { view, connectionLost } = useDesktopState();
+  const { view, connectionLost, server } = useDesktopState();
   const archived = agent.archivedAt !== null;
   const visit = useLocation({ select: (location) => location.state.__TSR_key });
   const shown = useLocation({ select: (location) => location.pathname === `/agents/${agent.id}` });
@@ -452,6 +453,7 @@ export function AgentChat({
         node?.scrollTo({ top: node.scrollHeight, behavior: "instant" });
       }}
     >
+      <ServerOffline description="The agent keeps working there. Its latest messages appear once Chef reconnects." />
       <AgentStatus agent={agent} />
       {stopError && !connectionLost && <StopFailed name={agent.name} message={stopError} />}
       <WaitingOnYou agent={agent} />
@@ -460,13 +462,15 @@ export function AgentChat({
           threadId={threadId}
           limit={limit}
           limitAction={
-            <Button
-              variant="ghost"
-              size="sm"
-              render={<Link to="/settings/agents/$agentId" params={{ agentId: agent.id }} />}
-            >
-              Choose another model
-            </Button>
+            server === null && (
+              <Button
+                variant="ghost"
+                size="sm"
+                render={<Link to="/settings/agents/$agentId" params={{ agentId: agent.id }} />}
+              >
+                Choose another model
+              </Button>
+            )
           }
           connectionLoss={chat.connectionLoss}
           onContinue={async () => {

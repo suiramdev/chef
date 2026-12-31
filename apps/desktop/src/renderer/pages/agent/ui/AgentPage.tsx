@@ -6,6 +6,7 @@ import { DeleteAgentDialog } from "../../../features/manage-agent";
 import { useDesktopState } from "../../../shared/api";
 import { usePageTab, useUnsent } from "../../../shared/model";
 import type { AgentMood } from "../../../shared/ui/agent-avatar";
+import { copyAgent, useCopyBlocker } from "../../../widgets/agent-form";
 import {
   ActivityLinkContext,
   ActivityLog,
@@ -28,6 +29,8 @@ function AgentTitle({
   projects: ReadonlyArray<Project>;
   onDelete(): void;
 }) {
+  const { server } = useDesktopState();
+  const copyBlocker = useCopyBlocker();
   const model = useAgentModelName(agent);
 
   return (
@@ -43,6 +46,9 @@ function AgentTitle({
       everywhere={agent.availability.type === "everywhere"}
       availability={availabilityText(agent, projects)}
       added={addedText(agent)}
+      serverName={server?.name}
+      copyBlocker={copyBlocker(agent.id)}
+      onCopy={() => copyAgent(agent.id)}
       onDelete={onDelete}
     />
   );

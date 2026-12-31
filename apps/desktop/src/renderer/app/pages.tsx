@@ -43,7 +43,7 @@ import { PluginPartIcon, ReplaceableArea } from "../shared/plugins";
 import { usePageTabsStore } from "./page-tabs";
 import { PageIconView } from "./pages-view";
 import { PluginPage, usePluginPages } from "./PluginPage";
-import { RemoteMissionPage } from "./RemoteMissionPage";
+import { RemotePage } from "./RemotePage";
 import type { PageMatch } from "./router";
 
 onForgeItemRenamed(() => usePageTabsStore.setState(({ tabs }) => ({ tabs: [...tabs] })));
@@ -76,12 +76,18 @@ export function renderPage(match: PageMatch) {
       return match.paramsError ? (
         <MissionPage missionId="" />
       ) : (
-        <RemoteMissionPage missionId={match.params.missionId}>
+        <RemotePage id={match.params.missionId} noun="Mission">
           <MissionPage missionId={match.params.missionId} />
-        </RemoteMissionPage>
+        </RemotePage>
       );
     case "/agents/$agentId":
-      return <AgentPage agentId={match.paramsError ? "" : match.params.agentId} />;
+      return match.paramsError ? (
+        <AgentPage agentId="" />
+      ) : (
+        <RemotePage id={match.params.agentId} noun="Agent">
+          <AgentPage agentId={match.params.agentId} />
+        </RemotePage>
+      );
     case "/contributions":
       return <ContributionsPage kind={match.search.kind ?? "pull-request"} />;
     case "/contributions/new":
@@ -167,6 +173,13 @@ function newRequestTitle(
   return `New ${forgeCopy(repository?.provider ?? forgeKindOf(repositories.map((item) => item.provider))).request}`;
 }
 
+function snapshotOf(id: string, view: DesktopView, servers: ReadonlyArray<ServerView>) {
+  return (
+    servers.find((server) => server.info.id === serverOf(id))?.snapshot ??
+    (view.status === "ready" ? view.snapshot : null)
+  );
+}
+
 export function pageTitle(
   match: PageMatch,
   view: DesktopView,
@@ -176,18 +189,18 @@ export function pageTitle(
   if (match.routeId === "/") return "New mission";
   if (match.routeId === "/missions/$missionId") {
     const missionId = match.params.missionId;
-    const snapshot =
-      servers.find((server) => server.info.id === serverOf(missionId))?.snapshot ??
-      (view.status === "ready" ? view.snapshot : null);
 
-    return snapshot?.missions.find((mission) => mission.id === missionId)?.name || "Mission";
+    return (
+      snapshotOf(missionId, view, servers)?.missions.find((mission) => mission.id === missionId)
+        ?.name || "Mission"
+    );
   }
 
   if (match.routeId === "/agents/$agentId")
     return (
-      (view.status === "ready" &&
-        view.snapshot.bots.find((bot) => bot.id === match.params.agentId)?.name) ||
-      "Agent"
+      snapshotOf(match.params.agentId, view, servers)?.bots.find(
+        (bot) => bot.id === match.params.agentId,
+      )?.name || "Agent"
     );
 
   if (match.routeId === "/contributions") return "Contributions";
@@ -210,9 +223,8 @@ export function pageTitle(
 }
 
 function AgentPageIcon({ agentId }: { agentId: string }) {
-  const { view } = useDesktopState();
-  const agent =
-    view.status === "ready" ? view.snapshot.bots.find((bot) => bot.id === agentId) : undefined;
+  const { view, servers } = useDesktopState();
+  const agent = snapshotOf(agentId, view, servers)?.bots.find((bot) => bot.id === agentId);
 
   return <PageIconView page="agent" avatar={agent && botAvatar(agent)} />;
 }

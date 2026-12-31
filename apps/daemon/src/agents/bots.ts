@@ -14,7 +14,7 @@ export class BotError extends Error {
   }
 }
 
-type CreateBot = Omit<Extract<BotCommand, { type: "create-bot" }>, "type">;
+type CreateBot = Omit<Extract<BotCommand, { type: "create-bot" }>, "type" | "memory">;
 
 const missingBot = () => new BotError("This agent no longer exists.");
 
@@ -55,11 +55,11 @@ export class Bots {
     return this.database.seedBots(starters);
   }
 
-  async create(input: CreateBot): Promise<Bot> {
+  async create(input: CreateBot, id: string = randomUUID()): Promise<Bot> {
     const bot = {
       ...botDefaults(),
       ...input,
-      id: randomUUID(),
+      id,
       createdAt: new Date().toISOString(),
       archivedAt: null,
     };

@@ -3,25 +3,27 @@ import { toast } from "sonner";
 
 import { desktop, userMessage } from "../shared/api";
 import { ServerScope } from "../shared/ui/server-scope";
-import { MissionConnectingView, MissionUnavailableView } from "./RemoteMissionPageView";
+import { PageConnectingView, PageUnavailableView } from "./RemotePageView";
 import { useServerOf } from "./ServerScope";
 
-export function RemoteMissionPage({
-  missionId,
+export function RemotePage({
+  id,
+  noun,
   children,
 }: {
-  missionId: string;
+  id: string;
+  noun: "Mission" | "Agent";
   children: ReactNode;
 }) {
-  const server = useServerOf(missionId);
+  const server = useServerOf(id);
 
   if (server === null) return children;
 
   if (server === undefined)
     return (
-      <MissionUnavailableView
-        title="Mission not found"
-        description="This Mission's server isn't in Chef anymore. Add the server again in Settings to reach its Missions."
+      <PageUnavailableView
+        title={`${noun} not found`}
+        description={`This ${noun}'s server isn't in Chef anymore. Add the server again in Settings to reach its ${noun}s.`}
       />
     );
 
@@ -29,25 +31,25 @@ export function RemoteMissionPage({
 
   if (info.status === "off")
     return (
-      <MissionUnavailableView
+      <PageUnavailableView
         title={`${info.name} is off`}
-        description="Turn the server on in Settings to open its Missions."
+        description={`Turn the server on in Settings to open its ${noun}s.`}
       />
     );
 
   if (info.status === "incompatible" || info.status === "refused")
     return (
-      <MissionUnavailableView
-        title={`Chef can't open Missions on ${info.name}`}
+      <PageUnavailableView
+        title={`Chef can't open ${noun}s on ${info.name}`}
         description={info.detail ?? "Check the server in Settings."}
       />
     );
 
   if (server.snapshot === null)
     return info.status === "connecting" ? (
-      <MissionConnectingView server={info.name} />
+      <PageConnectingView server={info.name} />
     ) : (
-      <MissionUnavailableView
+      <PageUnavailableView
         title={`${info.name} is offline`}
         description={info.detail ?? "Chef can't reach this server."}
         onRetry={() =>

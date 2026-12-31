@@ -17,6 +17,7 @@ import {
 
 const act = fn();
 const remove = fn();
+const copy = fn();
 
 const meta = {
   title: "Agent/Page",
@@ -43,6 +44,7 @@ const meta = {
         everywhere={false}
         availability="Website, Chef"
         added="Mar 4, 2026"
+        onCopy={copy}
         onDelete={remove}
       />
     ),
@@ -111,6 +113,15 @@ export const About: Story = {
     await userEvent.click(await screen.findByRole("menuitem", { name: "Delete agent" }));
     await expect(remove).toHaveBeenCalledOnce();
     await waitFor(() => expect(screen.queryByText("Asks first")).toBeNull());
+  },
+};
+
+export const CopyToServer: Story = {
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Reviewer" }));
+    await userEvent.click(await screen.findByRole("button", { name: "More actions" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Copy to a server…" }));
+    await expect(copy).toHaveBeenCalledOnce();
   },
 };
 

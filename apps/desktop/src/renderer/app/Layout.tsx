@@ -18,7 +18,7 @@ import {
   usePendingMissionDeletionsStore,
   withoutPendingDeletions,
 } from "../shared/model";
-import { AddAgentDialog } from "../widgets/agent-form";
+import { AddAgentDialog, CopyAgentDialog } from "../widgets/agent-form";
 import { CapsLight } from "./CapsLight";
 import { CommandPalette } from "./CommandPalette";
 import { LayoutView } from "./LayoutView";
@@ -250,6 +250,7 @@ export function Layout() {
             <>
               <Navigation view={visibleView} />
               <AddAgentDialog />
+              <CopyAgentDialog />
               <CommandPalette />
             </>
           }

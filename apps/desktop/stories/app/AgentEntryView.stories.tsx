@@ -26,6 +26,7 @@ const meta = {
     current: false,
     selected: false,
     onNavigate: fn(),
+    onCopy: fn(),
     onDelete: fn(),
   },
   render: (args) => (
@@ -47,6 +48,28 @@ export const Idle: Story = {
     fireEvent.contextMenu(link);
     await userEvent.click(await screen.findByRole("menuitem", { name: "Delete agent" }));
     await expect(args.onDelete).toHaveBeenCalledOnce();
+  },
+};
+
+export const OnServer: Story = {
+  args: { serverName: "Kitchen" },
+  play: async ({ args, canvas }) => {
+    fireEvent.contextMenu(canvas.getByRole("link", { name: "Dev on Kitchen, Software engineer" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Copy to a server…" }));
+    await expect(args.onCopy).toHaveBeenCalledOnce();
+    await expect(screen.queryByRole("menuitem", { name: "Edit agent" })).toBeNull();
+  },
+};
+
+export const NothingToCopyTo: Story = {
+  args: { copyBlocker: "No other server is connected." },
+  play: async ({ canvas }) => {
+    fireEvent.contextMenu(canvas.getByRole("link", { name: "Dev, Software engineer" }));
+
+    const copy = await screen.findByRole("menuitem", { name: /^Copy to a server…/ });
+
+    await expect(copy).toHaveAttribute("aria-disabled", "true");
+    await expect(copy).toHaveTextContent("No other server is connected.");
   },
 };
 

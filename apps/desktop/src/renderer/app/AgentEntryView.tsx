@@ -39,6 +39,7 @@ import { Fragment, type ReactNode, useId, useState } from "react";
 
 import { MissionStatusIcon } from "../entities/mission";
 import { AgentAvatarBadge, type AgentMood } from "../shared/ui/agent-avatar";
+import { CopyAgentItemView } from "../widgets/agent-form";
 
 export type AgentChatState = "working" | "waiting" | "unread";
 
@@ -52,25 +53,31 @@ export function AgentEntryView({
   agentId,
   name,
   title,
+  serverName,
   avatar,
   mood,
   shown,
   current,
   selected,
   bulkMenu,
+  copyBlocker,
   onNavigate,
+  onCopy,
   onDelete,
 }: {
   agentId: string;
   name: string;
   title: string;
+  serverName?: string;
   avatar: AgentAvatarId;
   mood: AgentMood;
   shown?: AgentChatState;
   current: boolean;
   selected: boolean;
   bulkMenu?: ReactNode;
+  copyBlocker?: string;
   onNavigate(): void;
+  onCopy(): void;
   onDelete(): void;
 }) {
   const descriptionId = useId();
@@ -80,16 +87,21 @@ export function AgentEntryView({
 
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
+  const label = serverName === undefined ? name : `${name} on ${serverName}`;
   const edit = <Link to="/settings/agents/$agentId" params={{ agentId }} onClick={onNavigate} />;
 
   const actions = [
-    {
-      label: "Edit agent",
-      Icon: IconEqualizer,
-      link: edit,
-      run: undefined,
-      destructive: false,
-    },
+    ...(serverName === undefined
+      ? [
+          {
+            label: "Edit agent",
+            Icon: IconEqualizer,
+            link: edit,
+            run: undefined,
+            destructive: false,
+          },
+        ]
+      : []),
     {
       label: "Delete agent",
       Icon: IconDelete,
@@ -108,7 +120,7 @@ export function AgentEntryView({
         <ContextMenu onOpenChange={setContextMenuOpen}>
           <SidebarMenuButton
             size="lg"
-            tooltip={[name, title, shown && agentChatStateLabels[shown]]
+            tooltip={[label, title, shown && agentChatStateLabels[shown]]
               .filter(Boolean)
               .join(" · ")}
             isActive={current}
@@ -119,7 +131,7 @@ export function AgentEntryView({
                   <Link
                     to="/agents/$agentId"
                     params={{ agentId }}
-                    aria-label={`${name}, ${title}`}
+                    aria-label={`${label}, ${title}`}
                     data-selection-key={`agent:${agentId}`}
                     aria-describedby={description ? descriptionId : undefined}
                     onClick={onNavigate}
@@ -139,7 +151,9 @@ export function AgentEntryView({
               >
                 {name}
               </span>
-              <span className="truncate text-caption text-muted-foreground">{title}</span>
+              <span className="truncate text-caption text-muted-foreground">
+                {serverName === undefined ? title : `${serverName} · ${title}`}
+              </span>
             </span>
             {shown && (
               <span
@@ -158,7 +172,16 @@ export function AgentEntryView({
             {bulkMenu ??
               actions.map(({ label, Icon, link, run, destructive }) => (
                 <Fragment key={label}>
-                  {destructive && <ContextMenuSeparator />}
+                  {destructive && (
+                    <>
+                      <CopyAgentItemView
+                        Item={ContextMenuItem}
+                        blocker={copyBlocker}
+                        onCopy={onCopy}
+                      />
+                      <ContextMenuSeparator />
+                    </>
+                  )}
                   <ContextMenuItem
                     variant={destructive ? "destructive" : "default"}
                     render={link}
@@ -187,7 +210,7 @@ export function AgentEntryView({
                         type="button"
                         variant="ghost"
                         size="icon-xs"
-                        aria-label={`More actions for ${name}`}
+                        aria-label={`More actions for ${label}`}
                       />
                     }
                   />
@@ -197,10 +220,19 @@ export function AgentEntryView({
               </TooltipTrigger>
               <TooltipContent>More actions</TooltipContent>
             </Tooltip>
-            <DropdownMenuContent className="w-44">
+            <DropdownMenuContent className="w-52">
               {actions.map(({ label, Icon, link, run, destructive }) => (
                 <Fragment key={label}>
-                  {destructive && <DropdownMenuSeparator />}
+                  {destructive && (
+                    <>
+                      <CopyAgentItemView
+                        Item={DropdownMenuItem}
+                        blocker={copyBlocker}
+                        onCopy={onCopy}
+                      />
+                      <DropdownMenuSeparator />
+                    </>
+                  )}
                   <DropdownMenuItem
                     variant={destructive ? "destructive" : "default"}
                     render={link}

@@ -21,6 +21,7 @@ import { IconEqualizer } from "@pixilui/icons/react/equalizer";
 import { Link } from "@tanstack/react-router";
 import type { ComponentProps, ReactNode } from "react";
 
+import { CopyAgentItemView } from "../../../widgets/agent-form";
 import {
   SettingsPage,
   SettingsRow,
@@ -64,6 +65,8 @@ export function AgentRow({
   skills,
   alwaysAsks,
   avatar,
+  copyBlocker,
+  onCopy,
   onDelete,
 }: {
   agentId: string;
@@ -72,6 +75,8 @@ export function AgentRow({
   skills: string;
   alwaysAsks: boolean;
   avatar: ReactNode;
+  copyBlocker?: string;
+  onCopy(): void;
   onDelete(): void;
 }) {
   const summaryId = `agent-${agentId}-summary`;
@@ -108,6 +113,7 @@ export function AgentRow({
             <IconEqualizer aria-hidden="true" />
             Edit agent
           </ContextMenuItem>
+          <CopyAgentItemView Item={ContextMenuItem} blocker={copyBlocker} onCopy={onCopy} />
           <ContextMenuSeparator />
           <ContextMenuItem variant="destructive" onClick={onDelete}>
             <IconDelete aria-hidden="true" />

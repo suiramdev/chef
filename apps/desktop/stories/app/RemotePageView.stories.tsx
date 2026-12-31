@@ -1,17 +1,14 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent } from "storybook/test";
 
-import {
-  MissionConnectingView,
-  MissionUnavailableView,
-} from "../../src/renderer/app/RemoteMissionPageView";
+import { PageConnectingView, PageUnavailableView } from "../../src/renderer/app/RemotePageView";
 
 const meta = {
-  title: "App/Remote mission page",
-  component: MissionUnavailableView,
-  subcomponents: { MissionConnectingView },
+  title: "App/Remote page",
+  component: PageUnavailableView,
+  subcomponents: { PageConnectingView },
   args: { title: "Studio is offline", description: "Chef can't reach this server." },
-} satisfies Meta<typeof MissionUnavailableView>;
+} satisfies Meta<typeof PageUnavailableView>;
 
 export default meta;
 
@@ -35,4 +32,4 @@ export const Off: Story = {
   },
 };
 
-export const Connecting: Story = { render: () => <MissionConnectingView server="Studio" /> };
+export const Connecting: Story = { render: () => <PageConnectingView server="Studio" /> };

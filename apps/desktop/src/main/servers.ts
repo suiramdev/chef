@@ -350,6 +350,15 @@ export class Servers {
         `${entry.stored.name} runs a version of Chef without plug-ins. Update it.`,
       );
 
+    if (
+      command.type === "create-bot" &&
+      command.memory !== undefined &&
+      connection.hello?.capabilities["agent-memory-copy"] !== true
+    )
+      throw new ServerRequestFailed(
+        `${entry.stored.name} runs a version of Chef that can't receive an agent's memory. Update it.`,
+      );
+
     const reply = await connection
       .request(command, requestTimeout(command))
       .catch((cause: Error) => {

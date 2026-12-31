@@ -343,6 +343,13 @@ let selectedMissionId: string | undefined;
 
 const skillListing = requestCache<ReadonlyArray<Skill>>();
 
+async function requireLocalCapability(capability: string): Promise<void> {
+  const { environment } = await window.chef.connectionState();
+
+  if (environment && !environment.capabilities[capability])
+    throw new Error("Chef’s local service is older than the app. Restart Chef to update it.");
+}
+
 async function acknowledge(command: Command): Promise<MessageDelivery> {
   const response = await send(command);
 
@@ -360,8 +367,14 @@ export const desktop = {
     if (response.type !== "snapshot") throw new Error("Unexpected response from the local service");
     return response.snapshot;
   },
-  createBot: async (command: Extract<BotCommand, { type: "create-bot" }>): Promise<Bot> => {
-    const response = await send(command);
+  createBot: async (
+    command: Extract<BotCommand, { type: "create-bot" }>,
+    serverId: string = localServerId,
+  ): Promise<Bot> => {
+    if (command.memory && serverId === localServerId)
+      await requireLocalCapability("agent-memory-copy");
+
+    const response = await send(command, serverId);
 
     if (response.type !== "bot") throw new Error("Unexpected response from the local service");
     return response.bot;
@@ -976,12 +989,7 @@ export const desktop = {
   ): Promise<string> => {
     const { version, ...command } = call;
 
-    if (serverId === localServerId) {
-      const { environment } = await window.chef.connectionState();
-
-      if (environment && !environment.capabilities["plugin-calls"])
-        throw new Error("Chef’s local service is older than the app. Restart Chef to update it.");
-    }
+    if (serverId === localServerId) await requireLocalCapability("plugin-calls");
 
     const response = await send(
       {

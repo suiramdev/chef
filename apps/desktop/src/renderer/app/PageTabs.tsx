@@ -54,14 +54,17 @@ export function usePageTabsSync(view: DesktopView, servers: ReadonlyArray<Server
 
       if (mission) return mission.archivedAt === null || !closesWhenArchived.current.has(missionId);
 
-      return servers.some(
-        (server) => server.info.id === serverOf(missionId) && server.snapshot === null,
-      );
+      return unknownServer(missionId);
     };
 
     const agents = new Set(
-      view.snapshot.bots.flatMap((bot) => (bot.archivedAt === null ? [bot.id] : [])),
+      [view.snapshot, ...servers.flatMap((server) => server.snapshot ?? [])].flatMap((snapshot) =>
+        snapshot.bots.flatMap((bot) => (bot.archivedAt === null ? [bot.id] : [])),
+      ),
     );
+
+    const unknownServer = (id: string) =>
+      servers.some((server) => server.info.id === serverOf(id) && server.snapshot === null);
 
     usePageTabsStore
       .getState()
@@ -69,7 +72,7 @@ export function usePageTabsSync(view: DesktopView, servers: ReadonlyArray<Server
         tab.match.routeId === "/missions/$missionId"
           ? keepsMission(tab.match.params.missionId)
           : tab.match.routeId === "/agents/$agentId"
-            ? agents.has(tab.match.params.agentId)
+            ? agents.has(tab.match.params.agentId) || unknownServer(tab.match.params.agentId)
             : true,
       );
 

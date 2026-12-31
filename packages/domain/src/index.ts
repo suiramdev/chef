@@ -2491,6 +2491,15 @@ export const AgentMemoryFile = Schema.Struct({
 
 export type AgentMemoryFile = typeof AgentMemoryFile.Type;
 
+export const AgentMemoryCopy = Schema.Array(
+  Schema.Struct({
+    name: AgentMemoryName,
+    content: Schema.String.check(Schema.isMaxLength(agentMemoryFileLimit)),
+  }),
+).check(Schema.isMaxLength(agentMemoryFileCountLimit));
+
+export type AgentMemoryCopy = typeof AgentMemoryCopy.Type;
+
 const AgentChangeLine = {
   kind: AgentChangeKind,
   created: Schema.Boolean,

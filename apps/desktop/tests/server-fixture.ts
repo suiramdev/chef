@@ -72,7 +72,10 @@ export async function standaloneServer(
   environment: Record<string, string> = {},
 ): Promise<Server> {
   const dataDirectory = path.join(directory, "data");
-  const socket = path.join("/tmp", `chef-e2e-${randomBytes(6).toString("hex")}.sock`);
+  const socketName = `chef-e2e-${randomBytes(6).toString("hex")}.sock`;
+  const socket =
+    process.platform === "win32" ? `\\\\.\\pipe\\${socketName}` : path.join("/tmp", socketName);
+
   const port = await freePort();
   const env = { ...serverEnvironment(directory, socket), ...environment };
   let child: ChildProcess | undefined;
@@ -145,7 +148,8 @@ export async function standaloneServer(
 
       running.kill("SIGTERM");
       await exited;
-      await rm(socket, { force: true });
+
+      if (process.platform !== "win32") await rm(socket, { force: true });
     },
     request,
     pair: async () => {

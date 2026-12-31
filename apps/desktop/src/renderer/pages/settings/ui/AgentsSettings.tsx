@@ -4,7 +4,7 @@ import { useState } from "react";
 import { DeleteAgentDialog } from "../../../features/manage-agent";
 import { useDesktopState } from "../../../shared/api";
 import { AgentAvatarBadge } from "../../../shared/ui/agent-avatar";
-import { addAgent } from "../../../widgets/agent-form";
+import { addAgent, copyAgent, useCopyBlocker } from "../../../widgets/agent-form";
 import {
   AddAgentButton,
   AgentListView,
@@ -25,6 +25,7 @@ function skillsSummary(agent: Bot) {
 export function AgentsSettings() {
   const { view } = useDesktopState();
   const [deleting, setDeleting] = useState<Bot | null>(null);
+  const copyBlocker = useCopyBlocker();
 
   if (view.status !== "ready") return null;
   const agents = view.snapshot.bots.filter((bot) => bot.archivedAt === null);
@@ -44,6 +45,8 @@ export function AgentsSettings() {
               skills={skillsSummary(agent)}
               alwaysAsks={agent.approvalMode === "ask"}
               avatar={<AgentAvatarBadge avatar={botAvatar(agent)} mood="idle" className="size-6" />}
+              copyBlocker={copyBlocker(agent.id)}
+              onCopy={() => copyAgent(agent.id)}
               onDelete={() => setDeleting(agent)}
             />
           ))}

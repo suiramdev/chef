@@ -9,7 +9,7 @@ import {
 import { LoadingText } from "@chef/ui/components/spinner";
 import { Link } from "@tanstack/react-router";
 
-export function MissionUnavailableView({
+export function PageUnavailableView({
   title,
   description,
   onRetry,
@@ -19,10 +19,10 @@ export function MissionUnavailableView({
   onRetry?(): void;
 }) {
   return (
-    <Empty role="region" aria-labelledby="mission-server-title">
+    <Empty role="region" aria-labelledby="page-server-title">
       <EmptyHeader>
         <EmptyTitle>
-          <h1 id="mission-server-title">{title}</h1>
+          <h1 id="page-server-title">{title}</h1>
         </EmptyTitle>
         <EmptyDescription>{description}</EmptyDescription>
       </EmptyHeader>
@@ -40,7 +40,7 @@ export function MissionUnavailableView({
   );
 }
 
-export function MissionConnectingView({ server }: { server: string }) {
+export function PageConnectingView({ server }: { server: string }) {
   return (
     <div role="status" className="flex items-center justify-center p-6">
       <LoadingText>Connecting to {server}…</LoadingText>

@@ -34,6 +34,7 @@ const meta = {
           skills="All skills"
           alwaysAsks={false}
           avatar={<AgentAvatarBadge avatar="toque-fba634-crown" mood="idle" className="size-6" />}
+          onCopy={fn()}
           onDelete={remove}
         />
         <AgentRow
@@ -43,6 +44,7 @@ const meta = {
           skills="2 skills"
           alwaysAsks
           avatar={<AgentAvatarBadge avatar="square-123456-wide" mood="idle" className="size-6" />}
+          onCopy={fn()}
           onDelete={fn()}
         />
       </AgentListView>

@@ -56,6 +56,7 @@ export function AgentDetailsView({
   skills,
   connectors,
   added,
+  editable = true,
   onDelete,
 }: {
   agentId: string;
@@ -68,6 +69,7 @@ export function AgentDetailsView({
   skills: string;
   connectors: string;
   added: string;
+  editable?: boolean;
   onDelete(): void;
 }) {
   return (
@@ -100,14 +102,16 @@ export function AgentDetailsView({
         </div>
       </ScrollArea>
       <div className="flex shrink-0 flex-wrap gap-2 border-t p-3">
-        <Button
-          variant="outline"
-          size="sm"
-          render={<Link to="/settings/agents/$agentId" params={{ agentId }} />}
-        >
-          <IconEqualizer aria-hidden="true" />
-          Edit agent
-        </Button>
+        {editable && (
+          <Button
+            variant="outline"
+            size="sm"
+            render={<Link to="/settings/agents/$agentId" params={{ agentId }} />}
+          >
+            <IconEqualizer aria-hidden="true" />
+            Edit agent
+          </Button>
+        )}
         <Button type="button" variant="outline" size="sm" onClick={onDelete}>
           <IconDelete aria-hidden="true" />
           Delete agent

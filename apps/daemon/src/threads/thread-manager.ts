@@ -11,6 +11,7 @@ import {
 } from "@chef/database";
 import {
   type AgentChange,
+  type AgentMemoryCopy,
   type AgentMemoryFile,
   type Author,
   type Bot,
@@ -56,6 +57,7 @@ import {
   saveMemory,
   undoFileChange,
   withoutRule,
+  writeMemory,
 } from "../agents/learning";
 import type { LiveSessions } from "../agents/live-sessions";
 import type { AgentImage, AgentMissionRequest, AgentModelRequest } from "../agents/request";
@@ -953,6 +955,24 @@ export class ThreadManager {
     if (!(await this.database.bot(botId))) throw new ThreadError("This agent no longer exists.");
 
     return agentChatDirectory(this.dataDirectory, botId);
+  }
+
+  async withAgentMemory(
+    memory: AgentMemoryCopy,
+    create: (botId: string) => Promise<Bot>,
+  ): Promise<Bot> {
+    const botId = randomUUID();
+    const folder = agentChatDirectory(this.dataDirectory, botId);
+
+    try {
+      await writeMemory(folder, memory);
+
+      return await create(botId);
+    } catch (cause) {
+      await rm(folder, { recursive: true, force: true });
+
+      throw cause;
+    }
   }
 
   async agentMemory(botId: string): Promise<ReadonlyArray<AgentMemoryFile>> {

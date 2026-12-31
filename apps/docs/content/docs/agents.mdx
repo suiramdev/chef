@@ -39,6 +39,18 @@ This protects against accidental leaks. An agent you give a secret to can still 
 
 To save a secret before an agent asks, go to **Settings > Credentials** and click **Add credential**. You can share it with all agents or only the ones you choose. The variable name is how agents refer to it, like `STRIPE_API_KEY`. You can also edit and delete your saved secrets there. When you edit one, leave the value empty to keep the saved one. Chef never shows their values again.
 
+## Copy an agent to another server
+
+When Chef is connected to [another server](./server.mdx), open an agent's menu in the sidebar and choose **Copy to a server…**. It works from This computer to a server, and back.
+
+1. Pick the server, the copy's name and the projects it can work in.
+2. Read what the other server doesn't have. The copy leaves out missing skills and connectors, and uses the default model when its own is missing.
+3. Click **Copy agent**.
+
+The copy gets the agent's instructions, learned rules and memories. Its chat, missions, accounts and credentials stay where they are, and so do the skills it wrote for itself. The two agents are then independent. You can open the copy, or archive the original.
+
+Agents on your servers appear in the sidebar with the server's name.
+
 ## Work with several agents
 
 - **Ask for a second opinion.** Type `@` and an agent's name in a mission. It can read the work and answer, but it can't run commands or edit files.

@@ -2,7 +2,12 @@ import { allSkills, type McpServer, type Skill } from "@chef/domain";
 import { useCallback, useEffect, useState } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
-import type { AgentEditor } from "./editor";
+import type { AgentDraft, AgentEditor } from "./editor";
+
+type AvailabilityEditor = {
+  readonly value: Pick<AgentDraft, "availability">;
+  change(patch: Pick<AgentDraft, "availability">): void;
+};
 
 export type Choice = {
   key: string;
@@ -21,7 +26,7 @@ export interface Choices {
 const toggled = (list: ReadonlyArray<string>, key: string, on: boolean) =>
   on ? [...list.filter((item) => item !== key), key] : list.filter((item) => item !== key);
 
-export function useProjectChoices(editor: AgentEditor): Choices {
+export function useProjectChoices(editor: AvailabilityEditor): Choices {
   const { view } = useDesktopState();
   const { availability } = editor.value;
   const projects =

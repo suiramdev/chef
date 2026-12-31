@@ -1,6 +1,7 @@
 import type { Bot, Project } from "@chef/domain";
 
 import { usePiAccountModels } from "../../../features/select-model";
+import { useDesktopState } from "../../../shared/api";
 import { AgentDetailsView } from "./AgentDetailsView";
 
 const addedOn = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
@@ -53,6 +54,7 @@ export function AgentDetails({
   projects: ReadonlyArray<Project>;
   onDelete(): void;
 }) {
+  const { server } = useDesktopState();
   const model = useAgentModelName(agent);
 
   return (
@@ -67,6 +69,7 @@ export function AgentDetails({
       skills={skillsText(agent)}
       connectors={agent.mcpServers.length > 0 ? agent.mcpServers.join(", ") : "None"}
       added={addedText(agent)}
+      editable={server === null}
       onDelete={onDelete}
     />
   );

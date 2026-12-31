@@ -31,12 +31,14 @@ import { IconEqualizer } from "@pixilui/icons/react/equalizer";
 import { IconGuardrail } from "@pixilui/icons/react/guardrail";
 import { IconKnowledge } from "@pixilui/icons/react/knowledge";
 import { IconMore } from "@pixilui/icons/react/more";
+import { IconServer } from "@pixilui/icons/react/server";
 import { IconSidebarRight } from "@pixilui/icons/react/sidebar-right";
 import { Link } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 
 import { AgentAvatarBadge, type AgentMood } from "../../../shared/ui/agent-avatar";
 import { DetailRow } from "../../../shared/ui/detail-row";
+import { CopyAgentItemView } from "../../../widgets/agent-form";
 
 export function MissingAgentView() {
   return (
@@ -71,6 +73,9 @@ export function AgentTitleView({
   everywhere,
   availability,
   added,
+  serverName,
+  copyBlocker,
+  onCopy,
   onDelete,
 }: {
   agentId: string;
@@ -84,6 +89,9 @@ export function AgentTitleView({
   everywhere: boolean;
   availability: string;
   added: string;
+  serverName?: string;
+  copyBlocker?: string;
+  onCopy(): void;
   onDelete(): void;
 }) {
   const [open, setOpen] = useState(false);
@@ -113,13 +121,23 @@ export function AgentTitleView({
                 <IconMore aria-hidden="true" />
               </DropdownMenuTrigger>
             </WithTooltip>
-            <DropdownMenuContent align="end" className="w-44">
-              <DropdownMenuItem
-                render={<Link to="/settings/agents/$agentId" params={{ agentId }} />}
-              >
-                <IconEqualizer aria-hidden="true" />
-                Edit agent
-              </DropdownMenuItem>
+            <DropdownMenuContent align="end" className="w-52">
+              {serverName === undefined && (
+                <DropdownMenuItem
+                  render={<Link to="/settings/agents/$agentId" params={{ agentId }} />}
+                >
+                  <IconEqualizer aria-hidden="true" />
+                  Edit agent
+                </DropdownMenuItem>
+              )}
+              <CopyAgentItemView
+                Item={DropdownMenuItem}
+                blocker={copyBlocker}
+                onCopy={() => {
+                  setOpen(false);
+                  onCopy();
+                }}
+              />
               <DropdownMenuItem
                 onClick={() => {
                   setOpen(false);
@@ -148,6 +166,11 @@ export function AgentTitleView({
               <span className="truncate">{everywhere ? "Every project" : availability}</span>
             </WithTooltip>
           </DetailRow>
+          {serverName !== undefined && (
+            <DetailRow Icon={IconServer} label="Server">
+              {serverName}
+            </DetailRow>
+          )}
           <DetailRow Icon={IconCalendar} label="Added">
             {added}
           </DetailRow>

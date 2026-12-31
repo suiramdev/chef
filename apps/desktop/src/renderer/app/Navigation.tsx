@@ -40,7 +40,7 @@ import { useMinuteClock } from "../shared/lib/relative-time";
 import { usePullRequestStore, workspacesKey, type MissionPullRequestsLoad } from "../shared/model";
 import { type AddedPage, PluginPartIcon, ReplaceableArea, usePluginHost } from "../shared/plugins";
 import type { AgentMood } from "../shared/ui/agent-avatar";
-import { addAgent } from "../widgets/agent-form";
+import { addAgent, copyAgent, useCopyBlocker } from "../widgets/agent-form";
 import { type AgentChatState, AgentEntryView, AgentsGroupView } from "./AgentEntryView";
 import { ArchivedMissions } from "./ArchivedMissions";
 import { useCommandPaletteStore } from "./command-palette";
@@ -207,11 +207,15 @@ function agentChatState(view: DesktopView, agentId: string): AgentChatState | un
 
 function AgentEntry({
   agent,
+  serverName,
   mood,
   state,
+  copyBlocker,
   onDelete,
 }: {
   agent: Bot;
+  serverName?: string;
+  copyBlocker: string | undefined;
   mood: AgentMood;
   state: AgentChatState | undefined;
   onDelete(): void;
@@ -227,13 +231,19 @@ function AgentEntry({
       agentId={agent.id}
       name={agent.name}
       title={agent.title}
+      serverName={serverName}
       avatar={botAvatar(agent)}
       mood={mood}
       shown={shown}
       current={current}
       selected={selected}
       bulkMenu={bulk ? <SelectionMenuItems /> : undefined}
+      copyBlocker={copyBlocker}
       onNavigate={() => setOpenMobile(false)}
+      onCopy={() => {
+        setOpenMobile(false);
+        copyAgent(agent.id);
+      }}
       onDelete={onDelete}
     />
   );
@@ -244,8 +254,31 @@ function AgentsGroup({ view }: { view: DesktopView }) {
   const { setOpenMobile } = useSidebar();
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState<Bot | null>(null);
-  const agents =
-    view.status === "ready" ? view.snapshot.bots.filter((bot) => bot.archivedAt === null) : [];
+  const { servers } = useDesktopState();
+  const copyBlocker = useCopyBlocker();
+  const places: ReadonlyArray<{ view: DesktopView; server?: ServerView["info"] }> = [
+    { view },
+    ...listedServers(servers).flatMap(({ info, snapshot }) =>
+      snapshot ? [{ view: { status: "ready" as const, snapshot }, server: info }] : [],
+    ),
+  ];
+
+  const agents = places.flatMap(({ view: there, server }) =>
+    there.status === "ready"
+      ? there.snapshot.bots.flatMap((agent) =>
+          agent.archivedAt === null
+            ? [
+                {
+                  agent,
+                  serverName: server?.name,
+                  mood: agentMood(there, agent.id),
+                  state: agentChatState(there, agent.id),
+                },
+              ]
+            : [],
+        )
+      : [],
+  );
 
   return (
     <AgentsGroupView
@@ -269,12 +302,14 @@ function AgentsGroup({ view }: { view: DesktopView }) {
         )
       }
     >
-      {agents.map((agent) => (
+      {agents.map(({ agent, serverName, mood, state }) => (
         <AgentEntry
           key={agent.id}
           agent={agent}
-          mood={agentMood(view, agent.id)}
-          state={agentChatState(view, agent.id)}
+          serverName={serverName}
+          mood={mood}
+          state={state}
+          copyBlocker={copyBlocker(agent.id)}
           onDelete={() => setDeleting(agent)}
         />
       ))}

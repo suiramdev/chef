@@ -61,6 +61,7 @@ const timeouts: Partial<Record<Command["type"], number>> = {
   "agent-account-providers": 30_000,
   "sign-out-agent-account-provider": 30_000,
   "refresh-provider-usage": 30_000,
+  "create-bot": 60_000,
   "start-mission": 30_000,
   "send-message": 30_000,
   "react-to-message": 30_000,
