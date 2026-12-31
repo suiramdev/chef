@@ -33,6 +33,7 @@ export function ReviewButton({ pullRequest }: { pullRequest: PullRequestDetail }
               ? `AI review (${open})`
               : "AI review"
       }
+      ai={drafts === 0}
       opensPanel={mainPanel !== null}
       open={reviewPanel !== null}
       panelLabel={shown === "start" ? "AI review" : "Finish your review"}

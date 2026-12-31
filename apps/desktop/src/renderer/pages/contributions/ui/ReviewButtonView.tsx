@@ -15,6 +15,7 @@ import { useRef, type ReactNode } from "react";
 
 export function ReviewButtonView({
   label,
+  ai,
   opensPanel,
   open,
   panelLabel,
@@ -25,6 +26,7 @@ export function ReviewButtonView({
   onAiReview,
 }: {
   label: string;
+  ai: boolean;
   opensPanel: boolean;
   open: boolean;
   panelLabel: string;
@@ -35,14 +37,20 @@ export function ReviewButtonView({
   onAiReview?(): void;
 }) {
   const group = useRef<HTMLDivElement>(null);
+  const content = (
+    <>
+      {ai && <IconAi aria-hidden="true" />}
+      {label}
+    </>
+  );
 
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <ButtonGroup ref={group} aria-label="Review">
         {opensPanel ? (
-          <PopoverTrigger render={<Button />}>{label}</PopoverTrigger>
+          <PopoverTrigger render={<Button />}>{content}</PopoverTrigger>
         ) : (
-          <Button onClick={onGo}>{label}</Button>
+          <Button onClick={onGo}>{content}</Button>
         )}
         {(onManual || onAiReview) && (
           <DropdownMenu>

@@ -9,6 +9,7 @@ const meta = {
   argTypes: { open: { control: false } },
   args: {
     label: "AI review",
+    ai: true,
     opensPanel: true,
     open: false,
     panelLabel: "AI review",
@@ -47,7 +48,7 @@ export const OpenFindings: Story = {
 };
 
 export const CommentsToSend: Story = {
-  args: { label: "Finish review (1)", onManual: undefined, onAiReview: fn() },
+  args: { label: "Finish review (1)", ai: false, onManual: undefined, onAiReview: fn() },
   play: async ({ args, canvas }) => {
     await userEvent.click(canvas.getByRole("button", { name: "More ways to review" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "AI review…" }));
