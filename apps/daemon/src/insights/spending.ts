@@ -14,6 +14,7 @@ const standaloneKinds = {
   "cook-assistant": "cook-assistant",
   "prompt-suggestion": "prompt-suggestion",
   "ai-review": "ai-review",
+  "reading-guide": "reading-guide",
 } as const satisfies Record<GenerationUsageKind, GenerationKind>;
 
 const tokenFields = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const;

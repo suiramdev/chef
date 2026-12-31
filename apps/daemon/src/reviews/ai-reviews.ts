@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
-import { join, parse, resolve } from "node:path";
+import { join, parse } from "node:path";
 
 import type { Database } from "@chef/database";
 import {
@@ -11,9 +11,7 @@ import {
   type AiReview,
   type AiReviewReport,
   type Bot,
-  type ForgeItemDetail,
   type ForgeItemTarget,
-  type Repository,
   type ToolActivity,
 } from "@chef/domain";
 import type { Command } from "@chef/protocol";
@@ -21,22 +19,20 @@ import { Option, Result, Schema } from "effect";
 
 import type { AgentAccountManager } from "../agents/accounts";
 import { resolveDefaultBotId } from "../agents/bots";
-import type { AgentRequest } from "../agents/request";
 import { runAgent } from "../agents/run";
-import { actOnForgeItem, forgeItem, readForgeItem } from "../forge/items";
+import { actOnForgeItem, readForgeItem } from "../forge/items";
 import { cookAssistantAccount } from "../generation/cook-assistant";
 import { RepositoryError } from "../projects/repositories";
 import { ApprovalBroker, type ApprovalRun } from "../threads/approvals/approval-broker";
-import { inside } from "../threads/approvals/path-guards";
 import { ThreadError } from "../threads/errors";
 import { readReport, reviewerInstructions, reviewPrompt, reviewSchema } from "./brief";
-import { openReviewCheckout, removeReviewCheckout, type ReviewedPullRequest } from "./checkout";
+import { openReviewCheckout, removeReviewCheckout } from "./checkout";
+import { itemKey, onlyInside, openSubject, readingTools, type ReviewSubject } from "./subject";
 
 const timeLimit = 30 * 60_000;
 const linkedLimit = 5;
 const linkedDocumentLimit = 8000;
 const reviewerName = "Reviewer";
-const readingTools = ["Read", "Grep", "Glob"] as const;
 
 const messages = {
   stopped: "You stopped this review before it finished.",
@@ -53,13 +49,6 @@ interface ReviewRun extends ApprovalRun<ReviewRun> {
   finished: Promise<void>;
 }
 
-interface ReviewSubject {
-  readonly directory: string;
-  readonly detail: ForgeItemDetail;
-  readonly repository: Repository;
-  readonly pullRequest: ReviewedPullRequest;
-}
-
 type Outcome = Pick<AiReview, "status" | "message" | "result" | "findings">;
 
 type CommandInput<Type extends Command["type"]> = Omit<Extract<Command, { type: Type }>, "type">;
@@ -68,9 +57,6 @@ export interface AiReviewEvents {
   changed(review: AiReview): void;
   reportError(cause: unknown): void;
 }
-
-const itemKey = ({ provider, hostname, repository, number }: ForgeItemTarget) =>
-  `${provider}:${hostname}/${repository}#${number}`.toLowerCase();
 
 const comparable = (title: string) =>
   title
@@ -81,6 +67,7 @@ const comparable = (title: string) =>
 export function reconcileFindings(
   report: Pick<AiReviewReport, "findings">,
   previous: ReadonlyArray<AiFinding>,
+  headCommit: string,
 ): ReadonlyArray<AiFinding> {
   const left = new Set(previous);
   const found = report.findings.map(({ previousId, ...finding }): AiFinding => {
@@ -97,13 +84,17 @@ export function reconcileFindings(
       state: earlier?.state === "dismissed" ? "dismissed" : finding.state,
       dismissedReason: earlier?.dismissedReason ?? null,
       publishedAt: earlier?.publishedAt ?? null,
+      missionId: earlier?.missionId ?? null,
+      resolvedIn: null,
     };
   });
 
   const kept = [...left]
     .filter(({ state }) => state !== "resolved")
     .map((earlier): AiFinding =>
-      earlier.state === "dismissed" ? earlier : { ...earlier, state: "resolved" },
+      earlier.state === "dismissed"
+        ? earlier
+        : { ...earlier, state: "resolved", resolvedIn: headCommit },
     );
 
   return [...found, ...kept];
@@ -122,17 +113,6 @@ const describe = ({ toolName, operation }: ToolActivity): string =>
   `${toolName} ${operation.command ?? operation.path ?? operation.pattern ?? ""}`
     .trim()
     .slice(0, 200);
-
-const onlyInside =
-  (directory: string, cwd: string, askUser: AgentRequest["onApproval"]): typeof askUser =>
-  async (request) => {
-    if (request.action) return askUser(request);
-    const input = Option.getOrUndefined(decodeInput(request.input));
-
-    return input && inside(directory, resolve(cwd, input.path ?? "."))
-      ? { decision: "allow" }
-      : { decision: "deny", message: "A review only reads files of the change's checkout." };
-  };
 
 export class AiReviews {
   private readonly runs = new Map<string, ReviewRun>();
@@ -174,27 +154,12 @@ export class AiReviews {
 
     if (active) return active.review;
 
-    const [detail, snapshot] = await Promise.all([
-      forgeItem(this.database, item),
+    const [subject, snapshot] = await Promise.all([
+      openSubject(this.database, item),
       this.database.snapshot(),
     ]);
 
-    const { pullRequest } = detail;
-
-    if (!pullRequest) throw new ThreadError("Only a pull or merge request can have an AI review.");
-
-    if (detail.state !== "open")
-      throw new ThreadError("This change is no longer open, so there is nothing to review.");
-
-    const repository = snapshot.projects
-      .flatMap((project) => project.repositories)
-      .find(({ id }) => id === detail.repositoryId);
-
-    if (!repository)
-      throw new ThreadError(
-        "Add this repository to a project first, so Chef can check out the change.",
-        "repository",
-      );
+    const { detail, pullRequest } = subject;
 
     if (!again) {
       const existing = (await this.list(item)).find(
@@ -251,8 +216,8 @@ export class AiReviews {
 
     const directory = join(this.dataDirectory, "reviews", id);
 
-    run.finished = this.finish(run, { directory, detail, repository, pullRequest }).catch(
-      (cause: unknown) => this.events.reportError(cause),
+    run.finished = this.finish(run, directory, subject).catch((cause: unknown) =>
+      this.events.reportError(cause),
     );
 
     return run.review;
@@ -302,14 +267,7 @@ export class AiReviews {
     comments,
   }: CommandInput<"publish-ai-review">): Promise<AiReview> {
     const review = await this.completed(reviewId);
-    const chosen = new Set(findingIds);
-    const publishable = review.findings.filter(
-      ({ id, state, publishedAt }) =>
-        chosen.has(id) && publishedAt === null && state !== "dismissed" && state !== "resolved",
-    );
-
-    if (publishable.length !== chosen.size)
-      throw new ThreadError("Some of these findings were dismissed, fixed or already published.");
+    const chosen = this.publishable(review, findingIds);
 
     if (!body.trim() && !comments.length) throw new ThreadError("There is nothing to publish.");
     if (this.publishing.has(reviewId)) throw new ThreadError("This review is being published.");
@@ -326,15 +284,23 @@ export class AiReviews {
 
     await actOnForgeItem(review.item, action).finally(() => this.publishing.delete(reviewId));
 
-    const publishedAt = new Date().toISOString();
-    const latest = await this.stored(reviewId);
+    return this.changeFindings(reviewId, chosen, { publishedAt: new Date().toISOString() });
+  }
 
-    return this.save({
-      ...latest,
-      findings: latest.findings.map((finding) =>
-        chosen.has(finding.id) ? { ...finding, publishedAt } : finding,
-      ),
-    });
+  async markPublished(reviewId: string, findingIds: ReadonlyArray<string>): Promise<AiReview> {
+    const chosen = this.publishable(await this.completed(reviewId), findingIds);
+
+    return this.changeFindings(reviewId, chosen, { publishedAt: new Date().toISOString() });
+  }
+
+  async assign(
+    reviewId: string,
+    findingIds: ReadonlyArray<string>,
+    missionId: string,
+  ): Promise<AiReview> {
+    await this.completed(reviewId);
+
+    return this.changeFindings(reviewId, new Set(findingIds), { missionId });
   }
 
   async recover(): Promise<void> {
@@ -366,6 +332,34 @@ export class AiReviews {
     await Promise.allSettled(runs.map((run) => run.finished));
   }
 
+  private publishable(review: AiReview, findingIds: ReadonlyArray<string>): ReadonlySet<string> {
+    const chosen = new Set(findingIds);
+    const open = review.findings.filter(
+      ({ id, state, publishedAt }) =>
+        chosen.has(id) && publishedAt === null && state !== "dismissed" && state !== "resolved",
+    );
+
+    if (open.length !== chosen.size)
+      throw new ThreadError("Some of these findings were dismissed, fixed or already published.");
+
+    return chosen;
+  }
+
+  private async changeFindings(
+    reviewId: string,
+    chosen: ReadonlySet<string>,
+    change: Partial<Pick<AiFinding, "publishedAt" | "missionId">>,
+  ): Promise<AiReview> {
+    const review = await this.stored(reviewId);
+
+    return this.save({
+      ...review,
+      findings: review.findings.map((finding) =>
+        chosen.has(finding.id) ? { ...finding, ...change } : finding,
+      ),
+    });
+  }
+
   private reviewer(
     snapshot: Pick<Awaited<ReturnType<Database["snapshot"]>>, "bots" | "defaultBotId">,
     botId: string | null,
@@ -390,14 +384,14 @@ export class AiReviews {
     return bot;
   }
 
-  private async finish(run: ReviewRun, subject: ReviewSubject): Promise<void> {
+  private async finish(run: ReviewRun, directory: string, subject: ReviewSubject): Promise<void> {
     const { signal } = run.controller;
     const deadline = setTimeout(
       () => run.controller.abort(new ThreadError(messages.timedOut)),
       timeLimit,
     );
 
-    const outcome = await this.review(run, subject).catch((cause: unknown): Outcome => {
+    const outcome = await this.review(run, directory, subject).catch((cause: unknown): Outcome => {
       const reason: unknown = signal.aborted ? signal.reason : cause;
 
       if (!(reason instanceof ThreadError || reason instanceof RepositoryError))
@@ -414,7 +408,7 @@ export class AiReviews {
     clearTimeout(deadline);
     run.ended = true;
 
-    await removeReviewCheckout(subject.repository.repositoryPath, subject.directory).catch(
+    await removeReviewCheckout(subject.repository.repositoryPath, directory).catch(
       (cause: unknown) => this.events.reportError(cause),
     );
 
@@ -431,7 +425,8 @@ export class AiReviews {
 
   private async review(
     run: ReviewRun,
-    { directory, detail, repository, pullRequest }: ReviewSubject,
+    directory: string,
+    { detail, repository, pullRequest }: ReviewSubject,
   ): Promise<Outcome> {
     const { signal } = run.controller;
     const { runsCommands, note } = run.review;
@@ -491,9 +486,9 @@ export class AiReviews {
       skills: { type: "none" },
       tools: runsCommands ? [...readingTools, "Bash"] : readingTools,
       schema: reviewSchema,
-      checkResult: (value) =>
+      onResult: (value) =>
         Result.match(readReport(value, checkout, runsCommands), {
-          onFailure: (reason) => reason,
+          onFailure: (text) => ({ status: "refused" as const, text }),
           onSuccess: () => undefined,
         }),
       onApproval: onlyInside(checkout.directory, checkout.path, askUser),
@@ -520,7 +515,11 @@ export class AiReviews {
       status: "completed",
       message: null,
       result: { verdict, summary },
-      findings: reconcileFindings(report.value, await this.previousFindings(run.review)),
+      findings: reconcileFindings(
+        report.value,
+        await this.previousFindings(run.review),
+        run.review.headCommit,
+      ),
     };
   }
 

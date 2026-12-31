@@ -46,6 +46,7 @@ import { refreshRepositoryRemotes } from "../projects/refresh-remotes";
 import { RepositoryError } from "../projects/repositories";
 import { remoteAuthConfig } from "../remote/auth-config";
 import { AiReviews } from "../reviews/ai-reviews";
+import { ReadingGuides } from "../reviews/reading-guides";
 import { attempt } from "../shared/errors";
 import { SecretStore, secretStoreBackend } from "../shared/secrets";
 import { skillLocation } from "../skills/catalog";
@@ -367,6 +368,11 @@ export const serve = (
       reportError: (cause) => reportError("ai_review_failed", cause),
     });
 
+    const readingGuides = new ReadingGuides(store, dataDir, accounts, {
+      changed: (guide) => broadcast({ type: "reading-guide-changed", guide }),
+      reportError: (cause) => reportError("reading_guide_failed", cause),
+    });
+
     const readSnapshot = snapshotReader({
       store,
       terminals,
@@ -405,6 +411,7 @@ export const serve = (
       pullRequestTexts,
       cookAssistant,
       aiReviews,
+      readingGuides,
       remote,
       deletion: missionDeletion(
         store,
@@ -480,7 +487,12 @@ export const serve = (
 
         pluginFolders.close();
 
-        return Promise.all([draftJobs, daemonParts.close(), aiReviews.close()]);
+        return Promise.all([
+          draftJobs,
+          daemonParts.close(),
+          aiReviews.close(),
+          readingGuides.close(),
+        ]);
       }).pipe(
         Effect.flatMap((draftJobs) =>
           closeConnections.pipe(
@@ -525,6 +537,12 @@ export const serve = (
 
     yield* attempt(() => aiReviews.recover()).pipe(
       Effect.catch((cause) => Effect.sync(() => reportError("ai_review_recovery_failed", cause))),
+    );
+
+    yield* attempt(() => readingGuides.recover()).pipe(
+      Effect.catch((cause) =>
+        Effect.sync(() => reportError("reading_guide_recovery_failed", cause)),
+      ),
     );
 
     pullRequestWatcher.start();

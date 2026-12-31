@@ -21,6 +21,7 @@ import { isMissionCommand, missionCommand } from "./handlers/missions";
 import { isPluginCommand, pluginCommand } from "./handlers/plugins";
 import { isProjectCommand, projectCommand } from "./handlers/projects";
 import { isPullRequestCommand, pullRequestCommand } from "./handlers/pull-requests";
+import { isReadingGuideCommand, readingGuideCommand } from "./handlers/reading-guides";
 import { isRemoteAccessCommand, pairDevice, remoteAccessCommand } from "./handlers/remote-access";
 import { isSettingCommand, settingCommand } from "./handlers/settings";
 import { isSkillCommand, skillCommand } from "./handlers/skills";
@@ -39,6 +40,7 @@ export function route(
   if (isForgeCommand(command)) return forgeCommand(services, exchange, command);
   if (isForgeItemCommand(command)) return forgeItemCommand(services, exchange, command);
   if (isAiReviewCommand(command)) return aiReviewCommand(services, exchange, command);
+  if (isReadingGuideCommand(command)) return readingGuideCommand(services, exchange, command);
   if (isAgentAccountCommand(command)) return agentAccountCommand(services, exchange, command);
   if (isPullRequestCommand(command)) return pullRequestCommand(services, exchange, command);
   if (isInsightCommand(command)) return insightCommand(services, exchange, command);

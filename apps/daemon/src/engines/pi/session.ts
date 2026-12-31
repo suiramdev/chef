@@ -381,11 +381,12 @@ export const openPiSession = (
       ...(input.schema
         ? [
             resultTool(input.schema, (value) => {
-              const refused = input.checkResult?.(value);
+              const reply = input.onResult?.(value);
 
-              if (refused === undefined) submitted = Option.some(value);
+              if (reply === undefined) submitted = Option.some(value);
+              else if (reply.status === "next") rejected = 0;
 
-              return refused;
+              return reply;
             }),
           ]
         : []),

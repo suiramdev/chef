@@ -1,6 +1,6 @@
 import { forgeCopy } from "@chef/client-runtime/forge-copy";
-import { findPatchLine, patchLines, type PatchLine } from "@chef/client-runtime/patch-lines";
 import type { ForgeItemFile } from "@chef/domain";
+import { findPatchLine, patchLines, type PatchLine } from "@chef/domain/patch-lines";
 import { useCallback, useMemo, useState } from "react";
 
 import { useNearViewport } from "../lib/use-near-viewport";

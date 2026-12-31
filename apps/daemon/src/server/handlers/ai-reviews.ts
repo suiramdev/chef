@@ -11,6 +11,8 @@ const types = [
   "answer-ai-review",
   "dismiss-ai-finding",
   "publish-ai-review",
+  "mark-ai-findings-published",
+  "assign-ai-findings",
 ] as const;
 
 export const isAiReviewCommand = commandsOf(types);
@@ -40,6 +42,12 @@ export const aiReviewCommand: Handler<CommandOf<(typeof types)[number]>> = (
           aiReviews.dismiss(reviewId, findingId, reason),
         ),
         Match.when({ type: "publish-ai-review" }, (publication) => aiReviews.publish(publication)),
+        Match.when({ type: "mark-ai-findings-published" }, ({ reviewId, findingIds }) =>
+          aiReviews.markPublished(reviewId, findingIds),
+        ),
+        Match.when({ type: "assign-ai-findings" }, ({ reviewId, findingIds, missionId }) =>
+          aiReviews.assign(reviewId, findingIds, missionId),
+        ),
         Match.exhaustive,
       ),
     );

@@ -131,7 +131,7 @@ export function runEngineTurn<A, E>(
           interfaces: request.interfaces,
           tools: request.tools,
           schema: request.schema,
-          checkResult: request.checkResult,
+          onResult: request.onResult,
           mcp: request.mcp,
           skills: request.skills,
           agentManager: request.agentManager,

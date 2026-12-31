@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
 import { openDatabase, type Database } from "@chef/database";
-import type { AiFindingReport, AiReview, ForgeItemTarget } from "@chef/domain";
+import type { AiFindingReport, AiReview, ForgeItemTarget, ReadingGuide } from "@chef/domain";
 import { contentText, type FauxResponseStep, fauxToolCall } from "@earendil-works/pi-ai";
 import { Effect, Schema } from "effect";
 
@@ -14,6 +15,7 @@ import { Bots } from "../../src/agents/bots";
 import { inspectRepository } from "../../src/projects/repositories";
 import { AiReviews } from "../../src/reviews/ai-reviews";
 import { openReviewCheckout, removeReviewCheckout } from "../../src/reviews/checkout";
+import { ReadingGuides } from "../../src/reviews/reading-guides";
 import { attempt, runPromise } from "../../src/shared/errors";
 import { act, bash, held, isolate, piAccounts, read, scriptedPi, write } from "../controlled-pi";
 import { starterAgents } from "./starter-agents";
@@ -398,6 +400,8 @@ await runPromise(
           ],
         );
 
+        assert.equal(again.findings[1]?.resolvedIn, headCommit);
+
         script(act(submit("third", [finding({ title: "No check for NaN" }), unchecked])));
         const third = await settled((await start({ again: true })).id);
         const [unsafe, joined, dismissed] = third.findings;
@@ -450,6 +454,22 @@ await runPromise(
           /already published/,
         );
 
+        const missionId = randomUUID();
+        const assigned = await reviews.assign(third.id, [joined.id], missionId);
+
+        assert.deepEqual(
+          assigned.findings.map((item) => item.missionId),
+          [null, missionId, null],
+        );
+
+        const sent = await reviews.markPublished(third.id, [joined.id]);
+
+        assert.deepEqual(
+          sent.findings.map(({ publishedAt }) => publishedAt !== null),
+          [true, true, false],
+        );
+
+        assert.equal((await forgeWrites()).length, 1, "your own review already sent it");
         await database.setThreadSettings({ approvalMode: "ask", generativeUi: "when-asked" });
         script(act(bash("ask", "git log -1")), act(submit("denied", [])));
         const asking = await start({ again: true });
@@ -521,7 +541,7 @@ await runPromise(
         assert.match(kept[0]?.message ?? "", /Chef stopped while this review was running/);
         assert.deepEqual(
           kept.find(({ id }) => id === third.id),
-          published,
+          sent,
         );
 
         await assert.rejects(readdir(path.join(dataDirectory, "reviews")), { code: "ENOENT" });
@@ -541,6 +561,183 @@ await runPromise(
         ]);
 
         await removeReviewCheckout(checkout, merge);
+
+        const { accounts } = await piAccounts(database, dataDirectory, pi);
+        const [account] = (await database.snapshot()).agentAccounts;
+
+        assert.ok(account);
+        let guideChanged: Array<(guide: ReadingGuide) => void> = [];
+        const guides = new ReadingGuides(database, dataDirectory, accounts, {
+          changed: (guide) => {
+            for (const wake of guideChanged) wake(guide);
+          },
+          reportError: (cause) => failures.push(cause),
+        });
+
+        const guideWhen = (ready: (guide: ReadingGuide) => boolean) =>
+          new Promise<ReadingGuide>((resolve) => {
+            const wake = (guide: ReadingGuide) => {
+              if (!ready(guide)) return;
+              guideChanged = guideChanged.filter((other) => other !== wake);
+              resolve(guide);
+            };
+
+            guideChanged.push(wake);
+          });
+
+        const writer = { agentAccountId: account.id, model: null, effort: null };
+        const writeGuide = async (again = false) => {
+          const written = guideWhen(({ status }) => status !== "running");
+
+          await guides.write({ item: target, writer, again });
+          const guide = await written;
+
+          await guides.stop(target);
+
+          return guide;
+        };
+
+        const outline = (id: string, ...sections: Array<[string, string | null]>) =>
+          fauxToolCall(
+            "submit_result",
+            { outline: sections.map(([title, keep]) => ({ title, keep })), section: null },
+            { id },
+          );
+
+        const section = (id: string, number: number, changes: ReadonlyArray<string>) =>
+          fauxToolCall(
+            "submit_result",
+            {
+              outline: null,
+              section: {
+                number,
+                text: `Text ${number}.`,
+                diagram: null,
+                changes: changes.map((file) => ({ path: file, startLine: 1, endLine: 1 })),
+              },
+            },
+            { id },
+          );
+
+        script(
+          act(section("too-early", 1, [])),
+          act(outline("outline", ["What this changes", null], ["The total", null])),
+          act(bash("guide-bash", "git log"), section("overview", 1, [])),
+          act(section("unknown", 2, ["src/other.js"])),
+          act(section("total", 2, ["src/total.js"])),
+        );
+
+        const guide = await writeGuide();
+
+        assert.equal(guide.status, "completed", guide.message ?? undefined);
+        assert.match(results.get("too-early")?.text ?? "", /submit the outline first/);
+        assert.match(results.get("outline")?.text ?? "", /write section 1, "What this changes"/);
+        assert.equal(results.get("outline")?.isError, false);
+        assert.equal(results.get("guide-bash")?.isError, true);
+        assert.match(results.get("unknown")?.text ?? "", /isn't one of the changed files/);
+        assert.deepEqual(requests.at(-1)?.tools.toSorted(), [
+          "find",
+          "grep",
+          "ls",
+          "read",
+          "submit_result",
+        ]);
+
+        assert.equal(
+          guide.sections[1]?.content?.changes[0]?.patch,
+          "@@ -1,1 +1,1 @@\n-export const total = 0;\n+export const total = (a, b) => a - b;",
+        );
+
+        assert.deepEqual(guide.unexplained, [{ path: "AGENTS.md", additions: 1, deletions: 1 }]);
+        assert.deepEqual(await guides.read(target), guide);
+        const before = requests.length;
+
+        assert.deepEqual(await guides.write({ item: target, writer, again: false }), guide);
+        assert.equal(requests.length, before, "a finished guide isn't written again");
+
+        const [overview, totals] = guide.sections;
+
+        assert.ok(overview && totals);
+        script(
+          act(
+            fauxToolCall("submit_result", { answer: "The code gives no reason." }, { id: "why" }),
+          ),
+        );
+
+        const answering = guideWhen(({ sections }) =>
+          sections.some(({ questions }) => questions.some(({ answer }) => answer !== null)),
+        );
+
+        await guides.ask({ item: target, sectionId: totals.id, question: " Why subtract? " });
+        const answered = await answering;
+
+        await guides.stop(target);
+        assert.match(requests.at(-1)?.prompt ?? "", /The user's question:\nWhy subtract\?/);
+        assert.deepEqual(
+          answered.sections[1]?.questions.map(({ text, answer }) => [text, answer]),
+          [["Why subtract?", "The code gives no reason."]],
+        );
+
+        await git("stash", "--quiet", "--include-untracked");
+        await git("checkout", "--quiet", "--detach", headCommit);
+        await writeFile(path.join(checkout, "src", "tax.js"), "export const tax = 2;\n");
+        await git("add", ".");
+        await git("commit", "--quiet", "-m", "Add tax");
+        const nextCommit = await git("rev-parse", "HEAD");
+
+        await git("push", "--quiet", "origin", "HEAD:refs/pull/12/head");
+        await git("checkout", "--quiet", "main");
+        await serve(nextCommit);
+        script(
+          act(outline("lost", ["What this changes", overview.id])),
+          act(outline("kept", ["Overview", overview.id], ["Total", totals.id], ["The tax", null])),
+          () => {
+            throw new Error("The model provider didn't answer.");
+          },
+        );
+
+        const partial = await writeGuide();
+
+        assert.equal(partial.status, "failed");
+        assert.match(partial.message ?? "", /The model provider didn't answer/);
+        assert.equal(failures.splice(0).length, 1);
+        assert.match(results.get("lost")?.text ?? "", /keep must hold each of these ids once/);
+        assert.equal(partial.headCommit, nextCommit);
+        assert.deepEqual(
+          partial.sections.map(({ id, title, content }) => [id, title, content !== null]),
+          [
+            [overview.id, "What this changes", true],
+            [totals.id, "The total", true],
+            [partial.sections[2]?.id, "The tax", false],
+          ],
+        );
+
+        assert.equal(partial.sections[1]?.questions.length, 1);
+        script(act(section("tax", 3, ["src/tax.js"])));
+        const whole = await writeGuide();
+
+        assert.equal(whole.status, "completed", whole.message ?? undefined);
+        assert.match(requests.at(-1)?.prompt ?? "", /Now write section 3, "The tax"/);
+        assert.deepEqual(whole.unexplained, [{ path: "AGENTS.md", additions: 1, deletions: 1 }]);
+
+        const paused = held();
+
+        script(paused.step);
+        await guides.write({ item: target, writer, again: true });
+        await paused.reached;
+        const halted = await guides.stop(target);
+
+        assert.equal(halted?.status, "stopped");
+        await database.saveReadingGuide(
+          "github:github.com/acme/app#12",
+          { ...whole, status: "running" },
+          true,
+        );
+
+        await guides.recover();
+        assert.equal((await guides.read(target))?.status, "failed");
+        await assert.rejects(readdir(path.join(dataDirectory, "guides")), { code: "ENOENT" });
+        await guides.close();
         assert.equal(pi.unanswered(), 0);
         assert.deepEqual(failures, []);
         waiting = [];

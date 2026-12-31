@@ -1,13 +1,14 @@
 import { mkdir, realpath, rm, writeFile } from "node:fs/promises";
 import { join, posix } from "node:path";
 
-import type { ForgeItemDetail } from "@chef/domain";
+import type { ForgeItemDetail, ForgeItemFile } from "@chef/domain";
 import { Effect } from "effect";
 
 import { baseRef } from "../forge/local-branch";
 import { RepositoryError } from "../projects/repositories";
 import { attempt, runPromise } from "../shared/errors";
 import { git, gitText, maxStatusBytes } from "../workspaces/git";
+import { changedFiles } from "./changed-files";
 
 const networkTimeout = 120_000;
 const localTimeout = 30_000;
@@ -20,6 +21,7 @@ export interface ReviewCheckout {
   readonly diff: string;
   readonly diffPath: string;
   readonly files: ReadonlySet<string>;
+  readonly changes: ReadonlyArray<ForgeItemFile>;
   readonly instructions: ReadonlyArray<{ readonly path: string; readonly text: string }>;
 }
 
@@ -156,7 +158,8 @@ export async function openReviewCheckout(
     );
 
   const diff = (await diffWith()).toString("utf8");
-  const changed = entries(await diffWith("--name-only", "-z"));
+  const changes = changedFiles(diff, entries(await diffWith("--name-status", "-z")));
+  const changed = changes.map((file) => file.path);
   const diffPath = join(directory, "change.diff");
 
   await writeFile(diffPath, diff, { mode: 0o600 });
@@ -167,6 +170,7 @@ export async function openReviewCheckout(
     diff,
     diffPath,
     files: new Set([...(await tracked(repositoryPath, headCommit, signal)), ...changed]),
+    changes,
     instructions: await baseInstructions(repositoryPath, base, changed, signal),
   };
 }

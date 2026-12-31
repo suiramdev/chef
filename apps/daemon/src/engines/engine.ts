@@ -173,7 +173,7 @@ export interface OpenSessionInput {
   readonly instructions?: string;
   readonly tools?: readonly string[];
   readonly schema?: AgentRequest["schema"];
-  readonly checkResult?: AgentRequest["checkResult"];
+  readonly onResult?: AgentRequest["onResult"];
   readonly onCompacting?: (compacting: boolean) => void;
 }
 

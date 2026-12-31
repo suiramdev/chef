@@ -1353,6 +1353,8 @@ export const AiFinding = Schema.Struct({
   state: AiFindingState,
   dismissedReason: Schema.NullOr(Schema.String),
   publishedAt: Schema.NullOr(Schema.String),
+  missionId: Schema.NullOr(MissionId),
+  resolvedIn: Schema.NullOr(Schema.String),
 });
 
 export type AiFinding = typeof AiFinding.Type;
@@ -1386,6 +1388,127 @@ export const AiReview = Schema.Struct({
 });
 
 export type AiReview = typeof AiReview.Type;
+
+export const guideSectionLimit = 16;
+export const guideQuestionLimit = 2000;
+
+export const GuideDiagramChange = Schema.Literals(["none", "added", "changed", "removed"]);
+
+export type GuideDiagramChange = typeof GuideDiagramChange.Type;
+
+const guideBoxFields = {
+  label: aiReviewText(60),
+  detail: Schema.NullOr(aiReviewText(100)),
+};
+
+const GuideBox = Schema.Struct(guideBoxFields);
+
+export const GuideDiagram = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("flow"),
+    title: aiReviewText(100),
+    nodes: Schema.Array(
+      Schema.Struct({ id: aiReviewText(40), ...guideBoxFields, change: GuideDiagramChange }),
+    ).check(Schema.isMinLength(2), Schema.isMaxLength(12)),
+    edges: Schema.Array(
+      Schema.Struct({
+        from: Schema.String,
+        to: Schema.String,
+        label: Schema.NullOr(aiReviewText(40)),
+      }),
+    ).check(Schema.isMinLength(1), Schema.isMaxLength(16)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("sequence"),
+    title: aiReviewText(100),
+    actors: Schema.Array(aiReviewText(40)).check(Schema.isMinLength(2), Schema.isMaxLength(6)),
+    messages: Schema.Array(
+      Schema.Struct({
+        from: Schema.String,
+        to: Schema.String,
+        text: aiReviewText(80),
+        change: GuideDiagramChange,
+      }),
+    ).check(Schema.isMinLength(1), Schema.isMaxLength(12)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("comparison"),
+    title: aiReviewText(100),
+    before: Schema.Array(GuideBox).check(Schema.isMinLength(1), Schema.isMaxLength(5)),
+    after: Schema.Array(GuideBox).check(Schema.isMinLength(1), Schema.isMaxLength(5)),
+  }),
+]).check(
+  Schema.makeFilter((diagram) => {
+    if (diagram.type === "comparison") return undefined;
+    const names = diagram.type === "flow" ? diagram.nodes.map(({ id }) => id) : diagram.actors;
+    const links = diagram.type === "flow" ? diagram.edges : diagram.messages;
+
+    if (new Set(names).size !== names.length)
+      return diagram.type === "flow" ? "each node needs its own id" : "each actor must be unique";
+
+    return links.every(({ from, to }) => names.includes(from) && names.includes(to))
+      ? undefined
+      : diagram.type === "flow"
+        ? "from and to must be the id of a node"
+        : "from and to must be one of the actors";
+  }),
+);
+
+export type GuideDiagram = typeof GuideDiagram.Type;
+
+export const GuideChange = Schema.Struct({
+  path: Schema.String,
+  originalPath: Schema.NullOr(Schema.String),
+  status: ForgeItemFile.fields.status,
+  patch: Schema.String,
+});
+
+export type GuideChange = typeof GuideChange.Type;
+
+export const GuideQuestion = Schema.Struct({
+  id: UUID,
+  text: Schema.String,
+  answer: Schema.NullOr(Schema.String),
+  error: Schema.NullOr(Schema.String),
+});
+
+export type GuideQuestion = typeof GuideQuestion.Type;
+
+export const GuideSection = Schema.Struct({
+  id: UUID,
+  title: Schema.String,
+  content: Schema.NullOr(
+    Schema.Struct({
+      text: Schema.String,
+      diagram: Schema.NullOr(GuideDiagram),
+      changes: Schema.Array(GuideChange),
+    }),
+  ),
+  questions: Schema.Array(GuideQuestion),
+});
+
+export type GuideSection = typeof GuideSection.Type;
+
+export const ReadingGuide = Schema.Struct({
+  id: UUID,
+  item: ForgeItemTarget,
+  writer: Schema.Struct({
+    agentAccountId: Schema.String,
+    model: Schema.NullOr(Schema.String),
+    effort: Schema.NullOr(EffortLevel),
+  }),
+  headCommit: Schema.String,
+  status: AiReviewStatus,
+  message: Schema.NullOr(Schema.String),
+  createdAt: Schema.String,
+  writtenAt: Schema.NullOr(Schema.String),
+  sections: Schema.Array(GuideSection),
+  unexplained: Schema.Array(
+    Schema.Struct({ path: Schema.String, additions: Schema.Int, deletions: Schema.Int }),
+  ),
+});
+
+export type ReadingGuide = typeof ReadingGuide.Type;
 
 export const ChangedFile = Schema.Struct({
   path: Schema.NonEmptyString,
@@ -1725,6 +1848,7 @@ export const GenerationKind = Schema.Literals([
   "cook-assistant",
   "prompt-suggestion",
   "ai-review",
+  "reading-guide",
 ]);
 
 export type GenerationKind = typeof GenerationKind.Type;
