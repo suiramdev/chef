@@ -5,6 +5,7 @@ import { expect, fn, screen, userEvent } from "storybook/test";
 import {
   NewMissionComposerView,
   NewMissionNote,
+  ProjectApprovals,
   ProjectOption,
   ProjectProblem,
   ProjectSelectView,
@@ -201,6 +202,39 @@ export const Notes: Story = {
         <NewMissionNote>API billing applies to this account.</NewMissionNote>
       </>
     ),
+  },
+};
+
+export const ProjectApprovalMode: Story = {
+  args: {
+    composer: (
+      <PromptComposerView
+        id="new-mission"
+        formLabel="New mission"
+        onSubmit={act}
+        editor={editor}
+        actions={
+          <>
+            <AttachButtonView disabled={false} onAttach={act} />
+            <ProjectApprovals mode="yolo" />
+          </>
+        }
+        end={<PromptSubmitView label="Start mission" />}
+        wave="idle"
+        dragging={false}
+        onPick={act}
+        hasRepositories={false}
+        suggesting={false}
+        rephraseAvailable={false}
+        status=""
+      />
+    ),
+  },
+  play: async ({ canvas }) => {
+    await userEvent.hover(canvas.getByText("Approvals: YOLO"));
+    await expect(
+      await screen.findByText(/Set by this project: agents never ask/),
+    ).toBeInTheDocument();
   },
 };
 

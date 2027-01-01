@@ -30,6 +30,9 @@ import {
   type MissionOrigin,
   nameList,
   type PendingHandOff,
+  projectApprovalMode,
+  projectMissionMode,
+  type ProjectModel,
   pullRequestWakeUpBatch,
   reactionRun,
   threadApprovalMode,
@@ -80,7 +83,7 @@ import type { Coalescing } from "./event-projector";
 import { decodeHeldRequest, encodeHeldRequest, type MessageCommand } from "./held-request";
 import { keptMentions } from "./kept-mentions";
 import type { LiveRun, ThreadCallbacks } from "./live-run";
-import { chosenModel, type MissionModel } from "./mission-model";
+import { chosenModel, type MissionModel, offeredProjectModel } from "./mission-model";
 import {
   chefAuthor,
   MissionReports,
@@ -184,6 +187,7 @@ type StartOrigin = {
   readonly parentMissionId?: string | null;
   readonly author?: Author;
   readonly startedFrom?: MissionOrigin | null;
+  readonly approvalFromProject?: boolean;
 };
 
 const emptyChat = { threadId: null, events: [], cursor: 0, watermark: 0, more: false } as const;
@@ -256,7 +260,9 @@ export class ThreadManager {
   }
 
   async start(command: StartMissionCommand, origin: StartOrigin = {}): Promise<Mission> {
-    const { type: _type, draftId: _draftId, ...requested } = command;
+    const { type: _type, draftId: _draftId, ...asked } = command;
+    const approvalMode = origin.startedFrom ? null : await this.approvalOf(command.projectId);
+    const requested = approvalMode === null ? asked : { ...asked, approvalMode };
     let started = false;
 
     try {
@@ -264,7 +270,10 @@ export class ThreadManager {
         "mission.start",
         { ...requested, startedBy: origin.startedFrom ?? { type: "user" } },
         async (input) => {
-          const mission = await this.startNow(input, origin);
+          const mission = await this.startNow(input, {
+            ...origin,
+            approvalFromProject: origin.approvalFromProject ?? approvalMode !== null,
+          });
 
           started = true;
 
@@ -279,9 +288,22 @@ export class ThreadManager {
     }
   }
 
+  private async approvalOf(projectId: string | null) {
+    if (projectId === null) return null;
+
+    return projectApprovalMode(
+      (await this.database.snapshot()).projects.find((item) => item.id === projectId),
+    );
+  }
+
   private async startNow(
     command: CheckedInput<"mission.start">,
-    { parentMissionId = null, author, startedFrom = null }: StartOrigin,
+    {
+      parentMissionId = null,
+      author,
+      startedFrom = null,
+      approvalFromProject = false,
+    }: StartOrigin,
   ): Promise<Mission> {
     const snapshot = await this.database.snapshot();
     const project =
@@ -319,6 +341,7 @@ export class ThreadManager {
       effort: command.effort,
       effortAuto: command.effortAuto ?? false,
       approvalMode: command.approvalMode,
+      approvalFromProject,
       workspaces: [],
       lastActivityAt: createdAt,
       lastReadAt: createdAt,
@@ -377,7 +400,7 @@ export class ThreadManager {
     return mission;
   }
 
-  // SAFETY: an agent starts a Mission through the same path as the user, in a worktree; from a Mission it takes its parent's agent account and settings, from an agent chat the owner agent's, then the account defaults. The snapshot broadcast is what start-mission sends after it.
+  // SAFETY: an agent starts a Mission through the same path as the user; from a Mission it takes its parent's agent account and settings, in a worktree, from an agent chat the owner agent's, then its Project's, then the account defaults. The snapshot broadcast is what start-mission sends after it.
   private async startFrom(
     from: MissionStarter,
     { prompt, projectId, subMission, owner, ...requested }: AgentMissionRequest,
@@ -403,7 +426,9 @@ export class ThreadManager {
 
     const target = projectId === undefined ? (parent?.projectId ?? null) : projectId;
 
-    if (target !== null && !snapshot.projects.some((item) => item.id === target))
+    const project = snapshot.projects.find((item) => item.id === target);
+
+    if (target !== null && !project)
       throw new ThreadError(`There is no Project with id ${target}.`, "project");
 
     const ownerBot =
@@ -413,6 +438,13 @@ export class ThreadManager {
         : owner === null
           ? null
           : this.namedOwner(snapshot.bots, owner);
+
+    const saved =
+      parent || requested.model !== undefined || (ownerBot?.model ?? null) !== null
+        ? null
+        : await this.projectModel(project?.missionDefaults?.model ?? null, ownerBot);
+
+    const projectApproval = projectApprovalMode(project);
 
     const inherited =
       parent && parentAccountId !== null
@@ -428,10 +460,11 @@ export class ThreadManager {
             model: null,
             effort: null,
             effortAuto: false,
+            ...saved,
             approvalMode:
               ownerBot?.approvalMode === "ask"
                 ? ("ask" as const)
-                : threadApprovalMode(await this.database.threadSettings()),
+                : (projectApproval ?? threadApprovalMode(await this.database.threadSettings())),
           };
 
     const settings = { ...inherited, ...(await this.chosenModel(inherited, ownerBot, requested)) };
@@ -441,7 +474,7 @@ export class ThreadManager {
         type: "start-mission",
         projectId: target,
         ...settings,
-        mode: "worktree",
+        mode: parent ? "worktree" : projectMissionMode(project),
         prompt,
         context: { mentions: [], attachmentIds: [] },
         ownerBotId: ownerBot?.id ?? null,
@@ -452,12 +485,37 @@ export class ThreadManager {
           from.type === "mission"
             ? { type: "mission", missionId: from.mission.id }
             : { type: "agent-chat", botId: from.botId },
+        approvalFromProject: parent
+          ? (parent.approvalFromProject ?? false)
+          : projectApproval !== null,
       },
     );
 
     await this.callbacks.snapshotChanged();
 
     return mission;
+  }
+
+  private async projectModel(saved: ProjectModel | null, owner: Bot | null) {
+    if (saved === null) return null;
+
+    const account = await this.accounts.resolve(saved.agentAccountId).catch((cause: unknown) => {
+      if (cause instanceof AgentAccountError) return null;
+
+      throw cause;
+    });
+
+    if (!account) return null;
+
+    const { models } = await this.database.agentAccountSettings(saved.agentAccountId);
+    const own = saved.effort === null && !saved.effortAuto ? (owner?.effort ?? null) : null;
+    const model = await offeredProjectModel(
+      account,
+      own ? { ...saved, effort: own } : saved,
+      models,
+    );
+
+    return model && { agentAccountId: saved.agentAccountId, ...model };
   }
 
   private async chosenModel(
@@ -1314,7 +1372,7 @@ export class ThreadManager {
         model: command.model,
         effort: command.effort,
         effortAuto: command.effortAuto ?? false,
-        approvalMode: command.approvalMode,
+        approvalMode: mission.approvalFromProject ? mission.approvalMode : command.approvalMode,
       },
       project,
       agent,
@@ -1621,6 +1679,7 @@ export class ThreadManager {
       effort: source.effort,
       effortAuto: source.effortAuto ?? false,
       approvalMode: source.approvalMode,
+      approvalFromProject: source.approvalFromProject ?? false,
       workspaces: [],
       lastActivityAt: createdAt,
       lastReadAt: createdAt,

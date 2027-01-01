@@ -88,6 +88,7 @@ import {
   Machine,
   MachineName,
   Project,
+  ProjectMissionDefaults,
   ProjectId,
   ProjectImage,
   ProjectName,
@@ -324,6 +325,11 @@ export const SnapshotCommand = Schema.Union([
     projectId: ProjectId,
     repositoryId: UUID,
     branch: Schema.NullOr(Schema.NonEmptyString),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("set-project-mission-defaults"),
+    projectId: ProjectId,
+    defaults: ProjectMissionDefaults,
   }),
   Schema.Struct({
     type: Schema.Literal("set-project-image"),
@@ -1506,6 +1512,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "attach-repositories": "admin",
   "relocate-repository": "admin",
   "set-repository-base-branch": "admin",
+  "set-project-mission-defaults": "admin",
   "set-project-image": "admin",
   "set-project-archived": "admin",
   "delete-project": "admin",

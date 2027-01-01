@@ -1,4 +1,6 @@
+import type { ApprovalMode } from "@chef/domain";
 import { Alert, AlertDescription, AlertTitle } from "@chef/ui/components/alert";
+import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
 import { InlineSelectTrigger } from "@chef/ui/components/inline-select";
 import {
@@ -9,6 +11,7 @@ import {
   SelectValue,
 } from "@chef/ui/components/select";
 import { LoadingText } from "@chef/ui/components/spinner";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconFolderAdd } from "@pixilui/icons/react/folder-add";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode, Ref } from "react";
@@ -74,6 +77,22 @@ export function ProjectSelectView({
         )}
       </SelectContent>
     </Select>
+  );
+}
+
+const approvalNotes: Record<ApprovalMode, { label: string; meaning: string }> = {
+  ask: { label: "Ask", meaning: "agents wait for your approval before they act" },
+  auto: { label: "Auto", meaning: "agents act without asking, except for risky actions" },
+  yolo: { label: "YOLO", meaning: "agents never ask, even for dangerous commands" },
+};
+
+export function ProjectApprovals({ mode }: { mode: ApprovalMode }) {
+  const { label, meaning } = approvalNotes[mode];
+
+  return (
+    <WithTooltip label={`Set by this project: ${meaning}.`}>
+      <Badge variant="secondary" tabIndex={0}>{`Approvals: ${label}`}</Badge>
+    </WithTooltip>
   );
 }
 

@@ -1,4 +1,10 @@
-import { type EffortLevel, type Mission, nameList } from "@chef/domain";
+import {
+  type AgentAccountSettings,
+  type EffortLevel,
+  type Mission,
+  nameList,
+  type ProjectModel,
+} from "@chef/domain";
 import { Option } from "effect";
 
 import type { ResolvedAgentAccount } from "../agents/accounts";
@@ -18,6 +24,26 @@ async function availableModels(account: ResolvedAgentAccount) {
 
     return model ? [model] : [];
   });
+}
+
+export async function offeredProjectModel(
+  account: ResolvedAgentAccount,
+  saved: ProjectModel,
+  preferences: AgentAccountSettings["models"],
+): Promise<MissionModel | null> {
+  if (preferences.some(({ id, enabled }) => id === saved.model && !enabled)) return null;
+
+  const found = (await availableModels(account)).find((item) => item.id === saved.model);
+
+  if (!found) return null;
+
+  return {
+    model: saved.model,
+    effort:
+      saved.effort !== null && found.effortLevels.includes(saved.effort) ? saved.effort : null,
+    effortAuto:
+      saved.effortAuto && found.effortLevels.length > 0 && (await account.pi.hasClassifier()),
+  };
 }
 
 async function modelOf(account: ResolvedAgentAccount, model: string) {

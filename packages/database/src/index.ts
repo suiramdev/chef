@@ -34,6 +34,7 @@ import {
   messageContext,
   Project,
   ProjectId,
+  ProjectMissionDefaults,
   RephraseSettings,
   ThreadSettings,
   RunUsage,
@@ -616,6 +617,7 @@ export interface Database {
     repositoryId: string,
     branch: Repository["baseBranch"],
   ): Promise<boolean>;
+  setProjectMissionDefaults(projectId: string, defaults: ProjectMissionDefaults): Promise<boolean>;
   setProjectImage(projectId: string, image: Project["image"]): Promise<boolean>;
   setProjectArchived(projectId: string, archived: boolean): Promise<boolean>;
   deleteProject(
@@ -1001,6 +1003,8 @@ const storedMcpServer = ({
 const decodeStoredCredentials = Schema.decodeUnknownSync(Schema.Array(StoredCredential));
 
 const StoredRepository = Schema.Struct({ ...Repository.fields, projectId: ProjectId });
+
+const ProjectMissionDefaultsJson = Schema.fromJsonString(ProjectMissionDefaults);
 
 const DraftContent = Draft.mapFields(Struct.pick(["title", "body"]));
 
@@ -2709,6 +2713,17 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`ALTER TABLE missions ADD COLUMN approval_yolo INTEGER NOT NULL DEFAULT 0
                 CHECK (approval_yolo IN (0, 1))`;
 
+            if (!missionColumns.includes("approval_from_project"))
+              yield* sql`ALTER TABLE missions ADD COLUMN approval_from_project INTEGER NOT NULL DEFAULT 0
+                CHECK (approval_from_project IN (0, 1))`;
+
+            const projectColumnsNow = (yield* sql<{
+              name: string;
+            }>`PRAGMA table_info(projects)`).map((column) => column.name);
+
+            if (!projectColumnsNow.includes("mission_defaults"))
+              yield* sql`ALTER TABLE projects ADD COLUMN mission_defaults TEXT`;
+
             // SAFETY: the Mission whose agent started this one. No foreign key: deleting the parent clears the column by hand, so its children stay as top-level Missions. Additive, nullable, idempotent and outside user_version, so a build without it ignores the column and it never competes for a version number with another branch.
             if (!missionColumns.includes("parent_mission_id"))
               yield* sql`ALTER TABLE missions ADD COLUMN parent_mission_id TEXT`;
@@ -3496,7 +3511,9 @@ export async function openDatabase(filename: string): Promise<Database> {
             name: string;
             image: string | null;
             archivedAt: string | null;
-          }>`SELECT id, name, image, archived_at AS archivedAt FROM projects ORDER BY name, id`;
+            missionDefaults: string | null;
+          }>`SELECT id, name, image, archived_at AS archivedAt, mission_defaults AS missionDefaults
+            FROM projects ORDER BY name, id`;
 
           const rows =
             yield* sql`SELECT id, project_id AS projectId, name, repository_path AS repositoryPath,
@@ -3544,6 +3561,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             effortAuto: number;
             approvalMode: string;
             approvalYolo: number;
+            approvalFromProject: number;
             lastActivityAt: string;
             lastReadAt: string | null;
             archivedAt: string | null;
@@ -3556,6 +3574,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             SELECT id, number, project_id AS projectId, name, mode, harness_id AS harnessId,
               agent_account_id AS agentAccountId, model, effort, effort_auto AS effortAuto,
               approval_mode AS approvalMode, approval_yolo AS approvalYolo,
+              approval_from_project AS approvalFromProject,
               last_activity_at AS lastActivityAt,
               last_read_at AS lastReadAt, archived_at AS archivedAt,
               parent_mission_id AS parentMissionId,
@@ -3685,6 +3704,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                   effortAuto,
                   approvalMode,
                   approvalYolo,
+                  approvalFromProject,
                   startedFromMissionId,
                   startedFromBotId,
                   watchPullRequests,
@@ -3699,6 +3719,7 @@ export async function openDatabase(filename: string): Promise<Database> {
                         ? { type: "agent-chat", botId: startedFromBotId }
                         : null,
                   effortAuto: effortAuto === 1,
+                  approvalFromProject: approvalFromProject === 1,
                   // SAFETY: the flag only widens a mission stored as auto; a build without YOLO that set it back to ask stays ask.
                   approvalMode:
                     approvalYolo === 1 && approvalMode === "auto" ? "yolo" : approvalMode,
@@ -3722,8 +3743,11 @@ export async function openDatabase(filename: string): Promise<Database> {
               })),
             ]),
             projects: Schema.decodeUnknownSync(Schema.Array(Project))(
-              projects.map((project) => ({
+              projects.map(({ missionDefaults, ...project }) => ({
                 ...project,
+                missionDefaults: Option.getOrUndefined(
+                  Schema.decodeUnknownOption(ProjectMissionDefaultsJson)(missionDefaults),
+                ),
                 repositories: byProject.get(project.id) ?? [],
               })),
             ),
@@ -4539,6 +4563,17 @@ export async function openDatabase(filename: string): Promise<Database> {
           return rows.length !== 0;
         }),
       ),
+    setProjectMissionDefaults: (projectId, defaults) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql`UPDATE projects
+            SET mission_defaults = ${Schema.encodeSync(ProjectMissionDefaultsJson)(defaults)}
+            WHERE id = ${projectId} RETURNING id`;
+
+          return rows.length !== 0;
+        }),
+      ),
     setProjectImage: (projectId, image) =>
       runtime.runPromise(
         Effect.gen(function* () {
@@ -4901,11 +4936,12 @@ export async function openDatabase(filename: string): Promise<Database> {
                 if (create) {
                   yield* sql`INSERT INTO missions
                 (id, project_id, name, mode, harness_id, agent_account_id, model, effort, effort_auto, approval_mode,
-                  approval_yolo, layout_json, last_activity_at, last_read_at, archived_at, parent_mission_id,
-                  owner_bot_id, started_from_mission_id, started_from_bot_id, number)
+                  approval_yolo, approval_from_project, layout_json, last_activity_at, last_read_at, archived_at,
+                  parent_mission_id, owner_bot_id, started_from_mission_id, started_from_bot_id, number)
               VALUES (${mission.id}, ${mission.projectId}, ${mission.name}, ${mission.mode}, ${mission.harnessId},
                 ${mission.agentAccountId}, ${mission.model}, ${mission.effort}, ${mission.effortAuto ? 1 : 0},
                 ${yolo ? "auto" : mission.approvalMode}, ${yolo ? 1 : 0},
+                ${mission.approvalFromProject ? 1 : 0},
                 ${legacyLayoutJson}, ${mission.lastActivityAt}, ${mission.lastReadAt},
                 ${mission.archivedAt}, ${mission.parentMissionId},
                 (SELECT id FROM bots WHERE id = ${mission.ownerBotId} AND archived_at IS NULL),
@@ -6112,11 +6148,12 @@ export async function openDatabase(filename: string): Promise<Database> {
 
                 yield* sql`INSERT INTO missions
                   (id, project_id, name, mode, harness_id, agent_account_id, model, effort, effort_auto, approval_mode,
-                    approval_yolo, layout_json, last_activity_at, last_read_at, archived_at, parent_mission_id,
-                    owner_bot_id, started_from_mission_id, started_from_bot_id, number)
+                    approval_yolo, approval_from_project, layout_json, last_activity_at, last_read_at, archived_at,
+                    parent_mission_id, owner_bot_id, started_from_mission_id, started_from_bot_id, number)
                   VALUES (${fork.id}, ${fork.projectId}, ${fork.name}, ${fork.mode}, ${fork.harnessId},
                     ${fork.agentAccountId}, ${fork.model}, ${fork.effort}, ${fork.effortAuto ? 1 : 0},
                     ${yolo ? "auto" : fork.approvalMode}, ${yolo ? 1 : 0},
+                    ${fork.approvalFromProject ? 1 : 0},
                     ${legacyLayoutJson}, ${fork.lastActivityAt}, ${fork.lastReadAt},
                     NULL, ${fork.parentMissionId},
                     (SELECT id FROM bots WHERE id = ${fork.ownerBotId} AND archived_at IS NULL),

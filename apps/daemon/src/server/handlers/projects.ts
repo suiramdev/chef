@@ -24,6 +24,7 @@ const types = [
   "attach-repositories",
   "relocate-repository",
   "set-repository-base-branch",
+  "set-project-mission-defaults",
   "set-project-image",
   "set-project-archived",
   "delete-project",
@@ -162,6 +163,13 @@ export const projectCommand: Handler<CommandOf<(typeof types)[number]>> = (
         return yield* Effect.fail(
           new RepositoryError("This repository is no longer in the project."),
         );
+    } else if (command.type === "set-project-mission-defaults") {
+      if (
+        !(yield* attempt(() =>
+          store.setProjectMissionDefaults(command.projectId, command.defaults),
+        ))
+      )
+        return yield* Effect.fail(new RepositoryError("This project no longer exists."));
     } else if (command.type === "set-project-image") {
       if (!(yield* attempt(() => store.setProjectImage(command.projectId, command.image))))
         return yield* Effect.fail(new RepositoryError("This project no longer exists."));

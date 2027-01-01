@@ -1,7 +1,12 @@
 import { defaultTraits, type ModelTraits } from "@chef/client-runtime/agent-models";
 import { pickHeadline } from "@chef/client-runtime/headline";
 import { sentValue } from "@chef/client-runtime/mentions";
-import { mentionedRepositoryId, threadApprovalMode } from "@chef/domain";
+import {
+  mentionedRepositoryId,
+  projectApprovalMode,
+  projectMissionMode,
+  threadApprovalMode,
+} from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { ComposerToasts } from "@chef/ui/components/composer";
 import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
@@ -11,7 +16,12 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { ProjectDrawer } from "../../../features/manage-project";
-import { ModelSelector, useAccountModels, usePlanLimit } from "../../../features/select-model";
+import {
+  ModelSelector,
+  useAccountModels,
+  usePlanLimit,
+  useProjectModel,
+} from "../../../features/select-model";
 import { useSetupStore } from "../../../features/setup";
 import {
   desktop,
@@ -37,6 +47,7 @@ import type { ComposerServer } from "../model/composer-server";
 import {
   NewMissionComposerView,
   NewMissionNote,
+  ProjectApprovals,
   ProjectOption,
   ProjectProblem,
   ProjectSelectView,
@@ -96,11 +107,11 @@ export function NewMissionComposer({
 
   const [chosenProjectId, setProjectId] = useState<string | null | undefined>(undefined);
   const projectId = chosenProjectId === undefined ? (initialProject?.id ?? null) : chosenProjectId;
-  const [agentAccountId, setAgentAccountId] = useState<string | null>(null);
+  const [ownAccountId, setAgentAccountId] = useState<string | null>(null);
   const [prompt, setPrompt] = useUnsent("new-mission", emptyComposerValue);
   const [draftId, setDraftId] = useState<string | null>(null);
   const [attachments, setAttachments] = useUnsent("new-mission:attachments", noAttachments);
-  const [mode, setMode] = useState<WorkspaceMode>("worktree");
+  const [chosenMode, setMode] = useState<WorkspaceMode | null>(null);
   const [baseBranches, setBaseBranches] = useState<Readonly<Record<string, string>>>({});
   const [existingBranches, setExistingBranches] = useState<Readonly<Record<string, string>>>({});
   const [busy, setBusy] = useState(false);
@@ -108,8 +119,26 @@ export function NewMissionComposer({
   const [error, setError] = useState<{ message: string; field: string }>();
   const project = projects.find((item) => item.id === projectId);
   const { accountStatuses, loadAccounts, refreshAccounts } = useEnvironmentStore();
-  const [model, setModel] = useState<string | null>(null);
-  const [traits, setTraits] = useState<ModelTraits>(defaultTraits);
+  const [ownModel, setModel] = useState<string | null>(null);
+  const [ownTraits, setTraits] = useState<ModelTraits>(defaultTraits);
+  const [modelPicked, setModelPicked] = useState(false);
+  const mode = chosenMode ?? projectMissionMode(project);
+  const projectApproval = projectApprovalMode(project);
+  const projectModel = project?.missionDefaults?.model ?? null;
+  const projectModelState = useProjectModel(modelPicked ? null : projectModel);
+  const missingModel =
+    projectModelState?.status === "unavailable" ? projectModelState.name : undefined;
+
+  const applied = projectModelState && missingModel === undefined ? projectModel : null;
+  const agentAccountId = applied?.agentAccountId ?? ownAccountId;
+  const model = applied?.model ?? ownModel;
+  const traits =
+    applied === null
+      ? ownTraits
+      : projectModelState?.status === "ready"
+        ? projectModelState.traits
+        : { effort: applied.effort, auto: applied.effortAuto };
+
   const [composedFor, setComposedFor] = useState(serverId);
   const [addProject] = useState(createSheetHandle);
   const openSetup = useSetupStore((state) => state.open);
@@ -120,6 +149,7 @@ export function NewMissionComposer({
     setAgentAccountId(null);
     setModel(null);
     setTraits(defaultTraits);
+    setModelPicked(false);
     setPrompt(serverIndependentValue);
     setAttachments([]);
     setDraftId(null);
@@ -153,7 +183,8 @@ export function NewMissionComposer({
   const selectedLoad = agentAccountId ? accountStatuses[agentAccountId] : undefined;
   const selectedStatus = selectedLoad?.status;
   const selectedLoading =
-    agentAccountId === null ? accountsLoading : (selectedLoad?.loading ?? false);
+    projectModelState?.status === "loading" ||
+    (agentAccountId === null ? accountsLoading : (selectedLoad?.loading ?? false));
 
   const providerPlace = server ? `on ${server.name}` : "in Settings → Models";
   const prerequisite =
@@ -216,7 +247,7 @@ export function NewMissionComposer({
     seeded.current = value;
     setPrompt(value);
     setExistingBranches(seededBranches ?? {});
-    setMode((mode) => (seededBranches ? "branch" : mode === "branch" ? "worktree" : mode));
+    setMode((mode) => (seededBranches ? "branch" : mode === "branch" ? null : mode));
     setAttachments([]);
     setError(undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -239,14 +270,14 @@ export function NewMissionComposer({
   }, [view, loadAccounts]);
 
   useEffect(() => {
-    if (agentAccountId !== null) return;
+    if (ownAccountId !== null) return;
     const initial =
       available.find(
         (account) => accountStatuses[account.id]?.status?.authentication === "ready",
       ) ?? (accountsLoading ? undefined : available[0]);
 
     if (initial) setAgentAccountId(initial.id);
-  }, [agentAccountId, accountsLoading, available, accountStatuses]);
+  }, [ownAccountId, accountsLoading, available, accountStatuses]);
 
   useEffect(() => {
     if (!busy && restoreField.current) {
@@ -256,11 +287,11 @@ export function NewMissionComposer({
   }, [busy, error]);
 
   useEffect(() => {
-    if (model !== null && catalog.loaded && !selectedModel?.enabled) {
+    if (modelPicked && model !== null && catalog.loaded && !selectedModel?.enabled) {
       setModel(null);
       setTraits(defaultTraits);
     }
-  }, [model, catalog.loaded, selectedModel?.enabled]);
+  }, [modelPicked, model, catalog.loaded, selectedModel?.enabled]);
 
   function changeProject(value: string | null) {
     if (value === projectId) return;
@@ -365,7 +396,8 @@ export function NewMissionComposer({
         effort: traits.effort,
         effortAuto: traits.auto && catalog.hasClassifier,
         approvalMode:
-          view.status === "ready" ? threadApprovalMode(view.snapshot.threadSettings) : "auto",
+          projectApproval ??
+          (view.status === "ready" ? threadApprovalMode(view.snapshot.threadSettings) : "auto"),
         baseBranches: mode === "worktree" ? chosen(baseBranches) : [],
         existingBranches: mode === "branch" ? chosen(existingBranches) : [],
       });
@@ -491,26 +523,30 @@ export function NewMissionComposer({
             error={error?.field === "prompt" ? error.message : undefined}
             autoFocus
             controls={
-              <ModelSelector
-                value={agentAccountId ? { agentAccountId, model } : null}
-                traits={traits}
-                onValueChange={(choice, _entry, nextTraits) => {
-                  setAgentAccountId(choice.agentAccountId);
-                  setModel(choice.model);
-                  setTraits(nextTraits);
-                  destination.hold();
-                  setError(undefined);
-                }}
-                placeholder={accountsLoading ? "Checking providers…" : "No available provider"}
-                disabled={busy || available.length === 0}
-                open={choosingModel}
-                onOpenChange={setChoosingModel}
-                triggerProps={{
-                  id: `${id}-account`,
-                  "aria-invalid": error?.field === "account",
-                  "aria-describedby": prerequisite ? `${id}-account-error` : undefined,
-                }}
-              />
+              <>
+                <ModelSelector
+                  value={agentAccountId ? { agentAccountId, model } : null}
+                  traits={traits}
+                  onValueChange={(choice, _entry, nextTraits) => {
+                    setAgentAccountId(choice.agentAccountId);
+                    setModel(choice.model);
+                    setTraits(nextTraits);
+                    setModelPicked(true);
+                    destination.hold();
+                    setError(undefined);
+                  }}
+                  placeholder={accountsLoading ? "Checking providers…" : "No available provider"}
+                  disabled={busy || available.length === 0}
+                  open={choosingModel}
+                  onOpenChange={setChoosingModel}
+                  triggerProps={{
+                    id: `${id}-account`,
+                    "aria-invalid": error?.field === "account",
+                    "aria-describedby": prerequisite ? `${id}-account-error` : undefined,
+                  }}
+                />
+                {projectApproval && <ProjectApprovals mode={projectApproval} />}
+              </>
             }
             submit={
               <>
@@ -530,6 +566,11 @@ export function NewMissionComposer({
           {project?.repositories.length === 0 && (
             <NewMissionNote>
               This Project has no repositories. Start without repository context.
+            </NewMissionNote>
+          )}
+          {missingModel !== undefined && (
+            <NewMissionNote>
+              {`This project's model, ${missingModel}, isn't available. The mission starts with the model shown above instead.`}
             </NewMissionNote>
           )}
           {prerequisite && !unreachable && (

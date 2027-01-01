@@ -70,16 +70,6 @@ export const ProjectImage = Schema.String.check(
   Schema.isMaxLength(Math.ceil((projectImageByteLimit * 4) / 3) + 32),
 );
 
-export const Project = Schema.Struct({
-  id: ProjectId,
-  name: Schema.String,
-  image: Schema.NullOr(ProjectImage),
-  archivedAt: Schema.NullOr(Schema.String),
-  repositories: Schema.Array(Repository),
-});
-
-export type Project = typeof Project.Type;
-
 export const MissionId = UUID;
 
 export const BotId = UUID;
@@ -437,6 +427,50 @@ export function strictestApprovalMode(left: ApprovalMode, right: ApprovalMode): 
   return ApprovalMode.literals.find((mode) => mode === left || mode === right) ?? "ask";
 }
 
+export const ProjectModel = Schema.Struct({
+  agentAccountId: UUID,
+  model: ModelId,
+  effort: Schema.NullOr(EffortLevel),
+  effortAuto: Schema.Boolean,
+});
+
+export type ProjectModel = typeof ProjectModel.Type;
+
+export const ProjectMissionDefaults = Schema.Struct({
+  model: Schema.NullOr(ProjectModel),
+  approvalMode: Schema.NullOr(ApprovalMode),
+  mode: Schema.NullOr(Schema.Literals(["worktree", "checkout"])),
+});
+
+export type ProjectMissionDefaults = typeof ProjectMissionDefaults.Type;
+
+export const noMissionDefaults: ProjectMissionDefaults = {
+  model: null,
+  approvalMode: null,
+  mode: null,
+};
+
+export const Project = Schema.Struct({
+  id: ProjectId,
+  name: Schema.String,
+  image: Schema.NullOr(ProjectImage),
+  archivedAt: Schema.NullOr(Schema.String),
+  repositories: Schema.Array(Repository),
+  missionDefaults: Schema.optional(ProjectMissionDefaults),
+});
+
+export type Project = typeof Project.Type;
+
+export function projectApprovalMode(project: Project | null | undefined): ApprovalMode | null {
+  return project?.missionDefaults?.approvalMode ?? null;
+}
+
+export function projectMissionMode(project: Project | null | undefined): "worktree" | "checkout" {
+  return project && project.repositories.length > 0
+    ? (project.missionDefaults?.mode ?? "worktree")
+    : "worktree";
+}
+
 export function threadGenerativeUi(settings: ThreadSettings): GenerativeUiMode {
   return settings.generativeUi ?? "when-asked";
 }
@@ -739,6 +773,7 @@ export const Mission = Schema.Struct({
   // SAFETY: Auto resolves to a concrete EffortLevel (or engine default) at run time via a classifier model; it sits beside effort so the stored level stays a real EffortLevel and the CHECK constraints never change. Absent decodes as false.
   effortAuto: Schema.optional(Schema.Boolean),
   approvalMode: ApprovalMode,
+  approvalFromProject: Schema.optional(Schema.Boolean),
   name: Schema.NonEmptyString,
   mode: Schema.Literals(["worktree", "checkout"]),
   workspaces: Schema.Array(MissionWorkspace),

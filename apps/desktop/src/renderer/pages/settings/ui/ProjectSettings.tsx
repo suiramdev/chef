@@ -7,6 +7,7 @@ import { ProjectDrawer } from "../../../features/manage-project";
 import { desktop, useDesktopState } from "../../../shared/api";
 import { remoteLabel, repositorySummary } from "../lib/repositories";
 import { BaseBranchSetting } from "./BaseBranchSetting";
+import { NewMissionSettings } from "./NewMissionSettings";
 import { ProjectMenu, setProjectArchived } from "./ProjectActions";
 import {
   AddRepositoryButton,
@@ -68,6 +69,13 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
       }
       menu={<ProjectMenu project={project} />}
       onRestore={() => void setProjectArchived(project, false)}
+      missionDefaults={
+        <NewMissionSettings
+          key={project.id}
+          project={project}
+          threadSettings={view.snapshot.threadSettings}
+        />
+      }
     >
       {project.repositories.length > 0 &&
         project.repositories.map((repository) => (

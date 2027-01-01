@@ -108,6 +108,7 @@ export function ProjectSettingsView({
   addRepository,
   menu,
   onRestore,
+  missionDefaults,
   children,
 }: {
   name: string;
@@ -119,6 +120,7 @@ export function ProjectSettingsView({
   addRepository: ReactNode;
   menu: ReactNode;
   onRestore(): void;
+  missionDefaults?: ReactNode;
   children?: ReactNode;
 }) {
   return (
@@ -176,6 +178,7 @@ export function ProjectSettingsView({
           </SettingsCard>
         )}
       </SettingsSection>
+      {missionDefaults}
     </SettingsPage>
   );
 }
