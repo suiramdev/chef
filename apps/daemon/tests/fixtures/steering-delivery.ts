@@ -7,29 +7,29 @@ import path from "node:path";
 import { openDatabase } from "@chef/database";
 import type { Author, Mission, ThreadEvent } from "@chef/domain";
 import type { SendMessageCommand } from "@chef/protocol";
-import {
-  fauxAssistantMessage,
-  fauxText,
-  fauxToolCall,
-  type FauxResponseStep,
-  type Message,
-} from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 
 import { LiveSessions } from "../../src/agents/live-sessions";
-import { steeringGuidance } from "../../src/engines/pi/chef-tools";
+import { steeringGuidance } from "../../src/engines/adapter/tools/chef-tools";
 import { attempt, runPromise } from "../../src/shared/errors";
 import {
   Threads,
   createPantry,
-  fauxModel,
+  fakeModel,
   held,
   isolate,
-  piAccounts,
+  agentAccounts,
   reply,
   said,
-  scriptedPi,
-} from "../controlled-pi";
+  scriptedAgent,
+} from "../controlled-agent";
+import {
+  assistantMessage,
+  text,
+  toolCall,
+  type ModelStep,
+  type Message,
+} from "../fake-agent/model";
 
 type MessageStart = Extract<ThreadEvent, { type: "message-start" }>;
 
@@ -40,10 +40,10 @@ class SteerlessSessions extends LiveSessions {
 }
 
 const gated = (gate: string) =>
-  fauxAssistantMessage(
+  assistantMessage(
     [
-      fauxText("Using npm."),
-      fauxToolCall("bash", { command: `while [ ! -e '${gate}' ]; do sleep 0.02; done` }),
+      text("Using npm."),
+      toolCall("bash", { command: `while [ ! -e '${gate}' ]; do sleep 0.02; done` }),
     ],
     { stopReason: "toolUse" },
   );
@@ -51,7 +51,7 @@ const gated = (gate: string) =>
 const systemPrompts: string[] = [];
 
 const observed =
-  (seen: Message[][], text: string): FauxResponseStep =>
+  (seen: Message[][], text: string): ModelStep =>
   (context) => {
     seen.push(structuredClone(context.messages));
     systemPrompts.push(JSON.stringify(context.messages.filter((entry) => entry.role === "system")));
@@ -77,8 +77,13 @@ await runPromise(
         await runPromise(
           attempt(async () => {
             const projectId = await database.createProject("Pantry", [repository]);
-            const pi = scriptedPi();
-            const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
+            const agent = scriptedAgent();
+            const { accounts, agentAccountId } = await agentAccounts(
+              database,
+              dataDirectory,
+              agent,
+            );
+
             const threads = new Threads(database, dataDirectory, accounts);
 
             await database.createBot({
@@ -89,7 +94,7 @@ await runPromise(
               instructions: "You plate dishes.",
               image: null,
               avatar: null,
-              harnessId: "pi",
+              harnessId: "chef",
               agentAccountId,
               model: null,
               effort: null,
@@ -111,7 +116,7 @@ await runPromise(
                 projectId,
                 name,
                 mode: "checkout",
-                harnessId: "pi",
+                harnessId: "chef",
                 agentAccountId,
                 model: null,
                 effort: null,
@@ -146,7 +151,7 @@ await runPromise(
               type: "send-message",
               missionId: mission.id,
               prompt,
-              model: fauxModel,
+              model: fakeModel,
               effort: null,
               approvalMode: "auto",
               context: { mentions: [], attachmentIds: [] },
@@ -186,7 +191,7 @@ await runPromise(
               context: { mentions: [], attachmentIds: [] },
             };
 
-            pi.script(
+            agent.script(
               gated(kitchenGate),
               observed(kitchenSeen, "Switched to pnpm."),
               observed(kitchenSeen, "Blue dish it is."),
@@ -230,7 +235,7 @@ await runPromise(
                 said(context.findLast((entry) => entry.role === "user")),
               ),
               ["Use pnpm.", "@Sous plate it on the blue dish.", "Then write the changelog."],
-              "Pi got each message, the one that names an agent and the one from an agent included.",
+              "Chef got each message, the one that names an agent and the one from an agent included.",
             );
 
             assert.ok(
@@ -243,7 +248,7 @@ await runPromise(
             const larder = await missionWithFinishedRun("Larder");
             const larderGate = path.join(directory, "larder-gate");
 
-            pi.script(gated(larderGate), reply("Built and tested."));
+            agent.script(gated(larderGate), reply("Built and tested."));
             assert.equal(await threads.manager.send(message(larder, "Build it.")), "started");
             assert.ok(
               ["steered", "held"].includes(
@@ -264,7 +269,7 @@ await runPromise(
             const scullery = await missionWithFinishedRun("Scullery");
             const sculleryGate = path.join(directory, "scullery-gate");
 
-            pi.script(
+            agent.script(
               gated(sculleryGate),
               reply("Installed."),
               reply("Tested."),
@@ -309,7 +314,7 @@ await runPromise(
             const pantry = await missionWithFinishedRun("Pantry");
             const stopped = held();
 
-            pi.script(stopped.step, reply("Picked up after the stop."));
+            agent.script(stopped.step, reply("Picked up after the stop."));
             assert.equal(await steerless.manager.send(message(pantry, "Keep cooking.")), "started");
             await stopped.reached;
             assert.equal(await steerless.manager.send(message(pantry, "After the stop.")), "held");
@@ -325,7 +330,7 @@ await runPromise(
             const cellar = await missionWithFinishedRun("Cellar");
             const interrupted = held();
 
-            pi.script(interrupted.step);
+            agent.script(interrupted.step);
             assert.equal(
               await steerless.manager.send(message(cellar, "Stock the shelves.")),
               "started",
@@ -340,7 +345,7 @@ await runPromise(
 
             const restarted = new Threads(database, dataDirectory, accounts);
 
-            pi.script(reply("Labelled after the restart."));
+            agent.script(reply("Labelled after the restart."));
             await restarted.manager.recover();
             await restarted.until(() => restarted.outcomes(cellar.id).length === 1);
 
@@ -348,7 +353,7 @@ await runPromise(
             assert.deepEqual(restarted.userPrompts(cellar.id), ["Label the jars."]);
             assert.deepEqual(await restarted.held(cellar.id), []);
 
-            assert.equal(pi.unanswered(), 0);
+            assert.equal(agent.unanswered(), 0);
             assert.deepEqual(threads.failures, []);
             assert.deepEqual(steerless.failures, []);
             assert.deepEqual(restarted.failures, []);

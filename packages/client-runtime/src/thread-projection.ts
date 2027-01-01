@@ -187,7 +187,7 @@ export type ConnectionLoss = { message: string | null; resuming: boolean };
 
 type ApprovalRequested = Extract<ThreadEvent, { type: "approval-requested" }>;
 
-type Asker = AgentReference | "pi" | "current-owner";
+type Asker = AgentReference | "assistant" | "current-owner";
 
 type Approval = ApprovalRequested & { readonly asker: Asker };
 
@@ -1026,7 +1026,7 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
       case "owner-changed":
         if (event.changedMissionId === event.missionId)
           for (const runId of seenRuns)
-            if (!formerOwners.has(runId)) formerOwners.set(runId, event.from ?? "pi");
+            if (!formerOwners.has(runId)) formerOwners.set(runId, event.from ?? "assistant");
 
         entries.push({
           kind: "owner-changed",

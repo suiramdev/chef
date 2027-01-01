@@ -10,6 +10,8 @@ import type { GenerationUsageKind } from "@chef/database";
 import type { RunUsage } from "@chef/domain";
 import { Effect } from "effect";
 
+import { adapterDriver } from "../src/engines/adapter/driver";
+import { AdapterRuntime } from "../src/engines/adapter/runtime";
 import {
   EngineTurnFailed,
   EngineUnavailable,
@@ -17,8 +19,6 @@ import {
   type GenerateInput,
   type GenerationProgress,
 } from "../src/engines/engine";
-import { piDriver } from "../src/engines/pi/driver";
-import { PiRuntime } from "../src/engines/pi/runtime";
 import { commitMessageRequests } from "../src/generation/commit-message";
 import { cookAssistantRequests } from "../src/generation/cook-assistant";
 import { draftRequests } from "../src/generation/draft-assistant";
@@ -33,8 +33,8 @@ const dataDirectory = await realpath(await mkdtemp(path.join(tmpdir(), "chef-gen
 
 afterAll(() => rm(dataDirectory, { recursive: true, force: true }));
 
-// SAFETY: the fake engine never opens the Pi runtime, so neither credential store is read.
-const pi = new PiRuntime({
+// SAFETY: the fake engine never opens the runtime, so the secret store is read.
+const runtime = new AdapterRuntime({
   dataDirectory,
   database: noProviderAccounts,
   secrets: new SecretStore({
@@ -54,7 +54,7 @@ const report: RunUsage = {
 
 function fakeEngines(generate: EngineDriver["generate"]) {
   const driver: EngineDriver = {
-    ...piDriver,
+    ...adapterDriver,
     displayName: "Fake engine",
     generate,
     openSession: () => Effect.die("One-shot generations never open a session."),
@@ -80,7 +80,7 @@ const completing = (input: GenerateInput) =>
 
 function generation(signal = new AbortController().signal) {
   return {
-    agent: { account: { harnessId: "pi" }, pi, environment: {} },
+    agent: { account: { harnessId: "chef" }, runtime, environment: {} },
     model: null,
     effort: null,
     cwd: "/",
@@ -156,11 +156,11 @@ describe("one-shot generation helper", () => {
   });
 
   test("engine errors reject with the historical plain errors and turn failures with their cause", async () => {
-    const cause = new ThreadError("Pi returned an error.");
+    const cause = new ThreadError("Codex returned an error.");
     const outcomes = await Promise.all(
       [
         new EngineUnavailable({
-          message: "Pi is not installed in PATH or its usual local installation directories.",
+          message: "Codex is not installed in PATH or its usual local installation directories.",
         }),
         new EngineTurnFailed({ cause }),
       ].map((error) =>
@@ -175,7 +175,7 @@ describe("one-shot generation helper", () => {
     );
 
     expect(outcomes[0]).toEqual(
-      new Error("Pi is not installed in PATH or its usual local installation directories."),
+      new Error("Codex is not installed in PATH or its usual local installation directories."),
     );
 
     expect(outcomes[0] instanceof Error && outcomes[0].constructor).toBe(Error);
@@ -292,7 +292,7 @@ describe("generation requests", () => {
     const typed = new TypeError("Unexpected.");
 
     const outcomes = await Promise.all(
-      [new Error("Pi has no model provider configured."), new Error(""), own, typed].map(
+      [new Error("Codex has no model provider configured."), new Error(""), own, typed].map(
         (error, index) =>
           requests
             .run(String(index), async () => {
@@ -303,7 +303,7 @@ describe("generation requests", () => {
     );
 
     expect(outcomes).toEqual([
-      new ThreadError("Pi has no model provider configured."),
+      new ThreadError("Codex has no model provider configured."),
       new ThreadError("Couldn't generate. Try again."),
       own,
       typed,

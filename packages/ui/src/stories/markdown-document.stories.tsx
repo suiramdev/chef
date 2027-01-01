@@ -146,7 +146,7 @@ const harnesses = `## Harnesses
 
 | Harness | Id | Priority |
 | --- | --- | --- |
-| Pi | \`pi\` | existing |
+| Claude Code | \`claude\` | existing |
 | Codex | \`codex\` | P0 |`;
 
 export const Document: Story = {
@@ -169,7 +169,7 @@ export const Table: Story = {
 
     await waitFor(() =>
       expect(canvas.getByLabelText("Markdown")).toHaveTextContent(
-        "| Harness | Id | Priority | | --- | --- | --- | | Pi | `pi` | existing | | Codex | `codex` | P0 | | Amp | | |",
+        "| Harness | Id | Priority | | --- | --- | --- | | Claude Code | `claude` | existing | | Codex | `codex` | P0 | | Amp | | |",
       ),
     );
   },

@@ -9,7 +9,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 import { WebSocketServer } from "ws";
 
-import { piFixtureModel, withPiDesktop } from "./pi-fixture";
+import { fixtureModel, withModelDesktop } from "./model-fixture";
 import {
   createRepository,
   freePort,
@@ -177,11 +177,11 @@ async function incompatibleServer(port: number) {
 test("a mission starts on the server picked in the composer, in one of that server's projects", async () => {
   test.setTimeout(300_000);
 
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const kitchenDirectory = path.join(desktop.directory, "kitchen");
     const atticDirectory = path.join(desktop.directory, "attic");
-    const kitchen = await standaloneServer(kitchenDirectory, pi.server);
-    const attic = await standaloneServer(atticDirectory, pi.server);
+    const kitchen = await standaloneServer(kitchenDirectory, fixture.server);
+    const attic = await standaloneServer(atticDirectory, fixture.server);
     const host = await gitHost(path.join(desktop.directory, "host"));
     const capture = async (name: string) => {
       if (screenshots) await desktop.screenshot(path.join(screenshots, `${name}.png`));
@@ -193,7 +193,7 @@ test("a mission starts on the server picked in the composer, in one of that serv
       await kitchen.start();
       await attic.start();
       const larder = await remoteProject(kitchen, kitchenDirectory, "Larder");
-      const { window } = await pi.launch();
+      const { window } = await fixture.launch();
 
       await window.emulateMedia({ reducedMotion: "reduce" });
       await desktop.resize(1280, 800);
@@ -287,11 +287,11 @@ test("a mission starts on the server picked in the composer, in one of that serv
       const models = window.getByRole("dialog", { name: "Choose model", exact: true });
 
       await expect(
-        models.getByRole("option", { name: new RegExp(`^${piFixtureModel.name}`) }).first(),
+        models.getByRole("option", { name: new RegExp(`^${fixtureModel.name}`) }).first(),
       ).toBeVisible();
 
       await models
-        .getByRole("option", { name: new RegExp(`^${piFixtureModel.name}`) })
+        .getByRole("option", { name: new RegExp(`^${fixtureModel.name}`) })
         .first()
         .click();
 

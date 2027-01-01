@@ -5,23 +5,23 @@ import path from "node:path";
 
 import { openDatabase } from "@chef/database";
 import type { Mission, ThreadEvent } from "@chef/domain";
-import { type Context, contentText, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 
 import { Bots } from "../../src/agents/bots";
 import { attempt, runPromise } from "../../src/shared/errors";
 import {
   act,
-  fauxModel,
+  fakeModel,
   isolate,
-  piAccounts,
+  agentAccounts,
   reply,
-  routeScriptedSteps,
+  scriptedAgent,
   said,
   terminal,
   Threads,
   type RunStatus,
-} from "../controlled-pi";
+} from "../controlled-agent";
+import { type ModelContext, contentText, toolCall } from "../fake-agent/model";
 import { starterAgents } from "./starter-agents";
 
 type Args = {
@@ -50,11 +50,11 @@ type Sent = {
   readonly reasoning: string | null;
 };
 
-const strong = "faux/m2";
+const strong = "opencode/m2";
 
 const reviewerInstructions = "Always sign off as the pantry reviewer.";
 
-const systemOf = (context: Context) => {
+const systemOf = (context: ModelContext) => {
   const sections = new Map<string, string | null>();
 
   for (const message of context.messages)
@@ -64,13 +64,13 @@ const systemOf = (context: Context) => {
   return JSON.stringify([...sections.values()]);
 };
 
-const speakerOf = (context: Context) =>
-  ["Dev", "Reviewer"].find((name) => systemOf(context).includes(`You are ${name}, `)) ?? "Pi";
+const speakerOf = (context: ModelContext) =>
+  ["Dev", "Reviewer"].find((name) => systemOf(context).includes(`You are ${name}, `)) ?? "Chef";
 
-const promptOf = (context: Context) =>
+const promptOf = (context: ModelContext) =>
   said(context.messages.findLast((message) => message.role === "user"));
 
-const toolResults = (context: Context) =>
+const toolResults = (context: ModelContext) =>
   context.messages
     .slice(context.messages.findLastIndex((message) => message.role === "user"))
     .flatMap((message): Array<readonly [string, Result]> =>
@@ -110,17 +110,11 @@ await runPromise(
         const requests = new Map<string, Sent>();
         const instructed = new Set<string>();
 
-        const faux = fauxProvider({
-          provider: "faux",
-          models: [{ id: "m1" }, { id: "m2", reasoning: true }],
-          tokenSize: { min: 100_000, max: 100_000 },
-        });
-
-        const route = (context: Context) => {
+        const route = (context: ModelContext) => {
           const prompt = promptOf(context);
           const turn = turns.find((item) => prompt.includes(item.prompt));
 
-          assert.ok(turn, `Pi answered a scripted turn, not ${prompt.slice(0, 200)}`);
+          assert.ok(turn, `Chef answered a scripted turn, not ${prompt.slice(0, 200)}`);
 
           const answered = toolResults(context);
 
@@ -130,38 +124,32 @@ await runPromise(
 
           assert.ok(next || turn.done !== null, "a hand-off ends its turn");
 
-          return next
-            ? act(fauxToolCall(next[1], next[2], { id: next[0] }))
-            : reply(turn.done ?? "");
+          return next ? act(toolCall(next[1], next[2], { id: next[0] })) : reply(turn.done ?? "");
         };
 
-        const pi = {
-          provider: faux.provider,
-          ...routeScriptedSteps(faux, (context, options, _state, model) => {
-            const turn = turns.find((item) => promptOf(context).includes(item.prompt));
+        const agent = scriptedAgent(undefined, undefined, (context, options, _state, model) => {
+          const turn = turns.find((item) => promptOf(context).includes(item.prompt));
 
-            if (turn && systemOf(context).includes(reviewerInstructions))
-              instructed.add(turn.prompt);
+          if (turn && systemOf(context).includes(reviewerInstructions)) instructed.add(turn.prompt);
 
-            if (turn && !requests.has(turn.prompt))
-              requests.set(turn.prompt, {
-                speaker: speakerOf(context),
-                model: `${model.provider}/${model.id}`,
-                reasoning: options?.reasoning ?? null,
-              });
-          }),
-        };
+          if (turn && !requests.has(turn.prompt))
+            requests.set(turn.prompt, {
+              speaker: speakerOf(context),
+              model: `${model.provider}/${model.id}`,
+              reasoning: options?.reasoning ?? null,
+            });
+        });
 
         const script = (...added: Turn[]) => {
           turns.push(...added);
-          pi.script(
+          agent.script(
             ...added.flatMap((turn) =>
               Array.from({ length: turn.calls.length + (turn.done === null ? 0 : 1) }, () => route),
             ),
           );
         };
 
-        const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
+        const { accounts, agentAccountId } = await agentAccounts(database, dataDirectory, agent);
         const threads = new Threads(database, dataDirectory, accounts, {
           reportTiming: { groupingMs: 3_600_000, waitingMs: 3_600_000 },
         });
@@ -240,7 +228,7 @@ await runPromise(
               [
                 "unknown-model",
                 "create_mission",
-                { prompt: "Never.", projectId, model: "faux/m9" },
+                { prompt: "Never.", projectId, model: "opencode/m9" },
               ],
               ["bare-model", "create_mission", { prompt: "Never.", projectId, model: "m2" }],
               ["no-levels", "create_mission", { prompt: "Never.", projectId, effort: "high" }],
@@ -327,15 +315,15 @@ await runPromise(
 
           assert.deepEqual(
             requests.get(prompts.both),
-            { speaker: "Pi", model: strong, reasoning: "medium" },
+            { speaker: "Chef", model: strong, reasoning: "medium" },
             "model and effort apply to a Mission with no agent",
           );
 
-          refused("unknown-model", /faux\/m9 isn't available.*faux\/m1.*faux\/m2/);
-          refused("bare-model", /m2 isn't available.*faux\/m1.*faux\/m2/);
-          refused("no-levels", new RegExp(`${fauxModel} has no effort levels`));
-          refused("unsupported", /faux\/m2 doesn't support max effort.*off.*high/);
-          refused("auto", /Auto effort needs a classifier model/);
+          refused("unknown-model", /opencode\/m9 isn't available.*opencode\/m1.*opencode\/m2/);
+          refused("bare-model", /m2 isn't available.*opencode\/m1.*opencode\/m2/);
+          refused("no-levels", new RegExp(`${fakeModel} has no effort levels`));
+          refused("unsupported", /opencode\/m2 doesn't support max effort.*low.*high/);
+          refused("auto", /Auto effort needs a small model/);
           refused("bad-effort", /extreme|effort/);
           assert.equal((await missions()).length, 4, "the refused calls started nothing");
         }
@@ -346,11 +334,11 @@ await runPromise(
             prompt: "Plan the hinge work.",
             calls: [
               ["parent-effort", "create_mission", { prompt: prompts.effort, effort: "high" }],
-              ["parent-model", "create_mission", { prompt: prompts.model, model: fauxModel }],
+              ["parent-model", "create_mission", { prompt: prompts.model, model: fakeModel }],
               [
                 "parent-no-levels",
                 "create_mission",
-                { prompt: "Never.", model: fauxModel, effort: "low" },
+                { prompt: "Never.", model: fakeModel, effort: "low" },
               ],
             ],
             done: "Planned.",
@@ -389,12 +377,12 @@ await runPromise(
           assert.deepEqual(requests.get(prompts.effort)?.reasoning, "high");
           assert.deepEqual(
             settings(model),
-            { ownerBotId: dev.id, model: fauxModel, effort: null, effortAuto: false },
+            { ownerBotId: dev.id, model: fakeModel, effort: null, effortAuto: false },
             "model alone drops the parent's effort for the model's default",
           );
 
-          assert.equal(requests.get(prompts.model)?.model, fauxModel);
-          refused("parent-no-levels", new RegExp(`${fauxModel} has no effort levels`));
+          assert.equal(requests.get(prompts.model)?.model, fakeModel);
+          refused("parent-no-levels", new RegExp(`${fakeModel} has no effort levels`));
           assert.equal((await missions()).length, before + 3);
         }
 
@@ -405,7 +393,11 @@ await runPromise(
             prompt: "Sort the shelves.",
             calls: [
               ["hand-unsupported", "hand_off_mission", { agent: "Reviewer", note, effort: "max" }],
-              ["hand-unknown", "hand_off_mission", { agent: "Reviewer", note, model: "faux/m9" }],
+              [
+                "hand-unknown",
+                "hand_off_mission",
+                { agent: "Reviewer", note, model: "opencode/m9" },
+              ],
               ["hand-effort", "hand_off_mission", { agent: "Reviewer", note, effort: "high" }],
             ],
             done: null,
@@ -414,7 +406,7 @@ await runPromise(
           const reviewerTurn: Turn = {
             prompt: note,
             calls: [
-              ["hand-model", "hand_off_mission", { agent: "Dev", note: back, model: fauxModel }],
+              ["hand-model", "hand_off_mission", { agent: "Dev", note: back, model: fakeModel }],
             ],
             done: null,
           };
@@ -445,8 +437,8 @@ await runPromise(
                 event.status === "completed",
             )?.output ?? "";
 
-          refused("hand-unsupported", /faux\/m2 doesn't support max effort/);
-          refused("hand-unknown", /faux\/m9 isn't available/);
+          refused("hand-unsupported", /opencode\/m2 doesn't support max effort/);
+          refused("hand-unknown", /opencode\/m9 isn't available/);
           assert.match(handedOff("hand-effort"), /at high effort from now on/);
           assert.match(handedOff("hand-model"), /^Dev owns /);
 
@@ -473,19 +465,19 @@ await runPromise(
 
           assert.deepEqual(
             [requests.get(back)?.speaker, requests.get(back)?.model, requests.get(back)?.reasoning],
-            ["Dev", fauxModel, null],
+            ["Dev", fakeModel, null],
             "a handed-off model replaces the Mission's effort with the model's default",
           );
 
           assert.deepEqual(settings(await byId(mission.id)), {
             ownerBotId: dev.id,
-            model: fauxModel,
+            model: fakeModel,
             effort: null,
             effortAuto: false,
           });
         }
 
-        assert.equal(pi.unanswered(), 0);
+        assert.equal(agent.unanswered(), 0);
         await threads.manager.close();
         await database.close();
 

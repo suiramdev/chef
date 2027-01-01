@@ -6,18 +6,18 @@ import type { Command, Reply } from "@chef/protocol";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { openFooterLink } from "./desktop-fixture";
-import { chooseEffort, piAccount, piFixtureModel, withPiDesktop } from "./pi-fixture";
+import { chooseEffort, chefAccount, fixtureModel, withModelDesktop } from "./model-fixture";
 import {
   images,
   isResumed,
   lastUserText,
-  type PiModelDefinition,
-  type PiModelRequest,
-  type PiModelServer,
-} from "./pi-model-server";
+  type ModelDefinition,
+  type ModelRequest,
+  type ModelServer,
+} from "./model-server";
 
-const haiku: PiModelDefinition = { id: "fixture-haiku", name: "Fixture Haiku" };
-const models = [piFixtureModel, haiku];
+const haiku: ModelDefinition = { id: "fixture-haiku", name: "Fixture Haiku" };
+const models = [fixtureModel, haiku];
 
 function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
@@ -44,7 +44,7 @@ async function completedRuns(window: Page, missionId: string) {
   }
 }
 
-function sent(server: PiModelServer, ...prompts: string[]) {
+function sent(server: ModelServer, ...prompts: string[]) {
   return server
     .conversationRequests()
     .filter((item) => prompts.some((prompt) => lastUserText(item).includes(prompt)))
@@ -71,9 +71,9 @@ async function openModelSettings(window: Page, page: keyof typeof modelPages) {
 
 test("Provider model settings reach the next Run and survive restart", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(
-    async (desktop, pi) => {
-      let { window } = await pi.launch();
+  await withModelDesktop(
+    async (desktop, fixture) => {
+      let { window } = await fixture.launch();
 
       await window.emulateMedia({ reducedMotion: "reduce" });
       await openModelSettings(window, "available");
@@ -83,7 +83,7 @@ test("Provider model settings reach the next Run and survive restart", async () 
         exact: true,
       });
 
-      await expect(settings.getByText("fixture/fixture-opus", { exact: true })).toBeVisible({
+      await expect(settings.getByText("opencode/fixture-opus", { exact: true })).toBeVisible({
         timeout: 20_000,
       });
 
@@ -130,16 +130,16 @@ test("Provider model settings reach the next Run and survive restart", async () 
       ).toBeVisible();
 
       await settings.getByRole("button", { name: "Add custom model", exact: true }).click();
-      await settings.getByLabel("Model ID", { exact: true }).fill("fixture/fixture-opus");
+      await settings.getByLabel("Model ID", { exact: true }).fill("opencode/fixture-opus");
       await settings.getByRole("button", { name: "Add model", exact: true }).click();
 
       await expect(settings.getByRole("alert")).toContainText("already exists");
 
-      await settings.getByLabel("Model ID", { exact: true }).fill("fixture/custom-1");
+      await settings.getByLabel("Model ID", { exact: true }).fill("opencode/custom-1");
       await settings.getByLabel("Display name (optional)", { exact: true }).fill("My Custom");
       await settings.getByRole("button", { name: "Add model", exact: true }).click();
 
-      await expect(settings.getByText("fixture/custom-1", { exact: true })).toBeVisible();
+      await expect(settings.getByText("opencode/custom-1", { exact: true })).toBeVisible();
 
       await desktop.close();
       await desktop.stopDaemon();
@@ -166,7 +166,7 @@ test("Provider model settings reach the next Run and survive restart", async () 
       await window.getByRole("link", { name: "New mission", exact: true }).click();
       const picker = window.getByRole("button", { name: /^Model: / });
 
-      await expect(picker).toHaveAccessibleName(/^Model: Fixture Lab/);
+      await expect(picker).toHaveAccessibleName(/^Model: OpenCode/);
 
       await picker.click();
       const dialog = window.getByRole("dialog", {
@@ -193,7 +193,7 @@ test("Provider model settings reach the next Run and survive restart", async () 
       await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
       await expect
-        .poll(() => sent(pi.server, "Use the configured runtime").map((item) => item.model))
+        .poll(() => sent(fixture.server, "Use the configured runtime").map((item) => item.model))
         .toEqual(["fixture-haiku"]);
     },
     { models },
@@ -202,10 +202,10 @@ test("Provider model settings reach the next Run and survive restart", async () 
 
 test("The provider default model and effort drive runs that keep Default", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(
-    async (desktop, pi) => {
+  await withModelDesktop(
+    async (desktop, fixture) => {
       const window = await desktop.launch();
-      const account = await piAccount(window, null);
+      const account = await chefAccount(window, null);
 
       await window.emulateMedia({ reducedMotion: "reduce" });
       const project = await request(window, {
@@ -239,7 +239,7 @@ test("The provider default model and effort drive runs that keep Default", async
       await order.getByRole("button", { name: "Model: Choose a first model", exact: true }).click();
       await window.getByRole("option", { name: "Fixture Opus", exact: true }).click();
 
-      await expect.poll(savedDefault).toEqual({ model: "fixture/fixture-opus", effort: null });
+      await expect.poll(savedDefault).toEqual({ model: "opencode/fixture-opus", effort: null });
 
       await expect(effort).toHaveText("Default");
       await expect(rows.first()).toContainText("In use");
@@ -247,7 +247,7 @@ test("The provider default model and effort drive runs that keep Default", async
       await effort.click();
       await window.getByRole("option", { name: "High", exact: true }).click();
 
-      await expect.poll(savedDefault).toEqual({ model: "fixture/fixture-opus", effort: "high" });
+      await expect.poll(savedDefault).toEqual({ model: "opencode/fixture-opus", effort: "high" });
 
       await window.getByRole("link", { name: "Exit settings", exact: true }).click();
       await window.getByRole("link", { name: "New mission", exact: true }).click();
@@ -257,7 +257,7 @@ test("The provider default model and effort drive runs that keep Default", async
       });
 
       await expect(form.getByRole("button", { name: /^Model: / })).toHaveAccessibleName(
-        "Model: Fixture Lab, Default (Fixture Opus)",
+        "Model: OpenCode, Default (Fixture Opus)",
       );
 
       const trigger = form.getByRole("button", { name: /^Model: / });
@@ -279,7 +279,7 @@ test("The provider default model and effort drive runs that keep Default", async
       );
 
       await expect.poll(() => completedRuns(window, missionId), { timeout: 20_000 }).toBe(1);
-      expect(sent(pi.server, "Use the provider default")).toEqual([
+      expect(sent(fixture.server, "Use the provider default")).toEqual([
         { model: "fixture-opus", effort: "high" },
       ]);
 
@@ -295,7 +295,7 @@ test("The provider default model and effort drive runs that keep Default", async
 
       await window.getByRole("menuitem", { name: "Use first", exact: true }).click();
 
-      await expect.poll(savedDefault).toEqual({ model: "fixture/fixture-haiku", effort: null });
+      await expect.poll(savedDefault).toEqual({ model: "opencode/fixture-haiku", effort: null });
       await expect(rows).toContainText(["Fixture Haiku", "Fixture Opus"]);
 
       await window.evaluate((id) => {
@@ -308,7 +308,7 @@ test("The provider default model and effort drive runs that keep Default", async
       });
 
       await expect(chat.getByRole("button", { name: /^Model: / })).toHaveAccessibleName(
-        "Model: Fixture Lab, Default (Fixture Haiku)",
+        "Model: OpenCode, Default (Fixture Haiku)",
       );
 
       await expect(chat.getByRole("button", { name: /^Model: / })).toHaveAccessibleDescription("");
@@ -317,7 +317,7 @@ test("The provider default model and effort drive runs that keep Default", async
       await chat.getByLabel("Message", { exact: true }).press("Enter");
 
       await expect.poll(() => completedRuns(window, missionId), { timeout: 20_000 }).toBe(2);
-      expect(sent(pi.server, "Use the provider default", "Follow the new default")).toEqual([
+      expect(sent(fixture.server, "Use the provider default", "Follow the new default")).toEqual([
         { model: "fixture-opus", effort: "high" },
         { model: "fixture-haiku", effort: null },
       ]);
@@ -328,9 +328,9 @@ test("The provider default model and effort drive runs that keep Default", async
 
 test("The title model setting names new Missions with its own model", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(
-    async (desktop, pi) => {
-      const { window, account } = await pi.launch();
+  await withModelDesktop(
+    async (desktop, fixture) => {
+      const { window, account } = await fixture.launch();
 
       await window.emulateMedia({ reducedMotion: "reduce" });
       const project = await request(window, {
@@ -345,7 +345,7 @@ test("The title model setting names new Missions with its own model", async () =
       const titleModel = window.getByRole("button", { name: /^Title model / });
 
       await expect(titleModel).toHaveAccessibleName(
-        "Title model Model: Fixture Lab, Same as first model (Fixture Opus)",
+        "Title model Model: OpenCode, Same as first model (Fixture Opus)",
       );
 
       const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
@@ -368,8 +368,8 @@ test("The title model setting names new Missions with its own model", async () =
 
       await expect(choices).toHaveText([
         /Same as first model/,
-        /Fixture OpusFixture Lab/,
-        /Fixture HaikuFixture Lab/,
+        /Fixture OpusOpenCode/,
+        /Fixture HaikuOpenCode/,
       ]);
 
       const handle = await picker.locator('[data-slot="model-picker-handle"]').last().boundingBox();
@@ -383,8 +383,8 @@ test("The title model setting names new Missions with its own model", async () =
 
       await expect(choices).toHaveText([
         /Same as first model/,
-        /Fixture HaikuFixture Lab/,
-        /Fixture OpusFixture Lab/,
+        /Fixture HaikuOpenCode/,
+        /Fixture OpusOpenCode/,
       ]);
 
       await window.mouse.up();
@@ -400,12 +400,12 @@ test("The title model setting names new Missions with its own model", async () =
                 .map((model) => model.id)
             : undefined;
         })
-        .toEqual(["fixture/fixture-haiku", "fixture/fixture-opus"]);
+        .toEqual(["opencode/fixture-haiku", "opencode/fixture-opus"]);
 
       await expect(choices).toHaveText([
         /Same as first model/,
-        /Fixture HaikuFixture Lab/,
-        /Fixture OpusFixture Lab/,
+        /Fixture HaikuOpenCode/,
+        /Fixture OpusOpenCode/,
       ]);
 
       await desktop.screenshot(test.info().outputPath("title-model-favorites.png"));
@@ -420,7 +420,7 @@ test("The title model setting names new Missions with its own model", async () =
                 ?.titleModel
             : undefined;
         })
-        .toBe("fixture/fixture-haiku");
+        .toBe("opencode/fixture-haiku");
 
       const started = await request(window, {
         type: "start-mission",
@@ -443,10 +443,10 @@ test("The title model setting names new Missions with its own model", async () =
         .toBe(1);
 
       expect(
-        pi.server.requests.filter((item) => item.kind === "title").map((item) => item.model),
+        fixture.server.requests.filter((item) => item.kind === "title").map((item) => item.model),
       ).toEqual(["fixture-haiku"]);
 
-      expect(sent(pi.server, "Name me").map((item) => item.model)).toEqual(["fixture-opus"]);
+      expect(sent(fixture.server, "Name me").map((item) => item.model)).toEqual(["fixture-opus"]);
 
       const reply = await request(window, { type: "snapshot" });
 
@@ -462,9 +462,9 @@ test("The title model setting names new Missions with its own model", async () =
 
 test("The exploration model setting runs only the sub-agents that read", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(
-    async (desktop, pi) => {
-      const { window, account } = await pi.launch();
+  await withModelDesktop(
+    async (desktop, fixture) => {
+      const { window, account } = await fixture.launch();
 
       await window.emulateMedia({ reducedMotion: "reduce" });
       await openModelSettings(window, "models");
@@ -492,12 +492,12 @@ test("The exploration model setting runs only the sub-agents that read", async (
 
       if (project.type !== "project-created") throw new Error("Expected a real empty Project");
 
-      const asked = (tag: string) => (item: PiModelRequest) =>
+      const asked = (tag: string) => (item: ModelRequest) =>
         item.kind === "conversation" && lastUserText(item).includes(tag);
 
-      pi.server.script(asked("[task:find]"), () => ({ text: "On the top shelf." }));
-      pi.server.script(asked("[task:move]"), () => ({ text: "Moved." }));
-      pi.server.script(asked("Tidy the salt"), (_request, step) =>
+      fixture.server.script(asked("[task:find]"), () => ({ text: "On the top shelf." }));
+      fixture.server.script(asked("[task:move]"), () => ({ text: "Moved." }));
+      fixture.server.script(asked("Tidy the salt"), (_request, step) =>
         step === 0
           ? {
               toolCall: {
@@ -531,7 +531,8 @@ test("The exploration model setting runs only the sub-agents that read", async (
         .poll(() => completedRuns(window, started.missionId), { timeout: 20_000 })
         .toBe(3);
 
-      const used = (tag: string) => pi.server.requests.filter(asked(tag)).map((item) => item.model);
+      const used = (tag: string) =>
+        fixture.server.requests.filter(asked(tag)).map((item) => item.model);
 
       expect(used("[task:find]")).toEqual(["fixture-haiku"]);
       expect(used("[task:move]")).toEqual(["fixture-opus"]);
@@ -561,10 +562,10 @@ test("The exploration model setting runs only the sub-agents that read", async (
 
 test("Model and effort chosen per message reach each Run of the Mission", async () => {
   test.setTimeout(90_000);
-  await withPiDesktop(
-    async (desktop, pi) => {
+  await withModelDesktop(
+    async (desktop, fixture) => {
       let window = await desktop.launch();
-      const account = await piAccount(window, null);
+      const account = await chefAccount(window, null);
       const project = await request(window, {
         type: "create-project",
         name: "Models",
@@ -579,7 +580,7 @@ test("Model and effort chosen per message reach each Run of the Mission", async 
         mode: "checkout",
         prompt: "Think hard and fast",
         context: { mentions: [], attachmentIds: [] },
-        model: "fixture/fixture-opus",
+        model: "opencode/fixture-opus",
         effort: "high",
         approvalMode: "ask",
       });
@@ -595,7 +596,7 @@ test("Model and effort chosen per message reach each Run of the Mission", async 
           missionId,
           prompt: "Now answer briefly",
           context: { mentions: [], attachmentIds: [] },
-          model: "fixture/fixture-haiku",
+          model: "opencode/fixture-haiku",
           effort: "low",
           approvalMode: "ask",
         }),
@@ -603,12 +604,12 @@ test("Model and effort chosen per message reach each Run of the Mission", async 
 
       await expect.poll(() => completedRuns(window, missionId), { timeout: 20_000 }).toBe(2);
 
-      expect(sent(pi.server, "Think hard and fast", "Now answer briefly")).toEqual([
+      expect(sent(fixture.server, "Think hard and fast", "Now answer briefly")).toEqual([
         { model: "fixture-opus", effort: "high" },
         { model: "fixture-haiku", effort: "low" },
       ]);
 
-      const followUp = pi.server
+      const followUp = fixture.server
         .conversationRequests()
         .find((item) => lastUserText(item).includes("Now answer briefly"));
 
@@ -624,21 +625,21 @@ test("Model and effort chosen per message reach each Run of the Mission", async 
 
       expect(restored.snapshot.missions.find((mission) => mission.id === missionId)).toMatchObject({
         agentAccountId: account.id,
-        model: "fixture/fixture-haiku",
+        model: "opencode/fixture-haiku",
         effort: "low",
         approvalMode: "ask",
       });
     },
-    { models: [piFixtureModel, { ...haiku, reasoning: true }] },
+    { models: [fixtureModel, { ...haiku, reasoning: true }] },
   );
 });
 
-test("A Pi reasoning model's minimal and off effort persist and reach each Run", async () => {
+test("A reasoning model's minimal and off effort persist and reach each Run", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(
-    async (desktop, pi) => {
+  await withModelDesktop(
+    async (desktop, fixture) => {
       const window = await desktop.launch();
-      const account = await piAccount(window, null);
+      const account = await chefAccount(window, null);
 
       await window.emulateMedia({ reducedMotion: "reduce" });
       const project = await request(window, {
@@ -665,7 +666,7 @@ test("A Pi reasoning model's minimal and off effort persist and reach each Run",
       await order.getByRole("button", { name: "Model: Choose a first model", exact: true }).click();
       await window.getByRole("option", { name: "Fixture Opus", exact: true }).click();
 
-      await expect.poll(savedDefault).toEqual({ model: "fixture/fixture-opus", effort: null });
+      await expect.poll(savedDefault).toEqual({ model: "opencode/fixture-opus", effort: null });
 
       const effort = order.getByRole("combobox", { name: "Effort for Fixture Opus", exact: true });
 
@@ -675,7 +676,9 @@ test("A Pi reasoning model's minimal and off effort persist and reach each Run",
 
       await window.getByRole("option", { name: "Minimal", exact: true }).click();
 
-      await expect.poll(savedDefault).toEqual({ model: "fixture/fixture-opus", effort: "minimal" });
+      await expect
+        .poll(savedDefault)
+        .toEqual({ model: "opencode/fixture-opus", effort: "minimal" });
 
       await window.getByRole("link", { name: "Exit settings", exact: true }).click();
       await window.getByRole("link", { name: "New mission", exact: true }).click();
@@ -695,7 +698,7 @@ test("A Pi reasoning model's minimal and off effort persist and reach each Run",
       );
 
       await expect.poll(() => completedRuns(window, missionId), { timeout: 20_000 }).toBe(1);
-      expect(sent(pi.server, "Use the default effort")).toEqual([
+      expect(sent(fixture.server, "Use the default effort")).toEqual([
         { model: "fixture-opus", effort: "minimal" },
       ]);
 
@@ -705,7 +708,7 @@ test("A Pi reasoning model's minimal and off effort persist and reach each Run",
           missionId,
           prompt: "Stop thinking",
           context: { mentions: [], attachmentIds: [] },
-          model: "fixture/fixture-opus",
+          model: "opencode/fixture-opus",
           effort: "off",
           approvalMode: "ask",
         }),
@@ -718,20 +721,20 @@ test("A Pi reasoning model's minimal and off effort persist and reach each Run",
       if (restored.type !== "snapshot") throw new Error("Expected authoritative snapshot");
 
       expect(restored.snapshot.missions.find((mission) => mission.id === missionId)).toMatchObject({
-        model: "fixture/fixture-opus",
+        model: "opencode/fixture-opus",
         effort: "off",
       });
     },
-    { models: [piFixtureModel] },
+    { models: [fixtureModel] },
   );
 });
 
 test("The composer picks model and effort, then locks the provider for follow-ups", async () => {
   test.setTimeout(180_000);
-  await withPiDesktop(
-    async (desktop, pi) => {
-      const { window, account } = await pi.launch();
-      const hanging = pi.server.script("Keep going", () => ({
+  await withModelDesktop(
+    async (desktop, fixture) => {
+      const { window, account } = await fixture.launch();
+      const hanging = fixture.server.script("Keep going", () => ({
         chunks: ["Working on it"],
         end: "hangUntilAborted",
       }));
@@ -791,7 +794,7 @@ test("The composer picks model and effort, then locks the provider for follow-up
 
         await expect(dialog).toHaveCount(0);
         await expect(picker).toBeFocused();
-        await expect(picker).toHaveAccessibleName("Model: Fixture Lab, Fixture Opus");
+        await expect(picker).toHaveAccessibleName("Model: OpenCode, Fixture Opus");
       };
 
       await desktop.resize(1280, 860);
@@ -804,7 +807,7 @@ test("The composer picks model and effort, then locks the provider for follow-up
 
       const picker = form.getByRole("button", { name: /^Model: / });
 
-      await expect(picker).toHaveAccessibleName("Model: Fixture Lab, Default (Fixture Opus)");
+      await expect(picker).toHaveAccessibleName("Model: OpenCode, Default (Fixture Opus)");
       await expect(picker).toHaveAccessibleDescription("Default");
 
       await shot("composer-new-mission-light");
@@ -860,7 +863,7 @@ test("The composer picks model and effort, then locks the provider for follow-up
 
       const followUp = chat.getByRole("button", { name: /^Model: / });
 
-      await expect(followUp).toHaveAccessibleName("Model: Fixture Lab, Fixture Opus");
+      await expect(followUp).toHaveAccessibleName("Model: OpenCode, Fixture Opus");
       await expect(followUp).toHaveAccessibleDescription("High");
 
       await followUp.click();
@@ -868,7 +871,7 @@ test("The composer picks model and effort, then locks the provider for follow-up
       await dialog.getByRole("combobox", { name: "Search models" }).fill("haiku");
       await window.keyboard.press("Enter");
 
-      await expect(followUp).toHaveAccessibleName("Model: Fixture Lab, Fixture Haiku");
+      await expect(followUp).toHaveAccessibleName("Model: OpenCode, Fixture Haiku");
       await expect(followUp).toHaveAccessibleDescription("");
 
       await chat.getByLabel("Message", { exact: true }).fill("Keep going");
@@ -882,7 +885,7 @@ test("The composer picks model and effort, then locks the provider for follow-up
       await expect(chat.getByRole("button", { name: "Send message", exact: true })).toHaveCount(0);
 
       await expect
-        .poll(() => sent(pi.server, "Plan the composer work", "Keep going"))
+        .poll(() => sent(fixture.server, "Plan the composer work", "Keep going"))
         .toEqual([
           { model: "fixture-opus", effort: "high" },
           { model: "fixture-haiku", effort: null },
@@ -903,7 +906,7 @@ test("The composer picks model and effort, then locks the provider for follow-up
         location.hash = "/";
       });
 
-      await expect(picker).toHaveAccessibleName("Model: Fixture Lab, Default (Fixture Opus)");
+      await expect(picker).toHaveAccessibleName("Model: OpenCode, Default (Fixture Opus)");
 
       await shot("composer-new-mission-narrow-dark");
       await desktop.resize(1280, 860);
@@ -944,7 +947,7 @@ test("The composer picks model and effort, then locks the provider for follow-up
 
 test("Attachments and file references reach the Run, round-trip in the transcript and stay owned by their Mission", async () => {
   test.setTimeout(90_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const repository = path.join(desktop.directory, "projects", "pantry");
     const git = (...args: string[]) =>
       execFileSync("git", ["-C", repository, ...args], {
@@ -981,7 +984,7 @@ test("Attachments and file references reach the Run, round-trip in the transcrip
       "---\nname: stocktake\ndescription: Count the pantry\n---\nCount every shelf twice.\n",
     );
 
-    const { window, account } = await pi.launch();
+    const { window, account } = await fixture.launch();
     const created = await request(window, {
       type: "create-project",
       name: "Pantry",
@@ -1073,7 +1076,7 @@ test("Attachments and file references reach the Run, round-trip in the transcrip
     const workspace = replay.mission.workspaces.find((item) => item.repositoryId === pantry.id);
 
     if (!workspace) throw new Error("Expected the referenced Repository workspace");
-    const response = pi.server
+    const response = fixture.server
       .conversationRequests()
       .find((item) => lastUserText(item).includes(prompt));
 

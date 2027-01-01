@@ -237,6 +237,10 @@ export function chefDesktop(): BrowserProvider {
         env.CHEF_PROJECTS_DIR = path.join(directory, "projects");
         env.GH_CONFIG_DIR = path.join(directory, "gh");
         env.GLAB_CONFIG_DIR = path.join(directory, "glab");
+
+        for (const agent of ["CLAUDE", "CODEX", "OPENCODE", "ANTIGRAVITY"])
+          env[`CHEF_${agent}_PATH`] = path.join(directory, "agents", agent.toLowerCase());
+
         delete env.GH_TOKEN;
         delete env.GITHUB_TOKEN;
         delete env.GITLAB_TOKEN;

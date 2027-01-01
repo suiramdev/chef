@@ -6,37 +6,37 @@ import path from "node:path";
 import { openDatabase, type Database } from "@chef/database";
 import { type ApprovalMode, subagentToolName, type ThreadEvent } from "@chef/domain";
 import type { SendMessageCommand } from "@chef/protocol";
-import { type Context, contentText, fauxToolCall } from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 
 import { Bots } from "../../src/agents/bots";
 import { attempt, runPromise } from "../../src/shared/errors";
 import {
   act,
-  fauxModel,
+  fakeModel,
   isolate,
-  piAccounts,
+  agentAccounts,
   reply,
-  scriptedPi,
+  scriptedAgent,
   terminal,
   Threads,
   type RunStatus,
-} from "../controlled-pi";
+} from "../controlled-agent";
+import { type ModelContext, contentText, toolCall } from "../fake-agent/model";
 import { starterAgents } from "./starter-agents";
 
 type Proposed = Extract<ThreadEvent, { type: "rule-proposed" }>;
 
-const systemOf = (context: Context) =>
+const systemOf = (context: ModelContext) =>
   JSON.stringify(context.messages.filter((message) => message.role === "system"));
 
-const canPropose = (context: Context) =>
+const canPropose = (context: ModelContext) =>
   context.messages.some(
     (message) =>
       message.role === "system" &&
       (message.toolsAdded ?? []).some((tool) => tool.name === "propose_rule"),
   );
 
-const resultOf = (context: Context, callId: string) => {
+const resultOf = (context: ModelContext, callId: string) => {
   const result = context.messages.findLast(
     (message) => message.role === "toolResult" && message.toolCallId === callId,
   );
@@ -46,7 +46,7 @@ const resultOf = (context: Context, callId: string) => {
   return { text: contentText(result.content), isError: result.isError };
 };
 
-const propose = (rule: string, id = "propose") => fauxToolCall("propose_rule", { rule }, { id });
+const propose = (rule: string, id = "propose") => toolCall("propose_rule", { rule }, { id });
 
 await runPromise(
   Effect.acquireUseRelease(
@@ -60,10 +60,10 @@ await runPromise(
         await mkdir(dataDirectory, { mode: 0o700 });
 
         const start = async (database: Database) => {
-          const pi = scriptedPi();
-          const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
+          const agent = scriptedAgent();
+          const { accounts, agentAccountId } = await agentAccounts(database, dataDirectory, agent);
 
-          return { pi, agentAccountId, threads: new Threads(database, dataDirectory, accounts) };
+          return { agent, agentAccountId, threads: new Threads(database, dataDirectory, accounts) };
         };
 
         let database = await openDatabase(filename);
@@ -75,7 +75,7 @@ await runPromise(
         assert.ok(dev && reviewer, "Dev and Reviewer are starter agents");
 
         const written = dev.instructions;
-        let { pi, agentAccountId, threads } = await start(database);
+        let { agent, agentAccountId, threads } = await start(database);
         const instructions = async () => (await database.bot(dev.id))?.instructions;
 
         const ended = (missionId: string) =>
@@ -101,7 +101,7 @@ await runPromise(
             type: "start-mission",
             projectId: null,
             agentAccountId,
-            model: fauxModel,
+            model: fakeModel,
             effort: null,
             approvalMode,
             mode: "checkout",
@@ -128,7 +128,7 @@ await runPromise(
             type: "send-message",
             missionId,
             prompt,
-            model: fauxModel,
+            model: fakeModel,
             effort: null,
             approvalMode: "auto",
             context: { mentions, attachmentIds: [] },
@@ -136,7 +136,7 @@ await runPromise(
 
           await threads.until(
             () =>
-              pi.unanswered() === 0 &&
+              agent.unanswered() === 0 &&
               threads.events
                 .slice(after)
                 .some((event) => event.type === "run-status" && terminal.has(event.status)),
@@ -160,7 +160,7 @@ await runPromise(
 
         const rule = "Never edit generated files.";
 
-        pi.script(
+        agent.script(
           (context) => {
             assert.ok(canPropose(context), "an agent with no memory and no skill can propose");
             assert.match(systemOf(context), /propose it with propose_rule/);
@@ -194,7 +194,7 @@ await runPromise(
 
         assert.deepEqual(threads.manager.activity(), [], "the mission doesn't wait for the user");
 
-        pi.script(act(propose("  never edit   GENERATED files. ")), (context) => {
+        agent.script(act(propose("  never edit   GENERATED files. ")), (context) => {
           assert.match(resultOf(context, "propose").text, /already waits/);
 
           return reply("Still following it.");
@@ -208,7 +208,7 @@ await runPromise(
         await database.close();
         database = await openDatabase(filename);
         await database.interruptThreadRuns();
-        ({ pi, agentAccountId, threads } = await start(database));
+        ({ agent, agentAccountId, threads } = await start(database));
 
         const edited = "Never edit generated files: change their source.";
 
@@ -248,7 +248,7 @@ await runPromise(
           /already answered/,
         );
 
-        pi.script(
+        agent.script(
           (context) => {
             assert.ok(systemOf(context).includes(edited), "the rule applies to its next mission");
 
@@ -275,7 +275,7 @@ await runPromise(
           "the mission hears about the undo",
         );
 
-        pi.script(
+        agent.script(
           (context) => {
             assert.match(systemOf(context), /The user declined these rules/);
 
@@ -296,7 +296,7 @@ await runPromise(
         for (const mode of modes) {
           const text = `Use the ${mode} checklist.`;
 
-          pi.script(act(propose(text)), reply("Done."));
+          agent.script(act(propose(text)), reply("Done."));
 
           const asked = await mission(`Always use the ${mode} checklist.`, dev.id, mode);
 
@@ -310,7 +310,7 @@ await runPromise(
             ),
           );
 
-          pi.script(act(propose(text)), (context) => {
+          agent.script(act(propose(text)), (context) => {
             assert.match(resultOf(context, "propose").text, /already declined this rule/);
 
             return reply("Understood.");
@@ -319,7 +319,7 @@ await runPromise(
           await say(asked, "Use the checklist.");
           assert.equal(proposedIn(asked).length, 1, "a refused rule isn't proposed again here");
 
-          pi.script(act(propose(text)), (context) => {
+          agent.script(act(propose(text)), (context) => {
             assert.match(resultOf(context, "propose").text, /already declined this rule/);
 
             return reply("Understood.");
@@ -328,8 +328,12 @@ await runPromise(
           assert.deepEqual(proposedIn(await mission("Checklist, please.")), [], "nor elsewhere");
         }
 
-        pi.script((context) => {
-          assert.equal(canPropose(context), false, "Pi without an agent has nothing to propose to");
+        agent.script((context) => {
+          assert.equal(
+            canPropose(context),
+            false,
+            "Chef without an agent has nothing to propose to",
+          );
 
           return reply("Hello.");
         });
@@ -338,9 +342,9 @@ await runPromise(
 
         const helpers: boolean[] = [];
 
-        pi.script(
+        agent.script(
           act(
-            fauxToolCall(
+            toolCall(
               subagentToolName,
               { tasks: [{ task: "Look around.", readOnly: true }] },
               { id: "child" },
@@ -357,14 +361,14 @@ await runPromise(
 
         const helped = await mission("Look around with a sub-agent.");
 
-        const discussing = (context: Context) => {
+        const discussing = (context: ModelContext) => {
           if (systemOf(context).includes("You are Reviewer, ")) helpers.push(canPropose(context));
 
           return reply("Looks fine.");
         };
 
-        pi.script(
-          act(fauxToolCall("ask_mentioned_agent", { agent: "Reviewer" }, { id: "ask" })),
+        agent.script(
+          act(toolCall("ask_mentioned_agent", { agent: "Reviewer" }, { id: "ask" })),
           discussing,
           discussing,
           discussing,
@@ -376,7 +380,7 @@ await runPromise(
 
         assert.deepEqual(helpers, [false, false], "helpers can't propose rules");
 
-        pi.script(act(propose("Check twice.")), reply("Checked."));
+        agent.script(act(propose("Check twice.")), reply("Checked."));
 
         const late = proposalIn(await mission("Always check twice."));
 
@@ -386,7 +390,7 @@ await runPromise(
           /Dev is archived|was deleted/,
         );
 
-        assert.equal(pi.unanswered(), 0);
+        assert.equal(agent.unanswered(), 0);
         assert.deepEqual(threads.failures, []);
 
         await threads.manager.close();

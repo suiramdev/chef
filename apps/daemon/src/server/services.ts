@@ -5,7 +5,6 @@ import type { AgentAccountLogins } from "../agents/account-logins";
 import type { AgentAccountManager } from "../agents/accounts";
 import type { Bots } from "../agents/bots";
 import type { CredentialVault } from "../agents/credentials";
-import type { PiExtensions } from "../engines/pi/extensions";
 import type { CommitMessageWriter } from "../generation/commit-message";
 import type { CookAssistant } from "../generation/cook-assistant";
 import type { DraftAssistant } from "../generation/draft-assistant";
@@ -19,6 +18,7 @@ import type { MissionDeletion } from "../missions/deletion";
 import type { PullRequestWatcher } from "../missions/pull-request-watcher";
 import type { MissionRefresher } from "../missions/refresh";
 import type { DaemonParts } from "../plugins/daemon-parts";
+import type { PluginPackages } from "../plugins/packages";
 import type { Plugins } from "../plugins/plugins";
 import type { KeepAwake } from "../power/keep-awake";
 import type { AiReviews } from "../reviews/ai-reviews";
@@ -39,12 +39,12 @@ export interface Services {
   readonly terminals: TerminalManager;
   readonly mcpServers: McpServers;
   readonly credentials: CredentialVault;
-  readonly piExtensions: PiExtensions;
+  readonly pluginPackages: PluginPackages;
   readonly plugins: Plugins;
   readonly daemonParts: DaemonParts;
   readonly marketplace: Marketplace;
   readonly connectors: ConnectorCatalog;
-  // SAFETY: MCP servers, Pi extensions or skills changed; each thread's next run opens a session that loads them anew.
+  // SAFETY: MCP servers, plug-ins or skills changed; each thread's next run opens a session that loads them anew.
   readonly refreshSessions: () => void;
   readonly rephraser: PromptRephraser;
   readonly promptSuggester: PromptSuggester;

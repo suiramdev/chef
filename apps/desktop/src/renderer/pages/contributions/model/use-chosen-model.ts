@@ -16,7 +16,7 @@ export function useChosenModel(use: keyof typeof storageKeys, initial?: ChosenMo
   const { view } = useDesktopState();
   const accounts = view.status === "ready" ? view.snapshot.agentAccounts : [];
   const [chosen, choose] = useState(() => initial ?? lastModel(use));
-  const fallback = accounts.find(({ harnessId }) => harnessId === "pi") ?? accounts[0];
+  const fallback = accounts.find(({ harnessId }) => harnessId === "chef") ?? accounts[0];
   const model: ChosenModel | undefined =
     chosen && accounts.some(({ id }) => id === chosen.agentAccountId)
       ? chosen

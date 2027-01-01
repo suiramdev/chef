@@ -21,7 +21,7 @@ export CHEF_DAEMON_DOWNLOAD_URL=https://github.com/suiramdev/chef/releases/lates
 curl -fsSL "$CHEF_DAEMON_DOWNLOAD_URL/install.sh" | sh
 ```
 
-If `~/.local/bin` isn't on your `PATH`, add it. Then check that the server has the tools Chef needs, such as `git` and `gh`:
+If `~/.local/bin` isn't on your `PATH`, add it. Then check that the server has the tools Chef needs, such as `git`, `gh` and a [coding CLI](./models.mdx#install-a-coding-cli):
 
 ```bash
 chef-daemon doctor
@@ -82,7 +82,7 @@ docker run -d --name chef-daemon --restart unless-stopped \
   ghcr.io/suiramdev/chef-daemon
 ```
 
-Sign in to GitHub once with `docker exec -it chef-daemon gh auth login`. Then give it a private address and create the link with `docker exec chef-daemon chef-daemon pair --url <address>`.
+The image has no coding CLI: install one in the container, in `/home/chef`, so that the volume keeps it. Sign in to GitHub once with `docker exec -it chef-daemon gh auth login`. Then give it a private address and create the link with `docker exec chef-daemon chef-daemon pair --url <address>`.
 
 ## Update
 

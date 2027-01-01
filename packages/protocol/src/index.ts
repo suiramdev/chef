@@ -20,12 +20,12 @@ import {
   MarketplaceSlug,
   ConnectorUpdate,
   ConnectorUpdates,
-  PiExtensionCatalog,
+  PluginCatalog,
   DaemonSafeMode,
   InstalledPlugin,
   PluginId,
   PluginUpdate,
-  PiPackageSource,
+  PluginPackageSource,
   ThreadEvent,
   ThreadId,
   AgentAccount,
@@ -848,27 +848,22 @@ export const SkillCommand = Schema.Union([
 
 export type SkillCommand = typeof SkillCommand.Type;
 
-export const PiExtensionCommand = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("pi-extension-catalog") }),
+export const PluginPackageCommand = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("plugin-catalog") }),
+  Schema.Struct({ type: Schema.Literal("install-plugin-package"), source: PluginPackageSource }),
   Schema.Struct({
-    type: Schema.Literal("set-pi-extension-enabled"),
-    path: Schema.NonEmptyString.check(Schema.isMaxLength(4096)),
-    enabled: Schema.Boolean,
-  }),
-  Schema.Struct({ type: Schema.Literal("install-pi-package"), source: PiPackageSource }),
-  Schema.Struct({
-    type: Schema.Literal("remove-pi-package"),
-    source: PiPackageSource,
+    type: Schema.Literal("remove-plugin-package"),
+    source: PluginPackageSource,
     deleteData: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({
-    type: Schema.Literal("update-pi-packages"),
-    sources: Schema.Array(PiPackageSource).check(Schema.isMaxLength(200)),
+    type: Schema.Literal("update-plugin-packages"),
+    sources: Schema.Array(PluginPackageSource).check(Schema.isMaxLength(200)),
   }),
-  Schema.Struct({ type: Schema.Literal("check-pi-package-updates") }),
+  Schema.Struct({ type: Schema.Literal("check-plugin-updates") }),
 ]);
 
-export type PiExtensionCommand = typeof PiExtensionCommand.Type;
+export type PluginPackageCommand = typeof PluginPackageCommand.Type;
 
 export const PluginCommand = Schema.Union([
   Schema.Struct({ type: Schema.Literal("plugins") }),
@@ -897,7 +892,7 @@ export const PluginCommand = Schema.Union([
   Schema.Struct({ type: Schema.Literal("set-plugin-safe-mode"), on: Schema.Boolean }),
   Schema.Struct({
     type: Schema.Literal("plugin-updates"),
-    sources: Schema.Array(PiPackageSource).check(Schema.isMaxLength(200)),
+    sources: Schema.Array(PluginPackageSource).check(Schema.isMaxLength(200)),
   }),
 ]);
 
@@ -962,7 +957,7 @@ export const WritePullRequestCommand = Schema.Struct({
 
 export type WritePullRequestCommand = typeof WritePullRequestCommand.Type;
 
-export const protocolVersion = 11;
+export const protocolVersion = 12;
 
 export const CommandScope = Schema.Literals(["read", "operate", "git", "terminal", "admin"]);
 
@@ -1182,7 +1177,7 @@ export const Command = Schema.Union([
   NavigationCommand,
   RemoteAccessCommand,
   SkillCommand,
-  PiExtensionCommand,
+  PluginPackageCommand,
   PluginCommand,
   MarketplaceCommand,
   CreateProjectCommand,
@@ -1421,8 +1416,8 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "list-skills": "read",
   "skill-catalog": "read",
   "read-skill": "read",
-  "pi-extension-catalog": "read",
-  "check-pi-package-updates": "read",
+  "plugin-catalog": "read",
+  "check-plugin-updates": "read",
   plugins: "read",
   "call-plugin": "read",
   marketplace: "read",
@@ -1568,15 +1563,14 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "update-skills": "admin",
   "remove-skill": "admin",
   "set-skill-enabled": "admin",
-  "set-pi-extension-enabled": "admin",
-  "install-pi-package": "admin",
+  "install-plugin-package": "admin",
   "set-plugin-enabled": "admin",
   "set-plugin-order": "admin",
   "plugin-file": "admin",
   "set-plugin-safe-mode": "admin",
   "plugin-updates": "admin",
-  "remove-pi-package": "admin",
-  "update-pi-packages": "admin",
+  "remove-plugin-package": "admin",
+  "update-plugin-packages": "admin",
   "add-skill-folder": "admin",
   "install-marketplace-entry": "admin",
   "update-marketplace-entry": "admin",
@@ -1883,8 +1877,8 @@ export const Response = Schema.Union([
   }),
   Schema.Struct({
     id: Schema.String,
-    type: Schema.Literal("pi-extension-catalog"),
-    catalog: PiExtensionCatalog,
+    type: Schema.Literal("plugin-catalog"),
+    catalog: PluginCatalog,
   }),
   Schema.Struct({
     id: Schema.String,

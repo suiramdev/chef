@@ -1,12 +1,28 @@
 import type { Database } from "@chef/database";
-import type { McpOAuthState } from "@earendil-works/pi-mcp/oauth";
+import type {
+  OAuthClientInformationMixed,
+  OAuthTokens,
+} from "@modelcontextprotocol/sdk/shared/auth.js";
 import { Effect, Option, Schema } from "effect";
 import { log } from "evlog";
 
-import type { PiMcpCredentials } from "../engines/pi/mcp";
 import { attempt, runPromise } from "../shared/errors";
 import type { SecretStore } from "../shared/secrets";
 import { McpServerError, describe } from "./errors";
+
+export interface McpOAuthState {
+  readonly serverUrl: string;
+  readonly clientInformation?: OAuthClientInformationMixed | undefined;
+  readonly tokens?: OAuthTokens | undefined;
+  readonly tokensExpireAt?: number | undefined;
+  readonly codeVerifier?: string | undefined;
+}
+
+export interface McpOAuthStore {
+  readonly load: () => Promise<McpOAuthState | undefined>;
+  readonly save: (state: McpOAuthState) => Promise<void>;
+  readonly withRefreshLock: <A>(task: () => Promise<A>) => Promise<A>;
+}
 
 const decodeOAuthState = Schema.decodeUnknownSync(
   Schema.fromJsonString(
@@ -16,7 +32,6 @@ const decodeOAuthState = Schema.decodeUnknownSync(
   ),
 );
 
-// SAFETY: Pi's MCP extension reads OAuth state synchronously (tokens, remove) as well as through the per-server store, so the opened states are cached here after one load; every change is sealed with the server name and URL as context and written through to SQLite in order, so mcp-auth.json is never used.
 export class McpOAuthVault {
   private readonly states = new Map<string, McpOAuthState>();
   private readonly operations = new Map<string, Promise<void>>();
@@ -60,7 +75,7 @@ export class McpOAuthVault {
     return true;
   }
 
-  store(name: string, url: string) {
+  store(name: string, url: string): McpOAuthStore {
     return {
       load: async () => {
         await this.ready();
@@ -92,17 +107,6 @@ export class McpOAuthVault {
     };
   }
 
-  piCredentials(): PiMcpCredentials {
-    const credentials: Pick<PiMcpCredentials, "forServer" | "tokens" | "remove"> = {
-      forServer: (name, url) => this.store(name, url),
-      tokens: (name, url) => this.read(name, url)?.tokens,
-      remove: (name, url) => this.remove(name, url),
-    };
-
-    // SAFETY: Pi's extension calls only forServer, tokens and remove on its credential store (dist/extensions/mcp/index.js and runtime.js); the class isn't exported, so this SQLite-backed store stands in for its public shape.
-    return credentials as PiMcpCredentials;
-  }
-
   private context(name: string, url: string): string {
     return `mcp-oauth:${name}:${url}`;
   }
@@ -128,7 +132,7 @@ export class McpOAuthVault {
         ),
       );
 
-      // SAFETY: the envelope is AES-GCM sealed by this store from a state Pi handed to save(), so an envelope that opens holds that same McpOAuthState.
+      // SAFETY: the envelope is AES-GCM sealed by this store from a state handed to save(), so an envelope that opens holds that same McpOAuthState.
       if (Option.isSome(opened)) this.states.set(row.serverName, opened.value as McpOAuthState);
     }
   }

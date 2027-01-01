@@ -26,11 +26,11 @@ Chef is an open source agentic development environment. Describe what you want, 
 | **Windows on x86-64**      | [`Chef-win32-x64.zip`](https://github.com/suiramdev/chef/releases/latest/download/Chef-win32-x64.zip)       |
 | **Linux on x86-64**        | [`Chef-linux-x64.tar.gz`](https://github.com/suiramdev/chef/releases/latest/download/Chef-linux-x64.tar.gz) |
 
-You also need `git`. To work with pull requests, install and sign in to the CLI for your forge: `gh`, `glab`, `tea` or `fj`.
+You also need `git`, and at least one coding CLI, which runs the agents: [Claude Code](https://code.claude.com/docs/en/setup), [Codex](https://developers.openai.com/codex/cli), [OpenCode](https://opencode.ai/docs) or [Antigravity](https://antigravity.google/download). To work with pull requests, install and sign in to the CLI for your forge: `gh`, `glab`, `tea` or `fj`.
 
 **On macOS**, unzip the file and move Chef to Applications. If the [release notes](https://github.com/suiramdev/chef/releases/latest) say the app is not notarized, macOS blocks it the first time you open it: go to System Settings > Privacy & Security and click **Open Anyway**.
 
-**On Windows**, you need Windows 10 or later and [Git for Windows](https://git-scm.com/downloads/win), whose Bash runs the agents' commands. Extract the whole archive to a folder you can write to, then open `Chef.exe`. The app is not signed: if SmartScreen stops it, click **More info**, then **Run anyway**.
+**On Windows**, you need Windows 10 or later and [Git for Windows](https://git-scm.com/downloads/win). Extract the whole archive to a folder you can write to, then open `Chef.exe`. The app is not signed: if SmartScreen stops it, click **More info**, then **Run anyway**.
 
 **On Linux**, you need glibc 2.35 or later, such as Ubuntu 22.04. Extract the archive and start Chef:
 
@@ -39,7 +39,7 @@ tar -xzf Chef-linux-x64.tar.gz
 ./Chef-linux-x64/Chef
 ```
 
-Then sign in to a model provider in **Settings > Models**, add a project and start your first mission. To use a Claude or Google AI plan, read [the next section](#use-a-claude-or-google-ai-plan) first.
+Then connect a coding CLI in **Settings > Models**, add a project and start your first mission. [The next section](#use-your-own-coding-clis) says how each one signs in.
 
 Chef tells you when a new version is out, and updates itself from the notification or from **Settings > General**. To run only the daemon on a server, see the [daemon guide](apps/daemon/README.md#install).
 
@@ -53,22 +53,23 @@ Chef for Android connects to the computers and servers where Chef runs, so you c
 
 To update, install the newer APK over the old one. Your paired servers stay.
 
-## Use a Claude or Google AI plan
+## Use your own coding CLIs
 
-Chef can use these plans in two ways:
+Chef has no model of its own. It runs the coding CLIs installed on your computer, with your plan or your API key:
 
-|                                  | How it works                                                                              | Terms of service         |
-| -------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------ |
-| **Bridge plug-in** (recommended) | Runs the provider's own command on your computer, `claude` or `agy`, with its own sign-in | Made to stay within them |
-| **Direct sign-in** (discouraged) | Chef signs in to Anthropic or Antigravity and calls the service itself                    | Breaks them              |
+| CLI             | Sign in                                                | API key                                          |
+| --------------- | ------------------------------------------------------ | ------------------------------------------------ |
+| **Claude Code** | From Chef, with Claude Code's own sign-in              | Anthropic                                        |
+| **Codex**       | From Chef, with Codex's own sign-in                    | OpenAI                                           |
+| **OpenCode**    | In OpenCode itself. Chef uses what you set up there    | OpenRouter, Anthropic, OpenAI, Google and others |
+| **Antigravity** | In Antigravity itself. Chef uses what you set up there | No                                               |
 
-**We made the bridges to comply with the providers' terms of service.** The provider's unmodified program makes the requests, and Chef never handles its sign-in tokens. Install one from **Marketplace > Plug-ins**:
+If you are already signed in to Claude Code or Codex, Chef uses that account. You can add more accounts for these two, and Chef can switch to the next one when a quota runs out. See [Models](https://suiramdev.github.io/chef/docs/models).
 
-- [`chef-antigravity-bridge`](https://github.com/suiramdev/chef-catalog/tree/main/extensions/chef-antigravity-bridge) for Google AI plans. Google [explicitly allows](https://antigravity.google/docs/faq) other apps to run its command this way.
-- [`chef-claude-bridge`](https://github.com/suiramdev/chef-catalog/tree/main/extensions/chef-claude-bridge) for Claude plans. Anthropic [sets conditions](https://code.claude.com/docs/en/legal-and-compliance) on using Claude Code in other products and hasn't approved this bridge, so check them first.
+The unmodified CLI makes the requests, and keeps its own sign-in. Chef only stores the API keys you give it, encrypted.
 
-> [!WARNING]
-> **Signing in to Antigravity or an Anthropic plan directly is supported but discouraged, because it breaks the provider's terms of service.** [Google](https://antigravity.google/docs/faq) and [Anthropic](https://code.claude.com/docs/en/legal-and-compliance#authentication-and-credential-use) don't allow it in other apps and may suspend your access. API keys aren't affected.
+> [!NOTE]
+> The provider's terms still apply to your plan. Google [explicitly allows](https://antigravity.google/docs/faq) other apps to run its command this way. Anthropic [sets conditions](https://code.claude.com/docs/en/legal-and-compliance) on using Claude Code in other products and hasn't approved Chef, so check them first.
 
 ## Contributing
 

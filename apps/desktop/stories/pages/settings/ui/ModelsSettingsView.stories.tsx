@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent } from "storybook/test";
 
+import { InstallAgentLink } from "../../../../src/renderer/features/connect-provider/ui/InstallAgentLink";
 import {
   AccountsError,
   AccountsLoading,
@@ -8,11 +9,15 @@ import {
   ModelsSettingsView,
   ModelsUnavailable,
   NoAccounts,
+  NoAgents,
 } from "../../../../src/renderer/pages/settings/ui/ModelsSettingsView";
 import { QuotaPolicyView } from "../../../../src/renderer/pages/settings/ui/QuotaPolicyView";
+import { ProviderMark } from "../../../../src/renderer/shared/ui/provider-logo";
+import { SettingsRow } from "../../../../src/renderer/shared/ui/settings-card";
 
 const retry = fn();
 const addFirst = fn();
+const check = fn();
 
 const meta = {
   title: "Settings/Models settings",
@@ -39,6 +44,30 @@ export const FirstAccount: Story = {
   play: async ({ canvas }) => {
     await userEvent.click(canvas.getByRole("button", { name: "Add account" }));
     await expect(addFirst).toHaveBeenCalledOnce();
+  },
+};
+
+export const NoAgentInstalled: Story = {
+  args: {
+    onAdd: undefined,
+    children: (
+      <NoAgents checking={false} onCheck={check}>
+        <SettingsRow
+          icon={<ProviderMark providerId="claude" name="Claude Code" />}
+          title="Claude Code"
+        >
+          <InstallAgentLink name="Claude Code" url="https://code.claude.com/docs/en/setup" />
+        </SettingsRow>
+        <SettingsRow icon={<ProviderMark providerId="codex" name="Codex" />} title="Codex">
+          <InstallAgentLink name="Codex" url="https://developers.openai.com/codex/cli" />
+        </SettingsRow>
+      </NoAgents>
+    ),
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole("button", { name: "Install Codex" })).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Check again" }));
+    await expect(check).toHaveBeenCalledOnce();
   },
 };
 

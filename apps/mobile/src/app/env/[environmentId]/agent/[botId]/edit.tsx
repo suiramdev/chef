@@ -165,7 +165,7 @@ export default function EditAgentScreen() {
 
     const reply = await send(
       creating
-        ? { type: "create-bot", harnessId: "pi", ...fields }
+        ? { type: "create-bot", harnessId: "chef", ...fields }
         : { type: "update-bot", botId: params.botId, ...fields },
       "bot",
     );

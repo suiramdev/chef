@@ -8,7 +8,7 @@ const nameOf = (author: Author): string | null =>
   Match.value(author).pipe(
     Match.discriminatorsExhaustive("type")({
       person: (person) => person.name ?? "You",
-      pi: () => null,
+      assistant: () => null,
       bot: (bot) => bot.name,
       chef: () => "Chef",
     }),

@@ -7,8 +7,8 @@ import { expect, test } from "@playwright/test";
 import type { ElectronApplication, Page } from "playwright";
 
 import { withDesktop, type DesktopFixture } from "../desktop-fixture";
-import { piAccount, startPiFixtureServer, writeFixtureModels } from "../pi-fixture";
-import type { PiModelServer } from "../pi-model-server";
+import { chefAccount, startModelFixtureServer, fixtureModel } from "../model-fixture";
+import type { ModelServer } from "../model-server";
 import { freePort, inspectedNode, NodeInspector } from "./inspector";
 import { installReactCommitCounter, Probe, type Sample } from "./probe";
 
@@ -41,7 +41,7 @@ export type Bench = {
   desktop: DesktopFixture;
   application: ElectronApplication;
   window: Page;
-  server: PiModelServer;
+  server: ModelServer;
   probe: Probe;
   accountId: string;
   notes: Notes;
@@ -332,9 +332,9 @@ export function sampler(bench: Bench, label: string, everyMs = 2000) {
 }
 
 export function withBench(run: (bench: Bench) => Promise<void>): Promise<void> {
-  return startPiFixtureServer().then((server) =>
+  return startModelFixtureServer().then((server) =>
     withDesktop(async (desktop) => {
-      await writeFixtureModels(server, desktop.dataDirectory);
+      await server.installAgent(desktop.dataDirectory, [fixtureModel]);
       const port = await freePort();
       const node = await inspectedNode(desktop.directory, port);
       const window = await desktop.launch({ CHEF_NODE_EXECUTABLE: node, SHELL: "/bin/sh" });
@@ -347,7 +347,7 @@ export function withBench(run: (bench: Bench) => Promise<void>): Promise<void> {
       await expect(window.locator("#main-content")).toHaveAttribute("aria-busy", "false");
 
       progress("react hook installed");
-      const account = await piAccount(window);
+      const account = await chefAccount(window);
       const inspector = await NodeInspector.connect(port);
       const probe = await Probe.attach(application, window, inspector, desktop.dataDirectory);
 

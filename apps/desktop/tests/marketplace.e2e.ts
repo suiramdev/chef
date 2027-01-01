@@ -6,13 +6,13 @@ import { expect, test } from "@playwright/test";
 
 import { downloadedMarketplace, openInstalled } from "./desktop-fixture";
 import { startHostedMarketplace } from "./hosted-marketplace";
-import { createTeam, withPiDesktop } from "./pi-fixture";
-import { messageText } from "./pi-model-server";
+import { createTeam, withModelDesktop } from "./model-fixture";
+import { messageText } from "./model-server";
 
 test("the Marketplace browses, searches and installs entries, removes an agent with its skills, and brings them back", async () => {
   test.setTimeout(150_000);
-  await withPiDesktop(async (desktop, pi) => {
-    const { window } = await pi.launch();
+  await withModelDesktop(async (desktop, fixture) => {
+    const { window } = await fixture.launch();
 
     await createTeam(window);
     const shot = (name: string) => desktop.screenshot(test.info().outputPath(`${name}.png`));
@@ -124,8 +124,8 @@ test("the Marketplace browses, searches and installs entries, removes an agent w
 
 test("a changed skill is marked as edited, and old Settings links open the Marketplace", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
-    const { window } = await pi.launch();
+  await withModelDesktop(async (desktop, fixture) => {
+    const { window } = await fixture.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     await desktop.resize(1440, 960);
@@ -208,8 +208,8 @@ db.close();
 
 test("an update waits for the user, and reviewing it keeps the instructions they changed", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
-    let { window } = await pi.launch();
+  await withModelDesktop(async (desktop, fixture) => {
+    let { window } = await fixture.launch();
 
     await openInstalled(window, "Agents");
     execFileSync("node", [
@@ -220,7 +220,7 @@ test("an update waits for the user, and reviewing it keeps the instructions they
     ]);
 
     await desktop.close();
-    ({ window } = await pi.launch());
+    ({ window } = await fixture.launch());
     await window.emulateMedia({ reducedMotion: "reduce" });
     await desktop.resize(1440, 960);
 
@@ -268,8 +268,8 @@ test("an update waits for the user, and reviewing it keeps the instructions they
 
 test("Recruiter loads its Marketplace skills in a conversation", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (_desktop, pi) => {
-    const { window } = await pi.launch();
+  await withModelDesktop(async (_desktop, fixture) => {
+    const { window } = await fixture.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     await window
@@ -284,7 +284,7 @@ test("Recruiter loads its Marketplace skills in a conversation", async () => {
 
     await expect
       .poll(() =>
-        pi.server.requests
+        fixture.server.requests
           .filter((request) => request.kind === "conversation")
           .flatMap((request) => request.messages.map(messageText))
           .join("\n"),
@@ -297,10 +297,10 @@ test("the first download can fail, says so, and brings the agents once Chef is o
   test.setTimeout(120_000);
   const catalog = await startHostedMarketplace();
 
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     await rm(downloadedMarketplace(desktop.dataDirectory), { recursive: true });
 
-    const { window } = await pi.launch({ CHEF_MARKETPLACE_URL: catalog.url });
+    const { window } = await fixture.launch({ CHEF_MARKETPLACE_URL: catalog.url });
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     await desktop.resize(1440, 960);

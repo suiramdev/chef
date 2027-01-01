@@ -7,7 +7,7 @@ export interface ProviderEntry {
   carriesDefault: boolean;
 }
 
-// SAFETY: Pi addresses models as `<provider>/<model>`; ids without that shape stay under their account.
+// SAFETY: a model ID is `<agent>/<model>`, such as `claude/opus`; ids without that shape stay under their account.
 export function modelProviderId(model: string): string | null {
   const slash = model.indexOf("/");
 

@@ -1,7 +1,9 @@
 import { access, cp, readFile } from "node:fs/promises";
 import path from "node:path";
 
-// SAFETY: the Pi SDK stays external to the daemon bundle because it reads its own package.json, themes, templates and wasm beside its files, so it ships as installed with its production dependency closure, resolved the way Node resolves it. Peers marked optional are features the SDK loads only when a host installs them, and source maps serve no runtime, so neither ships.
+// SAFETY: the ACP adapters run as their own processes, so they stay outside the daemon bundle and ship as installed with its production dependency closure, resolved the way Node resolves it. Peers marked optional and source maps serve no runtime, so neither ships. The vendors' own CLIs don't ship either: Chef runs the ones the user installed.
+const vendorBinaries = /^@(?:anthropic-ai\/claude-agent-sdk|openai\/codex)-/;
+
 export async function copyPackageClosure(fromDir, name, modulesDir) {
   const copied = new Set();
   const pending = [{ fromDir, name, optional: false }];
@@ -29,7 +31,7 @@ export async function copyPackageClosure(fromDir, name, modulesDir) {
 
     if (!sourceDir) {
       if (optional) continue;
-      throw new Error(`${dependency} is not installed; Chef cannot bundle Pi.`);
+      throw new Error(`${dependency} is not installed; Chef can't ship its agent adapters.`);
     }
 
     if (copied.has(sourceDir)) continue;
@@ -58,7 +60,10 @@ export async function copyPackageClosure(fromDir, name, modulesDir) {
       ["peerDependencies", true],
     ])
       for (const next of Object.keys(manifest[field] ?? {}))
-        if (field !== "peerDependencies" || !optionalPeers.has(next))
+        if (
+          !vendorBinaries.test(next) &&
+          (field !== "peerDependencies" || !optionalPeers.has(next))
+        )
           pending.push({ fromDir: sourceDir, name: next, optional: isOptional });
   }
 

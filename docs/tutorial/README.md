@@ -2,13 +2,13 @@
 
 A tutorial for newcomers, in five steps. You will follow one real request, "let people change the number of servings on a recipe", from the moment you type it to the reviewed diff, then look at the code that made it happen.
 
-| Step                                           | You will learn                                            | You need                    |
-| ---------------------------------------------- | --------------------------------------------------------- | --------------------------- |
-| [1. Your first mission](1-first-mission.md)    | What Chef does, seen from the app                         | Nothing                     |
-| [2. The parts](2-the-parts.md)                 | Which programs run, how they talk, where the code lives   | Step 1                      |
-| [3. Inside a mission](3-inside-a-mission.md)   | What happens between your prompt and the agent's answer   | Step 2, and some TypeScript |
-| [4. Extending Chef](4-extending-chef.md)       | Agents, skills, connectors, extensions, plug-ins, devices | Step 2                      |
-| [5. Your first change](5-your-first-change.md) | How to run Chef from source and change it                 | Step 3                      |
+| Step                                           | You will learn                                          | You need                    |
+| ---------------------------------------------- | ------------------------------------------------------- | --------------------------- |
+| [1. Your first mission](1-first-mission.md)    | What Chef does, seen from the app                       | Nothing                     |
+| [2. The parts](2-the-parts.md)                 | Which programs run, how they talk, where the code lives | Step 1                      |
+| [3. Inside a mission](3-inside-a-mission.md)   | What happens between your prompt and the agent's answer | Step 2, and some TypeScript |
+| [4. Extending Chef](4-extending-chef.md)       | Agents, skills, connectors, plug-ins, devices           | Step 2                      |
+| [5. Your first change](5-your-first-change.md) | How to run Chef from source and change it               | Step 3                      |
 
 Only want to use Chef? Read step 1, then the [documentation](https://suiramdev.github.io/chef/docs/). Want to contribute? Read them in order.
 

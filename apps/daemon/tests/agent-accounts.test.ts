@@ -120,16 +120,16 @@ beforeAll(async () => {
   );
 }, 30_000);
 
-describe("the Pi account", () => {
-  test("a fresh database holds exactly one Pi account, and reopening it seeds no other", () => {
-    expect(proof.fresh.map((account) => account.harnessId)).toEqual(["pi"]);
+describe("the default account", () => {
+  test("a fresh database holds exactly one default account, and reopening it seeds no other", () => {
+    expect(proof.fresh.map((account) => account.harnessId)).toEqual(["chef"]);
     expect(proof.reopened).toEqual(proof.fresh);
   });
 
-  test("a legacy Mission of a removed engine continues on the Pi account in a fresh session, keeping its history and terminal Sessions", () => {
+  test("a legacy Mission of a removed engine continues on the default account in a fresh session, keeping its history and terminal Sessions", () => {
     const { seeded, initial } = proof.legacy;
 
-    expect(initial.agentAccounts.map((account) => account.harnessId)).toEqual(["pi"]);
+    expect(initial.agentAccounts.map((account) => account.harnessId)).toEqual(["chef"]);
 
     const [pi] = initial.agentAccounts;
 
@@ -144,7 +144,7 @@ describe("the Pi account", () => {
       {
         projectId: seeded.projectId,
         name: "Existing thread Mission",
-        harnessId: "pi",
+        harnessId: "chef",
         agentAccountId: pi!.id,
         model: null,
         effort: null,
@@ -195,7 +195,7 @@ describe("the Pi account", () => {
     expect(afterUpdate.missions).toEqual(initial.missions);
   });
 
-  test("a missing account or a terminal Mission rejects before reserving a run or changing history, and the schema refuses a second Pi account", () => {
+  test("a missing account or a terminal Mission rejects before reserving a run or changing history, and the schema refuses a second default account", () => {
     const legacy = proof.legacy;
 
     expect(legacy.reservations).toEqual(["rejected", "rejected"]);

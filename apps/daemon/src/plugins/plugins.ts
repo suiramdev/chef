@@ -7,7 +7,6 @@ import type { Database, StoredPlugin } from "@chef/database";
 import {
   daemonPartProblem,
   type InstalledPlugin,
-  type PackagePart,
   type PluginDaemonPart,
   PluginManifest,
   type PluginPart,
@@ -42,7 +41,6 @@ export interface PluginPackage {
 const Package = Schema.fromJsonString(
   Schema.Struct({
     version: Schema.optional(Schema.String),
-    pi: Schema.optional(Schema.Unknown),
     chef: Schema.optional(Schema.Unknown),
   }),
 );
@@ -170,7 +168,7 @@ type PackageContents = {
   readonly name: string;
   readonly version: string | null;
   readonly problem: string | null;
-  readonly parts: ReadonlyArray<PackagePart>;
+  readonly parts: ReadonlyArray<PluginPart>;
   readonly overrides: ReadonlyArray<string>;
 };
 
@@ -180,7 +178,6 @@ async function contentsOf(root: string | undefined): Promise<PackageContents | u
   if (root === undefined || found?.chef === undefined) return undefined;
 
   const manifest = decodeManifest(found.chef);
-  const pi: ReadonlyArray<PackagePart> = found.pi === undefined ? [] : ["pi"];
   const version = found.version ?? null;
 
   if (Result.isFailure(manifest))
@@ -188,7 +185,7 @@ async function contentsOf(root: string | undefined): Promise<PackageContents | u
       name: basename(root),
       version,
       problem: `Chef can't read the "chef" section of its package.json. ${manifest.failure.message}`,
-      parts: pi,
+      parts: [],
       overrides: [],
     };
 
@@ -213,7 +210,7 @@ async function contentsOf(root: string | undefined): Promise<PackageContents | u
     name,
     version,
     problem: sdkProblem(sdk) ?? (broken ? errorMessage(broken.reason) : null),
-    parts: [...partsOf(manifest.success), ...pi],
+    parts: partsOf(manifest.success),
     overrides: [...new Set(overrides)],
   };
 }
@@ -488,20 +485,6 @@ export class Plugins {
       await this.database.savePlugins(plugins);
 
     return this.startDaemonParts();
-  }
-
-  async withoutPi(sources: ReadonlyArray<string>): Promise<ReadonlySet<string>> {
-    const plugins = await this.known();
-    const chefOnly = await Promise.all(
-      sources.map(async (source) => {
-        const root = plugins.find((plugin) => plugin.source === source)?.root ?? source;
-        const found = await readPackage(root);
-
-        return found?.chef !== undefined && found.pi === undefined ? [source] : [];
-      }),
-    );
-
-    return new Set(chefOnly.flat());
   }
 
   async file(

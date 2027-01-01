@@ -8,7 +8,7 @@ import {
 } from "../../../../src/renderer/pages/marketplace/ui/MarketplaceLayout";
 import {
   AddPluginButtons,
-  FoldersMenuView,
+  ListMenuView,
   InstalledPluginView,
   NewPartsButtonView,
   NoPluginsAdded,
@@ -23,21 +23,14 @@ const act = fn();
 const remove = fn();
 const reorder = fn();
 
-const foldersMenu = (
-  <FoldersMenuView
-    onInspect={act}
-    onReorder={reorder}
-    onShowExtensions={act}
-    onShowSettings={act}
-  />
-);
+const listMenu = <ListMenuView onInspect={act} onReorder={reorder} />;
 
 const meta = {
   title: "Marketplace/Plug-ins section",
   component: InstalledPluginView,
   parameters: { layout: "padded" },
   args: {
-    slug: "pi-web-access",
+    slug: "chef-web-access",
     name: "Web access",
     example: false,
     local: false,
@@ -60,7 +53,7 @@ export const Installed: Story = {
   play: async ({ canvas }) => {
     await expect(canvas.getByRole("link", { name: "Web access" })).toHaveAttribute(
       "href",
-      "/marketplace/plugins/pi-web-access",
+      "/marketplace/plugins/chef-web-access",
     );
   },
 };
@@ -89,7 +82,7 @@ export const WithMenu: Story = {
     children: (
       <PluginMenuView
         name="Web access"
-        packageName="pi-web-access"
+        packageName="chef-web-access"
         folderLabel="Show in Finder"
         busy={false}
         onUpdate={act}
@@ -103,7 +96,7 @@ export const WithMenu: Story = {
   play: async ({ canvas }) => {
     await userEvent.click(canvas.getByRole("button", { name: "More actions for Web access" }));
     await expect(
-      await screen.findByRole("menuitem", { name: "Update pi-web-access" }),
+      await screen.findByRole("menuitem", { name: "Update chef-web-access" }),
     ).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("menuitem", { name: "Remove…" }));
@@ -115,7 +108,7 @@ export const FolderMenuOnly: Story = {
   args: {
     slug: undefined,
     name: "notes",
-    description: "Extensions folder",
+    description: "Interface · 1.0.0",
     children: (
       <PluginMenuView
         name="notes"
@@ -161,7 +154,7 @@ export const PluginWithSettings: Story = {
 export const ListActions: Story = {
   render: () => (
     <PluginListActions checkable checking={false} checked="5 min ago" onCheck={act} onRefresh={act}>
-      {foldersMenu}
+      {listMenu}
     </PluginListActions>
   ),
   play: async ({ canvas }) => {
@@ -176,7 +169,7 @@ export const ListActions: Story = {
 export const CheckingForUpdates: Story = {
   render: () => (
     <PluginListActions checkable checking checked={undefined} onCheck={act} onRefresh={act}>
-      {foldersMenu}
+      {listMenu}
     </PluginListActions>
   ),
 };
@@ -192,7 +185,7 @@ export const NoneAdded: Story = {
           onCheck={act}
           onRefresh={act}
         >
-          {foldersMenu}
+          {listMenu}
         </PluginListActions>
       }
     />

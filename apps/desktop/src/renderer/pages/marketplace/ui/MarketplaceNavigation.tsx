@@ -176,7 +176,7 @@ function useItems(section: (typeof sections)[number]["id"], pathname: string): R
 
   const listed = catalog.plugins.flatMap((plugin): ReadonlyArray<Item> => {
     const { pkg, installed } = pluginState(plugin, plugins);
-    const Icon = pluginIcon(plugin.slug);
+    const Icon = pluginIcon;
 
     return installed
       ? [
@@ -193,20 +193,18 @@ function useItems(section: (typeof sections)[number]["id"], pathname: string): R
   });
 
   const known = new Set(
-    catalog.plugins.flatMap((plugin) =>
-      pluginState(plugin, plugins).extensions.map((extension) => extension.path),
-    ),
+    catalog.plugins.flatMap((plugin) => pluginState(plugin, plugins).pkg?.source ?? []),
   );
 
-  const own = (plugins?.extensions ?? []).flatMap((extension): ReadonlyArray<Item> => {
-    const Icon = pluginIcon();
+  const own = (plugins?.plugins ?? []).flatMap((plugin): ReadonlyArray<Item> => {
+    const Icon = pluginIcon;
 
-    return known.has(extension.path)
+    return plugin.bundled || known.has(plugin.source)
       ? []
       : [
           {
-            key: extension.path,
-            label: extension.name,
+            key: plugin.id,
+            label: plugin.name,
             media: <Icon aria-hidden="true" />,
             link: <Link to="/marketplace/plugins" search={{ view: "installed" }} />,
             active: false,

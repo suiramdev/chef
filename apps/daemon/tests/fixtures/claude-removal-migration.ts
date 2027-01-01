@@ -11,6 +11,7 @@ import { Effect, Schema } from "effect";
 
 import { attempt, runPromise } from "../../src/shared/errors";
 import { restoreVersion12 } from "./claude-era-database";
+import { restoreVersion31 } from "./version-31";
 
 // SAFETY: the layout older Chef versions stored with each Mission; only seeded legacy databases carry it.
 const legacyLayout =
@@ -115,8 +116,8 @@ const bot = (name: string, harnessId: string, agentAccountId: string, position: 
   avatar: null,
   harnessId,
   agentAccountId,
-  model: harnessId === "pi" ? "anthropic/claude-sonnet-4-5" : "opus",
-  effort: harnessId === "pi" ? "high" : "max",
+  model: harnessId === "chef" ? "anthropic/claude-sonnet-4-5" : "opus",
+  effort: harnessId === "chef" ? "high" : "max",
   approvalMode: "ask",
   skills: { type: "all" },
   mcpServers: [],
@@ -369,13 +370,13 @@ function inspect(filename: string, claudeAccountIds: ReadonlyArray<string>) {
     ),
     claudeRows: {
       accounts: Count(
-        db.prepare("SELECT COUNT(*) FROM agent_accounts WHERE harness_id <> 'pi'").pluck().get(),
+        db.prepare("SELECT COUNT(*) FROM agent_accounts WHERE harness_id <> 'chef'").pluck().get(),
       ),
       settings: rowsOf("agent_account_settings"),
       models: rowsOf("agent_account_models"),
-      credentials: rowsOf("pi_credentials"),
+      credentials: rowsOf("provider_accounts"),
     },
-    piCredentials: Count(db.prepare("SELECT COUNT(*) FROM pi_credentials").pluck().get()),
+    piCredentials: Count(db.prepare("SELECT COUNT(*) FROM provider_accounts").pluck().get()),
     // SAFETY: the checkpoint column comes back empty for Pi's rewind points; no Claude checkpoint survives the migration.
     storedCheckpoints: Count(
       db.prepare("SELECT COUNT(*) FROM thread_runs WHERE checkpoint IS NOT NULL").pluck().get(),
@@ -392,7 +393,9 @@ function inspect(filename: string, claudeAccountIds: ReadonlyArray<string>) {
   assert.throws(
     () =>
       db
-        .prepare("INSERT INTO agent_accounts (id, harness_id, name) VALUES (?, 'pi', 'Second Pi')")
+        .prepare(
+          "INSERT INTO agent_accounts (id, harness_id, name) VALUES (?, 'chef', 'Second Chef')",
+        )
         .run(randomUUID()),
     { code: "SQLITE_CONSTRAINT_UNIQUE" },
     "the database holds a single Pi account",
@@ -415,7 +418,7 @@ const migrated = (filename: string) =>
 
     assert.ok(pi, "a Pi account exists");
     assert.deepEqual(others, [], "exactly one account remains");
-    assert.equal(pi.harnessId, "pi");
+    assert.equal(pi.harnessId, "chef");
 
     if (withPi)
       assert.deepEqual(
@@ -474,7 +477,7 @@ const migrated = (filename: string) =>
       assert.deepEqual(
         missionState(id),
         {
-          harnessId: "pi",
+          harnessId: "chef",
           agentAccountId: pi.id,
           model: null,
           effort: null,
@@ -494,25 +497,25 @@ const migrated = (filename: string) =>
 
     if (withPi) {
       assert.deepEqual(missionState(piMissionId), {
-        harnessId: "pi",
+        harnessId: "chef",
         agentAccountId: piAccountId,
         model: "anthropic/claude-sonnet-4-5",
         effort: "high",
         approvalMode: "auto",
       });
 
-      assert.deepEqual(await database.threadSession(piMissionId), {
-        sessionId: piSessionId,
-        cwd: "/tmp/pantry",
-        resumeAt: null,
-      });
+      assert.equal(
+        await database.threadSession(piMissionId),
+        null,
+        "another agent can't resume a session the earlier engine saved",
+      );
     }
 
     assert.deepEqual(
       snapshot.bots,
       [
-        { ...claudeBot, harnessId: "pi", agentAccountId: pi.id, model: null, effort: null },
-        ...(withPi ? [piBot] : []),
+        { ...claudeBot, harnessId: "chef", agentAccountId: pi.id, model: null, effort: null },
+        ...(withPi ? [{ ...piBot, harnessId: "chef" as const }] : []),
       ],
       "the Claude bot moves to Pi and a Pi bot stays as it was",
     );
@@ -529,6 +532,8 @@ const migrated = (filename: string) =>
     await database.close();
 
     const rewind = new Sqlite(filename);
+
+    restoreVersion31(rewind);
     rewind.pragma("user_version = 12");
     rewind.close();
 
@@ -570,8 +575,8 @@ const fresh = (filename: string) =>
 
     assert.deepEqual(
       agentAccounts.map(({ harnessId }) => harnessId),
-      ["pi"],
-      "a fresh database starts with one usable Pi account",
+      ["chef"],
+      "a fresh database starts with one usable account",
     );
 
     assert.deepEqual(inspect(filename, [randomUUID()]), {

@@ -1,20 +1,20 @@
 import type { Command, Reply } from "@chef/protocol";
 import { expect, test, type Page } from "@playwright/test";
 
-import { createTeam, piAccount, piFixtureModelId, withPiDesktop } from "./pi-fixture";
-import { messageText, type PiModelRequest, type PiTurn } from "./pi-model-server";
+import { createTeam, chefAccount, fixtureModelId, withModelDesktop } from "./model-fixture";
+import { messageText, type ModelRequest, type ModelTurn } from "./model-server";
 import { openAgentWork, unfoldThinking } from "./thinking";
 
-const systemOf = (request: PiModelRequest) =>
+const systemOf = (request: ModelRequest) =>
   request.messages
     .filter((message) => message.role === "system" || message.role === "developer")
     .map(messageText)
     .join("\n");
 
-const speaks = (name: string) => (request: PiModelRequest) =>
+const speaks = (name: string) => (request: ModelRequest) =>
   request.kind === "conversation" && systemOf(request).includes(`You are ${name}, `);
 
-const lastPrompt = (request: PiModelRequest) =>
+const lastPrompt = (request: ModelRequest) =>
   messageText(request.messages.findLast((message) => message.role === "user"));
 
 function request(window: Page, command: Command): Promise<Reply> {
@@ -33,9 +33,9 @@ const settled = (window: Page) =>
 
 test("an agent saves a rule and a memory from a correction: each shows in its chat with its diff and Undo, and its settings list, edit and delete the memory", async () => {
   test.setTimeout(180_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const rule = "Run the e2e tests before reporting a task done.";
-    const turns: PiTurn[] = [
+    const turns: ModelTurn[] = [
       { toolCall: { name: "add_rule", arguments: { rule } } },
       {
         toolCall: {
@@ -49,12 +49,12 @@ test("an agent saves a rule and a memory from a correction: each shows in its ch
       { text: "Noted. I'll run the e2e tests first, and ask Ana before tagging a release." },
     ];
 
-    pi.server.script(
+    fixture.server.script(
       (sent) => speaks("Dev")(sent) && lastPrompt(sent).includes("fixture:learn"),
       (_sent, step) => turns[step],
     );
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     await createTeam(window);
 
@@ -162,13 +162,13 @@ test("an agent saves a rule and a memory from a correction: each shows in its ch
 
 test("an agent proposes a rule under its reply in a mission: nothing changes until the user edits and saves it, and a refused one goes away", async () => {
   test.setTimeout(180_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const rule = "Never edit generated files.";
     const edited = "Never edit generated files: change the source they come from.";
     const propose = (tag: string, text: string, reply: string) =>
-      pi.server.script(
+      fixture.server.script(
         (sent) => speaks("Dev")(sent) && lastPrompt(sent).includes(tag),
-        (_sent, step): PiTurn | undefined =>
+        (_sent, step): ModelTurn | undefined =>
           [{ toolCall: { name: "propose_rule", arguments: { rule: text } } }, { text: reply }][
             step
           ],
@@ -182,12 +182,12 @@ test("an agent proposes a rule under its reply in a mission: nothing changes unt
 
     propose("fixture:commits", "Write commit subjects in French.", "This commit is in French.");
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     await createTeam(window);
     await window.emulateMedia({ reducedMotion: "reduce" });
 
-    const account = await piAccount(window);
+    const account = await chefAccount(window);
     const bots = async () => {
       const reply = await request(window, { type: "snapshot" });
 
@@ -210,7 +210,7 @@ test("an agent proposes a rule under its reply in a mission: nothing changes unt
       mode: "checkout",
       prompt: "From now on, never edit generated files. fixture:generated",
       context: { mentions: [], attachmentIds: [] },
-      model: piFixtureModelId,
+      model: fixtureModelId,
       effort: null,
       approvalMode: "auto",
     });

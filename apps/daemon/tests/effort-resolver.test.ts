@@ -2,77 +2,63 @@
 
 import { describe, expect, test } from "bun:test";
 
-import type { EffortLevel } from "@chef/domain";
-import type {
-  ClassifierApi,
-  ClassifierContext,
-  ClassifierModel,
-  ClassifierResult,
-} from "@earendil-works/pi-ai";
+import type { EffortLevel, RunUsage } from "@chef/domain";
+import { Schema } from "effect";
 
+import type { JudgeQuestion } from "../src/engines/adapter/judge";
 import {
   resolveAutoEffort,
-  type ClassifierRuntime,
+  type EffortJudge,
   type TurnProgress,
 } from "../src/threads/effort-resolver";
 
-// SAFETY: the resolver reads only `provider` and `id` off the classifier model, so a two-field stand-in is enough for the tests.
-const classifier = { provider: "typesafe", id: "jev-latest" } as ClassifierModel<ClassifierApi>;
-
 interface StubOptions {
   levels?: readonly EffortLevel[];
-  withoutClassifier?: boolean;
+  withoutJudge?: boolean;
   choice?: string;
-  stopReason?: ClassifierResult["stopReason"];
+  withoutAnswer?: boolean;
 }
 
 interface Stub {
-  pi: ClassifierRuntime;
-  contexts: ClassifierContext[];
+  runtime: EffortJudge;
+  questions: JudgeQuestion[];
   calls: () => number;
 }
 
-function stub(options: StubOptions): Stub {
-  const levels = options.levels ?? ["low", "medium", "high", "xhigh", "max"];
-  const contexts: ClassifierContext[] = [];
-  let calls = 0;
+const spent: RunUsage = {
+  complete: true,
+  costUsd: null,
+  durationMs: 1,
+  apiDurationMs: null,
+  models: [],
+};
 
-  const pi: ClassifierRuntime = {
-    modelEffortLevels: async () => levels,
-    availableClassifier: async () => (options.withoutClassifier ? undefined : classifier),
-    models: async () => ({
-      classify: async (_model, context): Promise<ClassifierResult> => {
-        calls++;
-        contexts.push(context);
+const decodeState = Schema.decodeUnknownSync(
+  Schema.Struct({ progress: Schema.optional(Schema.Unknown) }),
+);
+
+const stateOf = ({ state }: JudgeQuestion) => decodeState(state);
+
+function stub(options: StubOptions): Stub {
+  const questions: JudgeQuestion[] = [];
+
+  return {
+    questions,
+    calls: () => questions.length,
+    runtime: {
+      modelEffortLevels: async () => options.levels ?? ["low", "medium", "high", "xhigh", "max"],
+      judge: async (question) => {
+        questions.push(question);
+
+        if (options.withoutJudge) return { choice: undefined, usage: null };
 
         return {
-          api: "typesafe-system-one",
-          provider: "typesafe",
-          model: "jev-latest",
-          answers: {
-            effort: {
-              type: "choice",
-              choice: options.choice ?? "high",
-              probabilities: {},
-              confidence: 1,
-            },
-          },
-          stopReason: options.stopReason ?? "stop",
-          usage: {
-            input: 10,
-            output: 2,
-            cacheRead: 0,
-            cacheWrite: 0,
-            totalTokens: 12,
-            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-          },
-          timestamp: 0,
+          choice: options.withoutAnswer ? undefined : (options.choice ?? "high"),
+          usage: spent,
         };
       },
-    }),
+    },
   };
-
-  return { pi, contexts, calls: () => calls };
 }
 
 const xhigh: EffortLevel = "xhigh";
@@ -85,19 +71,19 @@ const base = {
   signal: new AbortController().signal,
 };
 
-function offeredCriteria(contexts: ClassifierContext[]): string[] {
-  return Object.keys(contexts[0]!.questions.effort.criteria);
+function offeredCriteria(questions: JudgeQuestion[]): string[] {
+  return Object.keys(questions[0]!.criteria);
 }
 
 describe("resolveAutoEffort", () => {
   test("offers only the band up to the ceiling and never offers max by default", async () => {
-    const { pi, contexts } = stub({ choice: "high" });
+    const { runtime, questions } = stub({ choice: "high" });
 
-    const resolved = await resolveAutoEffort({ ...base, pi });
+    const resolved = await resolveAutoEffort({ ...base, runtime });
 
     expect(resolved.level).toBe("high");
 
-    const offered = offeredCriteria(contexts);
+    const offered = offeredCriteria(questions);
 
     expect(offered).toEqual(["low", "medium", "high", "xhigh"]);
     expect(offered).not.toContain("max");
@@ -105,53 +91,53 @@ describe("resolveAutoEffort", () => {
   });
 
   test("a max ceiling admits max when the model exposes it", async () => {
-    const { pi, contexts } = stub({ choice: "max" });
+    const { runtime, questions } = stub({ choice: "max" });
 
-    const resolved = await resolveAutoEffort({ ...base, pi, ceiling: max });
+    const resolved = await resolveAutoEffort({ ...base, runtime, ceiling: max });
 
     expect(resolved.level).toBe("max");
-    expect(offeredCriteria(contexts)).toContain("max");
+    expect(offeredCriteria(questions)).toContain("max");
   });
 
   test("clamps a judge pick above the ceiling back down to the ceiling", async () => {
-    const { pi } = stub({ choice: "max" });
+    const { runtime } = stub({ choice: "max" });
 
-    const resolved = await resolveAutoEffort({ ...base, pi, ceiling: xhigh });
+    const resolved = await resolveAutoEffort({ ...base, runtime, ceiling: xhigh });
 
     expect(resolved.level).toBe("xhigh");
   });
 
   test("skips the judge entirely for a low-signal prompt", async () => {
-    const { pi, calls } = stub({});
+    const { runtime, calls } = stub({});
 
-    const resolved = await resolveAutoEffort({ ...base, pi, prompt: "thanks!" });
+    const resolved = await resolveAutoEffort({ ...base, runtime, prompt: "thanks!" });
 
     expect(resolved.level).toBeUndefined();
     expect(calls()).toBe(0);
   });
 
   test("skips the judge when only one tier is eligible", async () => {
-    const { pi, calls } = stub({ levels: ["low"] });
+    const { runtime, calls } = stub({ levels: ["low"] });
 
-    const resolved = await resolveAutoEffort({ ...base, pi });
+    const resolved = await resolveAutoEffort({ ...base, runtime });
 
     expect(resolved.level).toBe("low");
     expect(calls()).toBe(0);
   });
 
-  test("falls back when no classifier model is configured", async () => {
-    const { pi, calls } = stub({ withoutClassifier: true });
+  test("falls back when no judge can answer", async () => {
+    const { runtime } = stub({ withoutJudge: true });
 
-    const resolved = await resolveAutoEffort({ ...base, pi });
+    const resolved = await resolveAutoEffort({ ...base, runtime });
 
     expect(resolved.level).toBeUndefined();
-    expect(calls()).toBe(0);
+    expect(resolved.usage).toBeNull();
   });
 
   test("reports usage but no level when the judge cannot decide", async () => {
-    const { pi } = stub({ stopReason: "error" });
+    const { runtime } = stub({ withoutAnswer: true });
 
-    const resolved = await resolveAutoEffort({ ...base, pi });
+    const resolved = await resolveAutoEffort({ ...base, runtime });
 
     expect(resolved.level).toBeUndefined();
     expect(resolved.usage).not.toBeNull();
@@ -168,18 +154,18 @@ describe("resolveAutoEffort", () => {
       current: "low",
     };
 
-    const { pi, contexts } = stub({});
+    const { runtime, questions } = stub({});
 
-    await resolveAutoEffort({ ...base, pi });
-    await resolveAutoEffort({ ...base, pi, progress });
+    await resolveAutoEffort({ ...base, runtime });
+    await resolveAutoEffort({ ...base, runtime, progress });
 
-    const [first, rejudged] = contexts.map((context) => context.questions.effort.instructions);
+    const [first, rejudged] = questions.map(({ instructions }) => instructions);
 
     expect(first).not.toContain("already under way");
     expect(rejudged?.startsWith(first!)).toBe(true);
     expect(rejudged).toEndWith("Judge the problem as it now stands.");
-    expect(contexts[0]!.state.progress).toBeUndefined();
-    expect(contexts[1]!.state.progress).toMatchObject({
+    expect(stateOf(questions[0]!).progress).toBeUndefined();
+    expect(stateOf(questions[1]!).progress).toMatchObject({
       reason: "agent",
       agentRequest: { direction: "raise", reason: "It only fails under load, in CI." },
       currentEffort: "low",
@@ -187,11 +173,11 @@ describe("resolveAutoEffort", () => {
   });
 
   test("a running turn is re-judged even when its original prompt was an acknowledgement", async () => {
-    const { pi, calls } = stub({});
+    const { runtime, calls } = stub({});
 
     await resolveAutoEffort({
       ...base,
-      pi,
+      runtime,
       prompt: "thanks!",
       progress: {
         reason: "tool-failures",

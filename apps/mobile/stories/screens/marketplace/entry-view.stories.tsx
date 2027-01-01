@@ -375,7 +375,7 @@ export const Plugin: Story = {
           onChange={fn()}
         />
       }
-      source="npm:pi-web-search"
+      source="npm:chef-web-search"
       version="0.4.1"
       parts={<Row title="Server" value="Running" />}
       access="It runs with full access on the server."
@@ -391,7 +391,7 @@ export const Plugin: Story = {
 export const BundledPlugin: Story = {
   render: () => (
     <PluginEntryView
-      head={<EntryHeadView media={<EntryIconView icon="artifact" />} title="Claude bridge" />}
+      head={<EntryHeadView media={<EntryIconView icon="artifact" />} title="Analytics" />}
       toggles={<SwitchRow title="Use this plug-in" value={false} onChange={fn()} />}
       access="It runs with full access on the server."
     />

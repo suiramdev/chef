@@ -1,6 +1,7 @@
 import type {
   AnyPluginApi,
   EventName,
+  Json,
   MethodInput,
   MethodName,
   MethodOutput,
@@ -139,6 +140,14 @@ export interface PluginSecrets {
   delete(name: string): Promise<void>;
 }
 
+export interface AgentTool<Input = unknown> {
+  readonly name: string;
+  readonly label?: string | undefined;
+  readonly description: string;
+  readonly parameters: { readonly [key: string]: Json };
+  run(input: Input, context: { readonly signal: AbortSignal }): unknown;
+}
+
 export interface ChefDaemon<Api extends PluginApi = AnyPluginApi> {
   readonly pluginId: string;
   readonly signal: AbortSignal;
@@ -165,6 +174,8 @@ export interface ChefDaemon<Api extends PluginApi = AnyPluginApi> {
     ) => MethodOutput<Api, Name> | Promise<MethodOutput<Api, Name>>,
     options?: { readonly access?: PluginAccess },
   ): void;
+  tool<Input = { readonly [key: string]: Json }>(tool: AgentTool<Input>): void;
+  skills(folder: string | URL): void;
   emit<Name extends EventName<Api>>(name: Name, data: Api["events"][Name]): void;
   background(run: (signal: AbortSignal) => unknown, options?: { readonly everyMs?: number }): void;
   onDispose(dispose: () => unknown): void;

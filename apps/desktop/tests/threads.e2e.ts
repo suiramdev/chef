@@ -20,20 +20,21 @@ import {
   subagentPrompt,
 } from "./mission-sidebar";
 import {
-  choosePi,
+  chooseModel,
   fixtureGenerations,
-  withPiDesktop,
-  writeFixtureModels,
-  type PiFixture,
-} from "./pi-fixture";
+  withModelDesktop,
+  fixtureModel,
+  type ModelFixture,
+} from "./model-fixture";
 import {
   failAfterPartial,
+  fixtureAgentPath,
   isResumed,
   lastToolResult,
   lastUserText,
   steps,
   systemText,
-} from "./pi-model-server";
+} from "./model-server";
 import { openAgentWork, peekedThoughts, typingBubble, unfoldThinking } from "./thinking";
 
 const textOutsideMentions = (locator: Locator) =>
@@ -51,7 +52,7 @@ const textOutsideMentions = (locator: Locator) =>
   });
 
 async function openControlledThread(
-  pi: PiFixture,
+  fixture: ModelFixture,
   prompt: string,
   options: {
     sources?: Array<{ type: "local"; path: string }>;
@@ -59,7 +60,7 @@ async function openControlledThread(
     beforeStart?: (window: Page, account: SnapshotAgentAccount) => Promise<void>;
   } = {},
 ) {
-  const { window, account } = await pi.launch();
+  const { window, account } = await fixture.launch();
 
   await options.beforeStart?.(window, account);
 
@@ -78,9 +79,9 @@ async function openControlledThread(
   await window.getByRole("link", { name: "New mission", exact: true }).click();
   const harness = window.getByRole("button", { name: /^Model: / });
 
-  await expect(harness).toHaveAccessibleName(/^Model: Fixture Lab/);
+  await expect(harness).toHaveAccessibleName(/^Model: OpenCode/);
 
-  await choosePi(window, window, pi.modelName);
+  await chooseModel(window, window, fixture.modelName);
 
   if (options.approvalMode !== "auto") await askBeforeActions(window);
 
@@ -123,8 +124,8 @@ async function commitRepository(repository: string, files: Record<string, string
   );
 }
 
-function scriptSubagent(pi: PiFixture, prompt: string, task: string) {
-  pi.server.script(prompt, (_request, step) =>
+function scriptSubagent(fixture: ModelFixture, prompt: string, task: string) {
+  fixture.server.script(prompt, (_request, step) =>
     step === 0
       ? { toolCall: { name: "run_subagents", arguments: { tasks: [{ task }] } } }
       : { text: "The sub-agent's work is done." },
@@ -132,12 +133,12 @@ function scriptSubagent(pi: PiFixture, prompt: string, task: string) {
 }
 
 function scriptApproval(
-  pi: PiFixture,
+  fixture: ModelFixture,
   prompt: string,
   command: string,
   replies: { allowed: string; denied: string },
 ) {
-  pi.server.script(prompt, (request, step) =>
+  fixture.server.script(prompt, (request, step) =>
     step === 0
       ? { toolCall: { name: "bash", arguments: { command } } }
       : { text: lastToolResult(request)?.includes("denied") ? replies.denied : replies.allowed },
@@ -183,7 +184,7 @@ async function expectReachable(control: Locator) {
 
 test("controlled long Run failure preserves raw details, drafts, history recovery, and readable bubbles", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const originalError = [
       "OAuth token refresh failed: invalid_grant (HTTP 401).",
       "Request ID: controlled-request-4c58; provider: Claude; endpoint: https://auth.example.invalid/oauth/token",
@@ -201,14 +202,14 @@ test("controlled long Run failure preserves raw details, drafts, history recover
     const failure = failAfterPartial([{ hold: "failure" }], originalError);
     let failed = false;
 
-    pi.server.script("Hi", () => {
+    fixture.server.script("Hi", () => {
       if (failed) return undefined;
       failed = true;
 
       return failure.turn;
     });
 
-    const { window } = await openControlledThread(pi, "Hi");
+    const { window } = await openControlledThread(fixture, "Hi");
 
     const thread = window.getByRole("region", { name: "Mission conversation", exact: true });
     const draft = window.getByLabel("Message", { exact: true });
@@ -228,7 +229,7 @@ test("controlled long Run failure preserves raw details, drafts, history recover
     );
 
     await draft.fill("Keep this follow-up draft.");
-    pi.server.release("failure");
+    fixture.server.release("failure");
 
     await expect(
       issue.getByRole("heading", { name: "Response failed", exact: true }),
@@ -242,7 +243,7 @@ test("controlled long Run failure preserves raw details, drafts, history recover
       0,
     );
 
-    await expect(thread.getByText(/ · pi · /i)).toHaveCount(0);
+    await expect(thread.getByText(/ · chef · /i)).toHaveCount(0);
 
     await desktop.screenshot(proof("failure-collapsed-short-message.png"));
 
@@ -490,11 +491,12 @@ test("controlled long Run failure preserves raw details, drafts, history recover
 
 test("New Mission mentions repositories and files inline, preserves unavailable-account drafts, and supports an empty Project", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX executable PATH");
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const bin = path.join(desktop.directory, "bin");
     await mkdir(bin);
     const gitExecutable = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
     await symlink(gitExecutable, path.join(bin, process.platform === "win32" ? "git.exe" : "git"));
+    await symlink(process.execPath, path.join(bin, "node"));
     const repositories = ["frontend", "backend"].map((name) => path.join(desktop.directory, name));
 
     for (const repository of repositories) {
@@ -518,7 +520,7 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
       ]);
     }
 
-    await rm(path.join(desktop.dataDirectory, "pi", "models.json"));
+    await rm(fixtureAgentPath(desktop.dataDirectory));
     const window = await desktop.launch({ PATH: bin, CHEF_NODE_EXECUTABLE: process.execPath });
     const project = await window.evaluate(
       (paths) =>
@@ -541,7 +543,9 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
       "Thread Project",
     );
 
-    await expect(window.getByText(/^Pi has no model provider yet\./)).toBeVisible();
+    await expect(
+      window.getByText(/^Connect Claude Code, Codex, OpenCode or Antigravity /),
+    ).toBeVisible();
 
     await expect(prompt).toBeFocused();
     await expect(form.getByRole("combobox", { name: "Repository", exact: true })).toHaveCount(0);
@@ -669,14 +673,16 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
     await window.getByRole("menuitemradio", { name: "Existing checkout", exact: true }).click();
 
     await expect(window.getByText("Provider needs attention", { exact: true })).toBeVisible();
-    await expect(window.getByText(/^Pi has no model provider yet\./)).toBeVisible();
+    await expect(
+      window.getByText(/^Connect Claude Code, Codex, OpenCode or Antigravity /),
+    ).toBeVisible();
 
     await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window.getByRole("alert")).toBeVisible();
 
     await expect(prompt).toContainText("Review");
-    await expect(form.getByRole("button", { name: /^Model: / })).toBeFocused();
+    await expect(prompt).toBeFocused();
     await expect(mention("frontend")).toBeVisible();
 
     const state = await window.evaluate(() => globalThis.window.chef.request({ type: "snapshot" }));
@@ -703,7 +709,7 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
 
     await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
-    await expect(form.getByRole("button", { name: /^Model: / })).toBeFocused();
+    await expect(prompt).toBeFocused();
 
     await clearPrompt(prompt);
     await prompt.pressSequentially("Review @front");
@@ -806,7 +812,7 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
 
     const recoveredDraft = "Keep this draft while recovering the model provider";
     await prompt.fill(recoveredDraft);
-    await writeFixtureModels(pi.server, desktop.dataDirectory);
+    await fixture.server.installAgent(desktop.dataDirectory, [fixtureModel]);
     const refreshAccounts = window.getByRole("button", { name: "Refresh providers", exact: true });
     await start.focus();
 
@@ -821,7 +827,9 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
     await refreshAccounts.press("Enter");
 
     await expect(form.getByRole("button", { name: /^Model: / })).toBeEnabled();
-    await expect(form.getByRole("button", { name: /^Model: / })).toHaveAccessibleName(/^Model: Pi/);
+    await expect(form.getByRole("button", { name: /^Model: / })).toHaveAccessibleName(
+      /^Model: OpenCode/,
+    );
 
     await expect(
       window.getByText("Provider needs attention", { exact: true }).filter({ visible: true }),
@@ -836,17 +844,17 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
 test("real controlled CLI transcript survives navigation, paged replay, and daemon restart", async () => {
   test.skip(process.platform === "win32", "Runs a real POSIX shell command");
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
-    scriptApproval(pi, "fixture:approval", "printf controlled-fixture", {
+  await withModelDesktop(async (desktop, fixture) => {
+    scriptApproval(fixture, "fixture:approval", "printf controlled-fixture", {
       allowed: "Fixture approval allowed.",
       denied: "Fixture approval denied.",
     });
 
-    pi.server.script("fixture:many-deltas", () => ({
+    fixture.server.script("fixture:many-deltas", () => ({
       chunks: Array.from({ length: 300 }, (_, index) => [`chunk-${index} `, { delayMs: 1 }]).flat(),
     }));
 
-    let { window } = await pi.launch();
+    let { window } = await fixture.launch();
     const project = await window.evaluate(() =>
       globalThis.window.chef.request({
         type: "create-project",
@@ -859,29 +867,29 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
     await window.getByRole("link", { name: "New mission", exact: true }).click();
     const harness = window.getByRole("button", { name: /^Model: / });
 
-    await expect(harness).toHaveAccessibleName(/^Model: Fixture Lab/);
+    await expect(harness).toHaveAccessibleName(/^Model: OpenCode/);
 
-    await choosePi(window);
+    await chooseModel(window);
     await askBeforeActions(window);
     const initial = "fixture:approval";
     await window.getByLabel("Prompt", { exact: true }).fill(initial);
-    const models = path.join(desktop.dataDirectory, "pi", "models.json");
+    const models = fixtureAgentPath(desktop.dataDirectory);
     await rename(models, `${models}-paused`);
-    await harness.click();
-    await window
-      .getByRole("dialog", { name: "Choose model", exact: true })
-      .getByRole("button", { name: "Edit", exact: true })
-      .click();
+    await window.reload();
+    await window.getByRole("link", { name: "Settings", exact: true }).click();
+    await window.getByRole("link", { name: "Models", exact: true }).click();
 
-    await expect(window.getByText("Connect your first account", { exact: true })).toBeVisible();
+    await expect(window.getByText("Install a coding agent", { exact: true })).toBeVisible();
 
     await window.getByRole("tab", { name: "New mission" }).click();
 
     await expect(window.getByText("Provider needs attention", { exact: true })).toBeVisible();
 
+    await window.getByLabel("Prompt", { exact: true }).fill(initial);
     await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
-    await expect(window.getByRole("alert").first()).toContainText("Pi");
+    await expect(window.getByText("Provider needs attention", { exact: true })).toBeVisible();
+
     await expect(window.getByLabel("Prompt", { exact: true })).toHaveText(initial);
 
     const failed = await window.evaluate(() =>
@@ -929,7 +937,7 @@ test("real controlled CLI transcript survives navigation, paged replay, and daem
 
     if (!mission) throw new Error("Expected durable generated Mission");
 
-    expect(mission.harnessId).toBe("pi");
+    expect(mission.harnessId).toBe("chef");
     expect(mission.workspaces).toEqual([]);
 
     await openMissionTool(window, "Terminal");
@@ -1003,13 +1011,13 @@ const pricedModels = [
   { id: "claude-haiku-4-5", name: "Fixture Haiku", reasoning: true, cost: oneTenthCentPerToken },
 ];
 
-function openUsageThread(pi: PiFixture) {
-  pi.server.generate("title", (request) => ({
+function openUsageThread(fixture: ModelFixture) {
+  fixture.server.generate("title", (request) => ({
     ...fixtureGenerations.title(request),
     usage: { input: 200, output: 50, cacheRead: 3, cacheWrite: 4 },
   }));
 
-  pi.server.script("fixture:usage-gated", (request) => {
+  fixture.server.script("fixture:usage-gated", (request) => {
     const resumed = isResumed(request);
 
     return {
@@ -1024,14 +1032,14 @@ function openUsageThread(pi: PiFixture) {
     };
   });
 
-  return openControlledThread(pi, "fixture:usage-gated", {
+  return openControlledThread(fixture, "fixture:usage-gated", {
     beforeStart: async (window, account) => {
       const titled = await window.evaluate(
         (agentAccountId) =>
           globalThis.window.chef.request({
             type: "set-agent-account-title-model",
             agentAccountId,
-            model: "fixture/claude-haiku-4-5",
+            model: "opencode/claude-haiku-4-5",
           }),
         account.id,
       );
@@ -1043,9 +1051,9 @@ function openUsageThread(pi: PiFixture) {
 
 test("Mission usage preserves reported model costs across resume and exposes optional metrics by keyboard at narrow widths", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(
-    async (desktop, pi) => {
-      const { window } = await openUsageThread(pi);
+  await withModelDesktop(
+    async (desktop, fixture) => {
+      const { window } = await openUsageThread(fixture);
 
       const details = missionTitle(window);
       const trigger = window.getByRole("button", { name: /^Mission usage:/ });
@@ -1171,7 +1179,7 @@ test("Mission usage preserves reported model costs across resume and exposes opt
 
       await expect(popup.getByText("Partial", { exact: true }).first()).toBeVisible();
 
-      pi.server.release("usage-initial");
+      fixture.server.release("usage-initial");
 
       await expect(
         window.getByRole("status").filter({ hasText: /^Response complete$/ }),
@@ -1215,7 +1223,7 @@ test("Mission usage preserves reported model costs across resume and exposes opt
 
       await moreInfo.focus();
       await moreInfo.press("Enter");
-      pi.server.release("usage-resumed");
+      fixture.server.release("usage-resumed");
 
       await expect(
         window.getByRole("status").filter({ hasText: /^Response complete$/ }),
@@ -1301,16 +1309,16 @@ test("Mission usage preserves reported model costs across resume and exposes opt
 
 test("Analytics totals mission replies, titles and rephrases, and links the priciest mission", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(
-    async (desktop, pi) => {
-      pi.server.generate("rephrase", (request) => ({
+  await withModelDesktop(
+    async (desktop, fixture) => {
+      fixture.server.generate("rephrase", (request) => ({
         ...fixtureGenerations.rephrase(request),
         usage: { input: 15, output: 5 },
       }));
 
-      const { window } = await openUsageThread(pi);
+      const { window } = await openUsageThread(fixture);
 
-      pi.server.release("usage-initial");
+      fixture.server.release("usage-initial");
 
       await expect(
         window.getByRole("status").filter({ hasText: /^Response complete$/ }),
@@ -1364,7 +1372,7 @@ test("Analytics totals mission replies, titles and rephrases, and links the pric
 
 test("a response shows the local screenshots it embeds, and keeps them once the files are gone", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const screenshot = path.join(desktop.directory, "agent captures", "settings preview.png");
 
     await mkdir(path.dirname(screenshot), { recursive: true });
@@ -1376,7 +1384,7 @@ test("a response shows the local screenshots it embeds, and keeps them once the 
       ),
     );
 
-    pi.server.script("fixture:screenshot", () => ({
+    fixture.server.script("fixture:screenshot", () => ({
       text: [
         "Here is the capture:",
         "",
@@ -1388,7 +1396,7 @@ test("a response shows the local screenshots it embeds, and keeps them once the 
       ].join("\n"),
     }));
 
-    const { window } = await openControlledThread(pi, "fixture:screenshot");
+    const { window } = await openControlledThread(fixture, "fixture:screenshot");
 
     const reply = (page: Page) =>
       page
@@ -1441,14 +1449,14 @@ test("a response shows the local screenshots it embeds, and keeps them once the 
 
 test("a response plays the local video it embeds and saves its other files", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const recording = path.join(desktop.directory, "checkout demo.webm");
     const report = path.join(desktop.directory, "report.csv");
 
     await copyFile(path.join(process.cwd(), "tests", "fixtures", "recording.webm"), recording);
     await writeFile(report, "dish,price\nsoup,4\n");
 
-    pi.server.script("fixture:recording", () => ({
+    fixture.server.script("fixture:recording", () => ({
       text: [
         `![Checkout demo](<${recording}>)`,
         `![Sales report](<${report}>)`,
@@ -1456,7 +1464,7 @@ test("a response plays the local video it embeds and saves its other files", asy
       ].join("\n\n"),
     }));
 
-    const { window } = await openControlledThread(pi, "fixture:recording");
+    const { window } = await openControlledThread(fixture, "fixture:recording");
 
     const reply = window
       .getByRole("log", { name: "Messages", exact: true })
@@ -1493,8 +1501,8 @@ test("a response plays the local video it embeds and saves its other files", asy
 
 test("controlled SDK Markdown renders partial fences, safe formatted answers, and accessible reflow", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
-    pi.server.script("fixture:markdown-gated", () => ({
+  await withModelDesktop(async (desktop, fixture) => {
+    fixture.server.script("fixture:markdown-gated", () => ({
       chunks: [
         [
           "# Release checklist",
@@ -1551,7 +1559,7 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
       ],
     }));
 
-    const { window } = await openControlledThread(pi, "fixture:markdown-gated");
+    const { window } = await openControlledThread(fixture, "fixture:markdown-gated");
 
     const externalRequests: string[] = [];
     await window.route(/https?:\/\/chef-markdown\.invalid\//, async (route) => {
@@ -1587,7 +1595,7 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
 
     await desktop.screenshot(test.info().outputPath("thread-markdown-partial-fence.png"));
 
-    pi.server.release("markdown");
+    fixture.server.release("markdown");
 
     await expect(messages).toHaveAttribute("aria-busy", "false");
     await expect(
@@ -1788,14 +1796,14 @@ test("controlled SDK Markdown renders partial fences, safe formatted answers, an
 
 test("reader PageUp and wheel release the live edge; hidden Thread preserves draft and scroll ownership; rail navigation is instant", async () => {
   test.setTimeout(180_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const paragraphs = (prefix: string, count: number) =>
       Array.from(
         { length: count },
         (_, index) => `${prefix} paragraph ${index}: durable streamed content for the reader.\n\n`,
       ).join("");
 
-    pi.server.script("fixture:live-edge-gated", () => ({
+    fixture.server.script("fixture:live-edge-gated", () => ({
       chunks: [
         "## Reading position\n\n" + paragraphs("Initial", 36),
         ...["keyboard", "following", "scroll", "hidden-reader", "resize", "hidden-follow"].flatMap(
@@ -1806,7 +1814,7 @@ test("reader PageUp and wheel release the live edge; hidden Thread preserves dra
       ],
     }));
 
-    const { window } = await openControlledThread(pi, "fixture:live-edge-gated");
+    const { window } = await openControlledThread(fixture, "fixture:live-edge-gated");
 
     await window.emulateMedia({ reducedMotion: "no-preference" });
 
@@ -1842,7 +1850,7 @@ test("reader PageUp and wheel release the live edge; hidden Thread preserves dra
 
     await expect(jump).toBeVisible();
 
-    pi.server.release("keyboard");
+    fixture.server.release("keyboard");
 
     await expect(reply).toContainText("Latest keyboard boundary.");
     await expect
@@ -1857,7 +1865,7 @@ test("reader PageUp and wheel release the live edge; hidden Thread preserves dra
     await expect.poll(distanceFromEnd).toBeLessThan(2);
     await expect(jump).toHaveCount(0);
 
-    pi.server.release("following");
+    fixture.server.release("following");
 
     await expect(reply).toContainText("Latest following boundary.");
     await expect.poll(distanceFromEnd).toBeLessThan(2);
@@ -1885,7 +1893,7 @@ test("reader PageUp and wheel release the live edge; hidden Thread preserves dra
     await expect(jump).toBeVisible();
 
     const readingPosition = await transcript.evaluate((element) => element.scrollTop);
-    pi.server.release("scroll");
+    fixture.server.release("scroll");
 
     await expect(reply).toContainText("Latest scroll boundary.");
     await expect
@@ -1902,7 +1910,7 @@ test("reader PageUp and wheel release the live edge; hidden Thread preserves dra
 
     await draft.fill("Keep this draft while the reply grows.");
 
-    pi.server.release("hidden-reader");
+    fixture.server.release("hidden-reader");
 
     await expect(reply).toContainText("Latest hidden-reader boundary.");
     await expect(draft).toHaveText("Keep this draft while the reply grows.");
@@ -1918,7 +1926,7 @@ test("reader PageUp and wheel release the live edge; hidden Thread preserves dra
 
     await expect.poll(distanceFromEnd).toBeLessThan(2);
 
-    pi.server.release("resize");
+    fixture.server.release("resize");
 
     await expect(reply).toContainText("Latest resize boundary.");
     await expect.poll(distanceFromEnd).toBeLessThan(2);
@@ -1928,14 +1936,14 @@ test("reader PageUp and wheel release the live edge; hidden Thread preserves dra
     await expect.poll(distanceFromEnd).toBeLessThan(2);
     await expect(jump).toHaveCount(0);
 
-    pi.server.release("hidden-follow");
+    fixture.server.release("hidden-follow");
 
     await expect(reply).toContainText("Latest hidden-follow boundary.");
 
     await expect.poll(distanceFromEnd).toBeLessThan(2);
     await expect(jump).toHaveCount(0);
 
-    pi.server.release("done");
+    fixture.server.release("done");
 
     await expect(reply).toContainText("Live edge complete.");
     await expect.poll(distanceFromEnd).toBeLessThan(2);
@@ -1947,16 +1955,16 @@ test("reader PageUp and wheel release the live edge; hidden Thread preserves dra
 
 test("a sub-agent exposes working, completed and stopped output, usable approvals, and durable keyboard replay", async () => {
   test.setTimeout(180_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const task = "Inspect the release notes";
     const stoppedTask = "Cancel this review";
 
     const command = "printf release-notes";
     const stoppedCommand = "printf review";
 
-    scriptSubagent(pi, "Start the release inspection", task);
-    scriptSubagent(pi, "Start the review", stoppedTask);
-    pi.server.script(subagentPrompt(task), (_request, step) =>
+    scriptSubagent(fixture, "Start the release inspection", task);
+    scriptSubagent(fixture, "Start the review", stoppedTask);
+    fixture.server.script(subagentPrompt(task), (_request, step) =>
       step === 0
         ? { toolCall: { name: "bash", arguments: { command } } }
         : {
@@ -1971,13 +1979,13 @@ test("a sub-agent exposes working, completed and stopped output, usable approval
           },
     );
 
-    pi.server.script(subagentPrompt(stoppedTask), (_request, step) =>
+    fixture.server.script(subagentPrompt(stoppedTask), (_request, step) =>
       step === 0
         ? { toolCall: { name: "bash", arguments: { command: stoppedCommand } } }
         : { chunks: ["Child partial answer before failure."], end: "hangUntilAborted" },
     );
 
-    const { window } = await openControlledThread(pi, "Start the release inspection");
+    const { window } = await openControlledThread(fixture, "Start the release inspection");
 
     const approval = window.getByRole("region", { name: "Agent approval", exact: true });
 
@@ -2065,8 +2073,8 @@ test("a sub-agent exposes working, completed and stopped output, usable approval
     }
 
     await openMissionTool(window, "Activity");
-    pi.server.release("closed");
-    pi.server.release("reopened");
+    fixture.server.release("closed");
+    fixture.server.release("reopened");
 
     await expect(activity).toContainText("Completed");
     await expect(
@@ -2159,21 +2167,21 @@ test("a sub-agent exposes working, completed and stopped output, usable approval
 
 test("a failed sub-agent keeps its partial output and exact error after parent completion and replay, never claiming Completed", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const task = "Inspect the failing module";
     const failure = failAfterPartial(
       ["Child partial answer before failure.", { hold: "child-error" }],
       "Controlled sub-agent failure",
     );
 
-    scriptSubagent(pi, "Start the failure inspection", task);
-    pi.server.script(subagentPrompt(task), (_request, step) =>
+    scriptSubagent(fixture, "Start the failure inspection", task);
+    fixture.server.script(subagentPrompt(task), (_request, step) =>
       step === 0
         ? { toolCall: { name: "bash", arguments: { command: "printf inspect" } } }
         : failure.turn,
     );
 
-    const { window } = await openControlledThread(pi, "Start the failure inspection");
+    const { window } = await openControlledThread(fixture, "Start the failure inspection");
 
     const approval = window.getByRole("region", { name: "Agent approval", exact: true });
     await approval.getByRole("button", { name: "Allow once", exact: true }).click();
@@ -2188,7 +2196,7 @@ test("a failed sub-agent keeps its partial output and exact error after parent c
       activity.getByText("Child partial answer before failure.", { exact: true }),
     ).toBeVisible();
 
-    pi.server.release("child-error");
+    fixture.server.release("child-error");
 
     await expect(activity).toContainText("Failed");
     await expect(activity).not.toContainText("Completed");
@@ -2231,8 +2239,8 @@ test("a failed sub-agent keeps its partial output and exact error after parent c
 
 test("Chef questions reject blank answers with focus, deliver selected and custom answers, and durably recover after denial", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
-    pi.server.script("fixture:questions", (request, step) => {
+  await withModelDesktop(async (desktop, fixture) => {
+    fixture.server.script("fixture:questions", (request, step) => {
       if (step > 0) {
         const result = lastToolResult(request) ?? "";
         const answer = /"Which fixture option\?"="([^"]*)"/.exec(result)?.[1];
@@ -2261,7 +2269,7 @@ test("Chef questions reject blank answers with focus, deliver selected and custo
       };
     });
 
-    const { window } = await openControlledThread(pi, "fixture:questions");
+    const { window } = await openControlledThread(fixture, "fixture:questions");
 
     const approval = window.getByRole("region", { name: "Agent approval", exact: true });
     const option = approval.getByRole("group", { name: "Which fixture option?", exact: true });
@@ -2357,7 +2365,7 @@ for (const scenario of [
 ] as const) {
   test(`streamed Markdown preserves the reader and received tail: ${scenario.motion}, ${scenario.outcome}`, async () => {
     test.setTimeout(120_000);
-    await withPiDesktop(async (desktop, pi) => {
+    await withModelDesktop(async (desktop, fixture) => {
       const chunks = [
         { hold: "reveal-start" },
         "## A response in progress\n\n[Read the guide](https://example.invalid/guide)\n\n" +
@@ -2369,20 +2377,20 @@ for (const scenario of [
         "return answer;\n```\n\nThe final received sentence must remain readable.",
       ];
 
-      pi.server.script("fixture:reveal-gated", () =>
+      fixture.server.script("fixture:reveal-gated", () =>
         scenario.outcome === "error"
           ? failAfterPartial(chunks, "Controlled reveal failure").turn
           : { chunks, end: scenario.outcome === "cancel" ? "hangUntilAborted" : "finish" },
       );
 
-      const { window } = await openControlledThread(pi, "fixture:reveal-gated");
+      const { window } = await openControlledThread(fixture, "fixture:reveal-gated");
 
       await window.emulateMedia({ reducedMotion: scenario.motion });
 
       const reply = window.getByRole("article", { name: "Agent message", exact: true });
       const stop = window.getByRole("button", { name: "Stop agent", exact: true });
       const guide = reply.getByRole("link", { name: "Read the guide", exact: true });
-      pi.server.release("reveal-start");
+      fixture.server.release("reveal-start");
 
       await expect(guide).toBeVisible();
       await expect(reply).toContainText("The first paragraph stays readable");
@@ -2397,7 +2405,7 @@ for (const scenario of [
         selection?.addRange(range);
       });
 
-      pi.server.release("reveal-next");
+      fixture.server.release("reveal-next");
 
       await expect(reply).toContainText("A second streamed paragraph arrives.");
       await expect(reply).toContainText(
@@ -2418,7 +2426,7 @@ for (const scenario of [
         test.info().outputPath(`thread-streamed-partial-${scenario.motion}.png`),
       );
 
-      pi.server.release("reveal-finish");
+      fixture.server.release("reveal-finish");
 
       if (scenario.outcome === "cancel") {
         await expect(reply).toContainText("The final received sentence must remain readable.");
@@ -2470,7 +2478,7 @@ for (const scenario of [
 test("primary SDK tools start after preparation, keep collapsed-message navigation reachable, and replay real results once per Run", async () => {
   test.skip(process.platform === "win32", "Runs real POSIX shell commands");
   test.setTimeout(180_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const repository = path.join(desktop.directory, "workspace");
     const resultGate = path.join(desktop.directory, "primary-result");
 
@@ -2478,7 +2486,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
       "src/main.ts": "export const projectConversation = 'Private tool result';\n",
     });
 
-    pi.server.script(
+    fixture.server.script(
       "fixture:primary-tools",
       steps(
         {
@@ -2519,12 +2527,12 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
       ),
     );
 
-    pi.server.script(
+    fixture.server.script(
       "fixture:primary-cancel",
       steps({ toolCall: { name: "bash", arguments: { command: "sleep 3600" } } }),
     );
 
-    const { window } = await openControlledThread(pi, "fixture:primary-tools", {
+    const { window } = await openControlledThread(fixture, "fixture:primary-tools", {
       sources: [{ type: "local", path: repository }],
       approvalMode: "auto",
     });
@@ -2551,7 +2559,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
       window.getByText("The primary response arrived after the tool results.", { exact: true }),
     ).toHaveCount(0);
 
-    pi.server.release("primary-start");
+    fixture.server.release("primary-start");
 
     await expect(typingBubble(transcript)).toHaveAccessibleName(/ is working: Running a command\./);
 
@@ -2634,7 +2642,7 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
     ).toHaveCount(0);
 
     await desktop.screenshot(proof("primary-tool-error-before-answer.png"));
-    pi.server.release("primary-answer");
+    fixture.server.release("primary-answer");
     const summary = activity.first().getByRole("button", { name: /^Thought for / });
 
     await expect(summary).toHaveAttribute("aria-expanded", "true");
@@ -2723,14 +2731,14 @@ test("primary SDK tools start after preparation, keep collapsed-message navigati
 test("a primary Run folds its narration and tools into one collapsed activity in the order the agent produced them, also after replay", async () => {
   test.skip(process.platform === "win32", "Runs a real POSIX shell command");
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const repository = path.join(desktop.directory, "workspace");
 
     await commitRepository(repository, {
       "src/main.ts": "export const bootstrap = () => undefined;\n",
     });
 
-    pi.server.script(
+    fixture.server.script(
       "fixture:interleaved",
       steps(
         {
@@ -2745,7 +2753,7 @@ test("a primary Run folds its narration and tools into one collapsed activity in
       ),
     );
 
-    const { window } = await openControlledThread(pi, "fixture:interleaved", {
+    const { window } = await openControlledThread(fixture, "fixture:interleaved", {
       sources: [{ type: "local", path: repository }],
       approvalMode: "auto",
     });
@@ -2788,14 +2796,14 @@ test("a primary Run folds its narration and tools into one collapsed activity in
 
 test("an agent's sent messages are bubbles of their own, each opening the thinking that led to it, and its plain text after the last one stays in that thinking, also after replay", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const repository = path.join(desktop.directory, "workspace");
 
     await commitRepository(repository, {
       "src/main.ts": "export const bootstrap = () => undefined;\n",
     });
 
-    const script = pi.server.script(
+    const script = fixture.server.script(
       "fixture:messaging",
       steps(
         {
@@ -2818,7 +2826,7 @@ test("an agent's sent messages are bubbles of their own, each opening the thinki
       ),
     );
 
-    const { window } = await openControlledThread(pi, "fixture:messaging", {
+    const { window } = await openControlledThread(fixture, "fixture:messaging", {
       sources: [{ type: "local", path: repository }],
       approvalMode: "auto",
     });
@@ -2864,10 +2872,10 @@ test("an agent's sent messages are bubbles of their own, each opening the thinki
   });
 });
 
-test("messages plain Pi sends back to back read as one burst with no agent name", async () => {
+test("messages the default agent sends back to back read as one burst with no agent name", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
-    pi.server.script(
+  await withModelDesktop(async (desktop, fixture) => {
+    fixture.server.script(
       "fixture:burst",
       steps(
         { toolCall: { name: "send_message", arguments: { text: "Short answer: yes." } } },
@@ -2881,7 +2889,7 @@ test("messages plain Pi sends back to back read as one burst with no agent name"
       ),
     );
 
-    const { window } = await openControlledThread(pi, "fixture:burst");
+    const { window } = await openControlledThread(fixture, "fixture:burst");
     const log = window
       .getByRole("region", { name: "Conversation transcript", exact: true })
       .getByRole("log");
@@ -2901,8 +2909,8 @@ test("messages plain Pi sends back to back read as one burst with no agent name"
 test("primary tool approval shows its correlated wait and denial remains a failed result after parent success", async () => {
   test.skip(process.platform === "win32", "Runs a real POSIX shell command");
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
-    pi.server.script("fixture:primary-approval", (request, step) =>
+  await withModelDesktop(async (desktop, fixture) => {
+    fixture.server.script("fixture:primary-approval", (request, step) =>
       step === 0
         ? {
             toolCall: {
@@ -2920,7 +2928,7 @@ test("primary tool approval shows its correlated wait and denial remains a faile
           },
     );
 
-    const { window } = await openControlledThread(pi, "fixture:primary-approval");
+    const { window } = await openControlledThread(fixture, "fixture:primary-approval");
     const activity = window.getByRole("region", { name: "Agent activity", exact: true });
     const approval = window.getByRole("region", { name: "Agent approval", exact: true });
     const proof = (name: string) =>
@@ -3039,18 +3047,18 @@ test("primary tool approval shows its correlated wait and denial remains a faile
 test("always allowing a primary tool remembers the rule and skips the next identical approval", async () => {
   test.skip(process.platform === "win32", "Runs a real POSIX shell command");
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const repository = path.join(desktop.directory, "projects", "pantry");
 
     await commitRepository(repository, { "README.md": "Pantry\n" });
 
     const prompt = "fixture:primary-approval";
-    scriptApproval(pi, prompt, "printf approval-check", {
+    scriptApproval(fixture, prompt, "printf approval-check", {
       allowed: "The requested tool was allowed.",
       denied: "The requested tool was denied.",
     });
 
-    const { window } = await openControlledThread(pi, prompt, {
+    const { window } = await openControlledThread(fixture, prompt, {
       sources: [{ type: "local", path: repository }],
     });
 
@@ -3090,12 +3098,12 @@ test("always allowing a primary tool remembers the rule and skips the next ident
 
 test("a sent message shows inline repository and file mentions, attachment chips and an image that opens full size", async () => {
   test.setTimeout(90_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const repository = path.join(desktop.directory, "projects", "kitchen");
 
     await commitRepository(repository, { "src/recipe.ts": "export const salt = 1;\n" });
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     const created = await window.evaluate(
@@ -3110,7 +3118,7 @@ test("a sent message shows inline repository and file mentions, attachment chips
 
     if (created.type !== "project-created") throw new Error("Expected a Project");
     const project = created.snapshot.projects.find((item) => item.id === created.projectId);
-    const account = created.snapshot.agentAccounts.find((item) => item.harnessId === "pi");
+    const account = created.snapshot.agentAccounts.find((item) => item.harnessId === "chef");
 
     if (!project?.repositories[0] || !account) throw new Error("Expected a repository and account");
     const [kitchen] = project.repositories;
@@ -3223,7 +3231,7 @@ test("a sent message shows inline repository and file mentions, attachment chips
 
 test("the follow-up composer sends inline repository, file and skill mentions with an image and clears them", async () => {
   test.setTimeout(90_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const repository = path.join(desktop.directory, "projects", "kitchen");
 
     const skill = path.join(desktop.dataDirectory, "skills", ".agents", "skills", "better-ui");
@@ -3235,7 +3243,7 @@ test("the follow-up composer sends inline repository, file and skill mentions wi
       "---\nname: better-ui\ndescription: Polish UI details\n---\nCheck spacing twice.\n",
     );
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     const created = await window.evaluate(
       (source) =>
@@ -3251,7 +3259,7 @@ test("the follow-up composer sends inline repository, file and skill mentions wi
     const kitchen = created.snapshot.projects.find((item) => item.id === created.projectId)
       ?.repositories[0];
 
-    const account = created.snapshot.agentAccounts.find((item) => item.harnessId === "pi");
+    const account = created.snapshot.agentAccounts.find((item) => item.harnessId === "chef");
 
     if (!kitchen || !account) throw new Error("Expected a repository and account");
     const started = await window.evaluate((command) => globalThis.window.chef.request(command), {
@@ -3385,8 +3393,8 @@ test("the follow-up composer sends inline repository, file and skill mentions wi
 
 test("@ also finds projects, missions and skills, and the agent receives each one", async () => {
   test.setTimeout(90_000);
-  await withPiDesktop(async (desktop, pi) => {
-    const { window } = await pi.launch();
+  await withModelDesktop(async (desktop, fixture) => {
+    const { window } = await fixture.launch();
     const create = async (name: string) => {
       const created = await window.evaluate(
         (projectName) =>
@@ -3405,7 +3413,7 @@ test("@ also finds projects, missions and skills, and the agent receives each on
 
     await create("Wine cellar");
     const kitchen = await create("Kitchen");
-    const account = kitchen.snapshot.agentAccounts.find((item) => item.harnessId === "pi");
+    const account = kitchen.snapshot.agentAccounts.find((item) => item.harnessId === "chef");
 
     if (!account) throw new Error("Expected an account");
     const start = async (prompt: string) => {
@@ -3483,7 +3491,7 @@ test("@ also finds projects, missions and skills, and the agent receives each on
     await expect(sent.nth(2)).toHaveAttribute("data-kind", "skill");
 
     const received = () =>
-      pi.server
+      fixture.server
         .conversationRequests()
         .map(lastUserText)
         .findLast((item) => item.includes("Pair @Wine cellar")) ?? "";
@@ -3497,12 +3505,12 @@ test("@ also finds projects, missions and skills, and the agent receives each on
 
 test("the composer mentions a folder with @ and another Mission with #, and the agent receives both", async () => {
   test.setTimeout(90_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const repository = path.join(desktop.directory, "projects", "kitchen");
 
     await commitRepository(repository, { "packages/ui/button.ts": "export {};\n" });
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     const created = await window.evaluate(
       (source) =>
@@ -3515,7 +3523,7 @@ test("the composer mentions a folder with @ and another Mission with #, and the 
     );
 
     if (created.type !== "project-created") throw new Error("Expected a Project");
-    const account = created.snapshot.agentAccounts.find((item) => item.harnessId === "pi");
+    const account = created.snapshot.agentAccounts.find((item) => item.harnessId === "chef");
 
     if (!account) throw new Error("Expected an account");
     const start = (prompt: string) =>
@@ -3616,7 +3624,7 @@ test("the composer mentions a folder with @ and another Mission with #, and the 
     await expect(sentMentions.nth(1)).toHaveAttribute("data-kind", "mission");
     await expect(sentMentions.nth(1)).toContainText("Soup tasting");
 
-    const prompts = () => pi.server.conversationRequests().map(lastUserText);
+    const prompts = () => fixture.server.conversationRequests().map(lastUserText);
 
     await expect.poll(() => prompts().some((item) => item.includes("Restyle"))).toBe(true);
 

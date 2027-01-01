@@ -1,20 +1,20 @@
 import type { Command, Reply } from "@chef/protocol";
 import { expect, test, type Page } from "@playwright/test";
 
-import { createTeam, withPiDesktop } from "./pi-fixture";
-import { messageText, type PiModelRequest, type PiTurn } from "./pi-model-server";
+import { createTeam, withModelDesktop } from "./model-fixture";
+import { messageText, type ModelRequest, type ModelTurn } from "./model-server";
 import { openAgentWork } from "./thinking";
 
-const systemOf = (request: PiModelRequest) =>
+const systemOf = (request: ModelRequest) =>
   request.messages
     .filter((message) => message.role === "system" || message.role === "developer")
     .map(messageText)
     .join("\n");
 
-const speaks = (name: string) => (request: PiModelRequest) =>
+const speaks = (name: string) => (request: ModelRequest) =>
   request.kind === "conversation" && systemOf(request).includes(`You are ${name}, `);
 
-const lastPrompt = (request: PiModelRequest) =>
+const lastPrompt = (request: ModelRequest) =>
   messageText(request.messages.findLast((message) => message.role === "user"));
 
 function request(window: Page, command: Command): Promise<Reply> {
@@ -23,27 +23,27 @@ function request(window: Page, command: Command): Promise<Reply> {
 
 test("messages an agent sends to another agent fold into its chain of thought, each opening in place by keyboard and pointer on its recipient and text", async () => {
   test.setTimeout(180_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const hinge = "fixture:exchange Is the pantry hinge safe?";
     const shelves = "fixture:exchange Are the shelves level too?";
 
-    const leadTurns: PiTurn[] = [
+    const leadTurns: ModelTurn[] = [
       { toolCall: { name: "message_agent", arguments: { agent: "Reviewer", message: hinge } } },
       { toolCall: { name: "message_agent", arguments: { agent: "Reviewer", message: shelves } } },
       { text: "I sent Reviewer two questions." },
     ];
 
-    pi.server.script(
+    fixture.server.script(
       (sent) => speaks("Lead")(sent) && lastPrompt(sent).includes("fixture:ask-twice"),
       (_sent, step) => leadTurns[step],
     );
 
-    pi.server.script(
+    fixture.server.script(
       (sent) => speaks("Reviewer")(sent) && lastPrompt(sent).includes("fixture:exchange"),
       () => ({ text: "Noted." }),
     );
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     await createTeam(window);
 

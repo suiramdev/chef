@@ -8,7 +8,6 @@ import { promisify } from "node:util";
 
 import { openDatabase, type Database } from "@chef/database";
 import type { AiFindingReport, AiReview, ForgeItemTarget, ReadingGuide } from "@chef/domain";
-import { contentText, type FauxResponseStep, fauxToolCall } from "@earendil-works/pi-ai";
 import { Effect, Schema } from "effect";
 
 import { Bots } from "../../src/agents/bots";
@@ -17,7 +16,17 @@ import { AiReviews } from "../../src/reviews/ai-reviews";
 import { openReviewCheckout, removeReviewCheckout } from "../../src/reviews/checkout";
 import { ReadingGuides } from "../../src/reviews/reading-guides";
 import { attempt, runPromise } from "../../src/shared/errors";
-import { act, bash, held, isolate, piAccounts, read, scriptedPi, write } from "../controlled-pi";
+import {
+  act,
+  bash,
+  held,
+  isolate,
+  agentAccounts,
+  read,
+  scriptedAgent,
+  write,
+} from "../controlled-agent";
+import { contentText, type ModelStep, toolCall } from "../fake-agent/model";
 import { starterAgents } from "./starter-agents";
 
 const execute = promisify(execFile);
@@ -153,7 +162,7 @@ const unchecked = finding({
 });
 
 const submit = (id: string, findings: ReadonlyArray<AiFindingReport>) =>
-  fauxToolCall(
+  toolCall(
     "submit_result",
     {
       verdict: findings.length ? "findings" : "no-findings",
@@ -236,7 +245,7 @@ await runPromise(
           },
         ]);
 
-        const pi = scriptedPi();
+        const agent = scriptedAgent();
         const failures: unknown[] = [];
         let waiting: Array<() => void> = [];
         const seen = new Map<string, AiReview>();
@@ -245,7 +254,7 @@ await runPromise(
           new AiReviews(
             store,
             dataDirectory,
-            (await piAccounts(store, dataDirectory, pi)).accounts,
+            (await agentAccounts(store, dataDirectory, agent)).accounts,
             {
               changed: (review) => {
                 seen.set(review.id, review);
@@ -271,15 +280,15 @@ await runPromise(
         const requests: Array<{ system: string; prompt: string; tools: string[] }> = [];
 
         const observing =
-          (step: FauxResponseStep): FauxResponseStep =>
+          (step: ModelStep): ModelStep =>
           (context, options, state, model) => {
             const system = context.messages.filter((message) => message.role === "system");
             const user = context.messages.find((message) => message.role === "user");
 
             requests.push({
-              system: JSON.stringify(system.map(({ content, sections }) => [content, sections])),
+              system: JSON.stringify(system.map(({ sections }) => sections)),
               prompt: user ? contentText(user.content) : "",
-              tools: system.flatMap(({ toolsAdded }) => (toolsAdded ?? []).map(({ name }) => name)),
+              tools: system.flatMap(({ toolsAdded }) => toolsAdded.map(({ name }) => name)),
             });
 
             for (const item of context.messages)
@@ -292,18 +301,18 @@ await runPromise(
             return step instanceof Function ? step(context, options, state, model) : step;
           };
 
-        const script = (...steps: FauxResponseStep[]) => pi.script(...steps.map(observing));
+        const script = (...steps: ModelStep[]) => agent.script(...steps.map(observing));
 
         let reviews = await open(database);
-        const { agentAccounts, bots } = await database.snapshot();
-        const piAccount = agentAccounts.find(({ harnessId }) => harnessId === "pi");
+        const { agentAccounts: stored, bots } = await database.snapshot();
+        const chefAccount = stored.find(({ harnessId }) => harnessId === "chef");
         const reviewerAgent = bots.find(({ name }) => name === "Reviewer");
 
-        assert.ok(piAccount && reviewerAgent);
+        assert.ok(chefAccount && reviewerAgent);
 
         const byModel = {
           type: "model",
-          model: { agentAccountId: piAccount.id, model: null, effort: null },
+          model: { agentAccountId: chefAccount.id, model: null, effort: null },
         } as const;
 
         const byAgent = { type: "agent", botId: reviewerAgent.id } as const;
@@ -360,9 +369,8 @@ await runPromise(
         assert.ok(request);
         assert.deepEqual(request.tools.toSorted(), [
           "bash",
-          "find",
+          "glob",
           "grep",
-          "ls",
           "read",
           "submit_result",
         ]);
@@ -583,7 +591,7 @@ await runPromise(
 
         await removeReviewCheckout(checkout, merge);
 
-        const { accounts } = await piAccounts(database, dataDirectory, pi);
+        const { accounts } = await agentAccounts(database, dataDirectory, agent);
         const [account] = (await database.snapshot()).agentAccounts;
 
         assert.ok(account);
@@ -619,14 +627,14 @@ await runPromise(
         };
 
         const outline = (id: string, ...sections: Array<[string, string | null]>) =>
-          fauxToolCall(
+          toolCall(
             "submit_result",
             { outline: sections.map(([title, keep]) => ({ title, keep })), section: null },
             { id },
           );
 
         const section = (id: string, number: number, changes: ReadonlyArray<string>) =>
-          fauxToolCall(
+          toolCall(
             "submit_result",
             {
               outline: null,
@@ -657,9 +665,8 @@ await runPromise(
         assert.equal(results.get("guide-bash")?.isError, true);
         assert.match(results.get("unknown")?.text ?? "", /isn't one of the changed files/);
         assert.deepEqual(requests.at(-1)?.tools.toSorted(), [
-          "find",
+          "glob",
           "grep",
-          "ls",
           "read",
           "submit_result",
         ]);
@@ -680,9 +687,7 @@ await runPromise(
 
         assert.ok(overview && totals);
         script(
-          act(
-            fauxToolCall("submit_result", { answer: "The code gives no reason." }, { id: "why" }),
-          ),
+          act(toolCall("submit_result", { answer: "The code gives no reason." }, { id: "why" })),
         );
 
         const answering = guideWhen(({ sections }) =>
@@ -759,7 +764,7 @@ await runPromise(
         assert.equal((await guides.read(target))?.status, "failed");
         await assert.rejects(readdir(path.join(dataDirectory, "guides")), { code: "ENOENT" });
         await guides.close();
-        assert.equal(pi.unanswered(), 0);
+        assert.equal(agent.unanswered(), 0);
         assert.deepEqual(failures, []);
         waiting = [];
         await reviews.close();

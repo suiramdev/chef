@@ -63,7 +63,7 @@ export const Bare: Story = {
   args: {
     description: "",
     instructions: "",
-    model: "Pi’s default model",
+    model: "Default model",
     effort: null,
     approvals: "Follows the mission’s approval mode",
     worksIn: "Every Project, and missions outside Projects",

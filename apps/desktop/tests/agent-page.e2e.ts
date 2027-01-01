@@ -4,11 +4,11 @@ import path from "node:path";
 import type { Command, Reply } from "@chef/protocol";
 import { expect, test, type Page } from "@playwright/test";
 
-import { createTeam, withPiDesktop } from "./pi-fixture";
-import { lastUserText, messageText, type PiModelRequest } from "./pi-model-server";
+import { createTeam, withModelDesktop } from "./model-fixture";
+import { lastUserText, messageText, type ModelRequest } from "./model-server";
 import { openAgentWork } from "./thinking";
 
-const systemOf = (request: PiModelRequest) =>
+const systemOf = (request: ModelRequest) =>
   request.messages
     .filter((message) => message.role === "system" || message.role === "developer")
     .map(messageText)
@@ -74,31 +74,31 @@ db.close();
 
 test("an agent's page is its chat: it answers as the agent, shows working and unread replies in the sidebar, survives a reload, pages older messages and opens the missions it started", async () => {
   test.setTimeout(180_000);
-  await withPiDesktop(async (desktop, pi) => {
-    pi.server.script(
-      (piRequest) =>
-        piRequest.kind === "conversation" &&
-        systemOf(piRequest).includes("You are Dev, ") &&
-        lastUserText(piRequest).includes("fixture:agent-warm-up"),
+  await withModelDesktop(async (desktop, fixture) => {
+    fixture.server.script(
+      (modelRequest) =>
+        modelRequest.kind === "conversation" &&
+        systemOf(modelRequest).includes("You are Dev, ") &&
+        lastUserText(modelRequest).includes("fixture:agent-warm-up"),
       () => ({ chunks: ["Kitchen ", { hold: "warm-up" }, "is warm."] }),
     );
 
-    pi.server.script(
-      (piRequest) =>
-        piRequest.kind === "conversation" &&
-        systemOf(piRequest).includes("You are Dev, ") &&
-        lastUserText(piRequest).includes("fixture:agent-page"),
+    fixture.server.script(
+      (modelRequest) =>
+        modelRequest.kind === "conversation" &&
+        systemOf(modelRequest).includes("You are Dev, ") &&
+        lastUserText(modelRequest).includes("fixture:agent-page"),
       () => ({ text: "Dish plated." }),
     );
 
-    pi.server.script(
-      (piRequest) =>
-        piRequest.kind === "conversation" &&
-        lastUserText(piRequest).includes("fixture:agent-mission"),
+    fixture.server.script(
+      (modelRequest) =>
+        modelRequest.kind === "conversation" &&
+        lastUserText(modelRequest).includes("fixture:agent-mission"),
       () => ({ chunks: ["Stock ", { hold: "agent-mission" }, "simmered."] }),
     );
 
-    let { window } = await pi.launch();
+    let { window } = await fixture.launch();
 
     await createTeam(window);
 
@@ -111,9 +111,9 @@ test("an agent's page is its chat: it answers as the agent, shows working and un
     });
 
     if (project.type !== "project-created") throw new Error("Expected a real Project");
-    const account = project.snapshot.agentAccounts.find((item) => item.harnessId === "pi");
+    const account = project.snapshot.agentAccounts.find((item) => item.harnessId === "chef");
 
-    if (!account) throw new Error("Expected the seeded Pi account");
+    if (!account) throw new Error("Expected the seeded Chef account");
     const started = await request(window, {
       type: "start-mission",
       projectId: project.projectId,
@@ -178,7 +178,7 @@ test("an agent's page is its chat: it answers as the agent, shows working and un
     await toggle.click();
     await agentSidebar.getByRole("tab", { name: "Details", exact: true }).click();
 
-    await expect(agentSidebar).toContainText("Pi’s default, Fixture Opus");
+    await expect(agentSidebar).toContainText("Default, Fixture Opus");
     await expect(agentSidebar).toContainText("Every Project, and missions outside Projects");
     await expect(agentSidebar).toContainText("Follows the mission’s approval mode");
     await expect(agentSidebar.getByRole("link", { name: "Edit agent", exact: true })).toBeVisible();
@@ -195,7 +195,7 @@ test("an agent's page is its chat: it answers as the agent, shows working and un
 
     const agentPopover = window.getByRole("dialog", { name: "Dev", exact: true });
 
-    await expect(agentPopover).toContainText("Pi’s default, Fixture Opus");
+    await expect(agentPopover).toContainText("Default, Fixture Opus");
     await expect(agentPopover).toContainText("Follows the mission");
 
     await desktop.screenshot(test.info().outputPath("agent-popover.png"));
@@ -211,7 +211,7 @@ test("an agent's page is its chat: it answers as the agent, shows working and un
     await composer.click();
     await window.keyboard.type("warm up fixture:agent-warm-up");
     await window.keyboard.press("Enter");
-    await pi.server.waiting("warm-up");
+    await fixture.server.waiting("warm-up");
 
     await expect(devRow).toHaveAccessibleDescription("Working");
     await expect(form.getByRole("button", { name: "Stop agent", exact: true })).toBeEnabled();
@@ -243,7 +243,7 @@ test("an agent's page is its chat: it answers as the agent, shows working and un
     });
 
     if (owned.type !== "mission-started") throw new Error("Expected Dev's mission");
-    await pi.server.waiting("agent-mission");
+    await fixture.server.waiting("agent-mission");
     await working.click();
 
     const runningMissions = window.getByRole("dialog", { name: "Missions Dev is running" });
@@ -254,7 +254,7 @@ test("an agent's page is its chat: it answers as the agent, shows working and un
     await window.keyboard.press("Escape");
 
     await sidebar.getByRole("link", { name: "New mission", exact: true }).click();
-    pi.server.release("warm-up");
+    fixture.server.release("warm-up");
 
     await expect(devRow).toHaveAccessibleDescription("Unread replies");
 
@@ -271,7 +271,7 @@ test("an agent's page is its chat: it answers as the agent, shows working and un
     await expect(devRow).not.toHaveAccessibleDescription("Unread replies");
     await expect(working).toContainText(/\d+\.\ds|\dm/);
 
-    pi.server.release("agent-mission");
+    fixture.server.release("agent-mission");
 
     const ready = chat.getByRole("button", { name: "Dev is ready", exact: true });
 
@@ -285,10 +285,10 @@ test("an agent's page is its chat: it answers as the agent, shows working and un
     await window.keyboard.press("Escape");
 
     expect(
-      pi.server
+      fixture.server
         .conversationRequests()
-        .filter((piRequest) => lastUserText(piRequest).includes("fixture:agent-warm-up"))
-        .every((piRequest) => systemOf(piRequest).includes("This is your own chat in Chef")),
+        .filter((modelRequest) => lastUserText(modelRequest).includes("fixture:agent-warm-up"))
+        .every((modelRequest) => systemOf(modelRequest).includes("This is your own chat in Chef")),
       "the page talks to Dev's own chat",
     ).toBe(true);
 
@@ -317,7 +317,7 @@ test("an agent's page is its chat: it answers as the agent, shows working and un
       String(olderRuns),
     ]);
 
-    ({ window } = await pi.launch());
+    ({ window } = await fixture.launch());
     await window.emulateMedia({ reducedMotion: "reduce" });
     await window.evaluate((id) => {
       location.hash = `/agents/${id}`;
@@ -394,15 +394,15 @@ test("an agent's page is its chat: it answers as the agent, shows working and un
 
 test("typing @ in an agent's chat offers the projects it is attached to first, then the others, and sends the one picked", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
-    pi.server.script(
-      (piRequest) =>
-        piRequest.kind === "conversation" &&
-        lastUserText(piRequest).includes("fixture:project-mention"),
+  await withModelDesktop(async (desktop, fixture) => {
+    fixture.server.script(
+      (modelRequest) =>
+        modelRequest.kind === "conversation" &&
+        lastUserText(modelRequest).includes("fixture:project-mention"),
       () => ({ text: "Project read." }),
     );
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     await createTeam(window);
 
@@ -456,9 +456,9 @@ test("typing @ in an agent's chat offers the projects it is attached to first, t
       window.getByRole("article", { name: "Dev message", exact: true }).last(),
     ).toContainText("Project read.", { timeout: 30_000 });
 
-    const sent = pi.server
+    const sent = fixture.server
       .conversationRequests()
-      .find((piRequest) => lastUserText(piRequest).includes("fixture:project-mention"));
+      .find((modelRequest) => lastUserText(modelRequest).includes("fixture:project-mention"));
 
     expect(sent && lastUserText(sent)).toContain(
       `means the Chef Project "${hidden.name}" (id ${hidden.id})`,

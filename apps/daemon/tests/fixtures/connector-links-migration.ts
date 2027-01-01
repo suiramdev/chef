@@ -8,6 +8,7 @@ import Sqlite from "better-sqlite3";
 import { Effect } from "effect";
 
 import { attempt, runPromise } from "../../src/shared/errors";
+import { restoreVersion31 } from "./version-31";
 
 const notionUrl = "https://mcp.notion.com/mcp";
 const notionSummary = "Read and write docs, specs and notes";
@@ -30,6 +31,8 @@ const exercise = (filename: string) =>
     await (await openDatabase(filename)).close();
 
     const before = new Sqlite(filename);
+
+    restoreVersion31(before);
 
     before.exec(`ALTER TABLE mcp_servers DROP COLUMN connector_json;
       DROP TABLE connector_catalog;

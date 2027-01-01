@@ -33,6 +33,7 @@ const ResumeToken = Schema.decodeUnknownSync(
 
 function rewindToVersion5(filename: string) {
   const db = new Sqlite(filename);
+
   const claude = restoreVersion12(db);
 
   rewindToLegacyNames(db);
@@ -140,7 +141,7 @@ const resumesPiSession = async (filename: string) => {
   await database.close();
 
   assert.deepEqual(storedToken(filename, missionId), {
-    engine: "pi",
+    engine: "chef",
     value: sessionId,
     cwd: sessionCwd,
   });
@@ -156,7 +157,7 @@ const fresh = (filename: string) =>
     const db = new Sqlite(filename);
     db.prepare("INSERT INTO projects (id, name) VALUES (?, ?)").run(projectId, "Fresh project");
     db.prepare(
-      "INSERT INTO missions (id, project_id, name, mode, harness_id) VALUES (?, ?, 'Fresh mission', 'checkout', 'pi')",
+      "INSERT INTO missions (id, project_id, name, mode, harness_id) VALUES (?, ?, 'Fresh mission', 'checkout', 'chef')",
     ).run(missionId, projectId);
 
     db.close();
@@ -192,12 +193,12 @@ const migrated = (filename: string, freshShape: ReturnType<typeof inspect>) =>
 
     assert.deepEqual(
       agentAccounts.map(({ harnessId }) => harnessId),
-      ["pi"],
+      ["chef"],
     );
 
     assert.deepEqual(
       missions.map(({ id, harnessId, agentAccountId }) => ({ id, harnessId, agentAccountId })),
-      [{ id: missionId, harnessId: "pi", agentAccountId: agentAccounts[0]?.id }],
+      [{ id: missionId, harnessId: "chef", agentAccountId: agentAccounts[0]?.id }],
       "the Claude Mission continues on the Pi account",
     );
 

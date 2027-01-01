@@ -23,7 +23,7 @@ import {
   missionLearning,
 } from "../agents/learning";
 import { refuse } from "../agents/request";
-import type { McpScope } from "../engines/pi/mcp";
+import type { McpScope } from "../engines/adapter/mcp";
 import type { BranchChoice } from "../missions/branches";
 import { attempt, runPromise } from "../shared/errors";
 import type { LocatedSkill } from "../skills/locate";
@@ -38,7 +38,7 @@ import {
   chatSection,
   mentionedAgentsLine,
   participantOf,
-  piReference,
+  defaultReference,
 } from "./agent-service";
 import type { ApprovalScope } from "./approvals/rules";
 import { embedGuidance } from "./attachment-service";
@@ -78,7 +78,7 @@ async function planEffort(
 
   let effort = planned.level;
 
-  const judging = { pi: agent.pi, model, prompt, ceiling: agent.autoEffortCeiling };
+  const judging = { runtime: agent.runtime, model, prompt, ceiling: agent.autoEffortCeiling };
 
   const autoBand = planned.auto ? await autoEffortBand(judging) : [];
 
@@ -233,7 +233,7 @@ export async function executeRun(
           )
         : [];
 
-      const self = owner === null ? piReference : botReference(owner);
+      const self = owner === null ? defaultReference : botReference(owner);
       let chatLog: Promise<ChatLog> | undefined;
       const stage: AgentStage = {
         account: agent,
@@ -314,13 +314,14 @@ export async function executeRun(
       await host.runTurn(
         {
           harnessId: agent.account.harnessId,
-          pi: agent.pi,
+          runtime: agent.runtime,
           environment: agent.environment,
           model,
           effort,
           cwd: workingDirectory,
           resume: session?.sessionId ?? null,
           resumeAt: session?.resumeAt ?? null,
+          transcript: () => host.prompts.transcript(run.mission),
           signal: run.controller.signal,
           protectedDirectories,
           mcp,

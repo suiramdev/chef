@@ -1,19 +1,19 @@
 import { expect, test } from "@playwright/test";
 
-import { choosePi, createTeam, withPiDesktop } from "./pi-fixture";
-import { lastUserText, messageText, type PiModelRequest } from "./pi-model-server";
+import { chooseModel, createTeam, withModelDesktop } from "./model-fixture";
+import { lastUserText, messageText, type ModelRequest } from "./model-server";
 import { openAgentWork } from "./thinking";
 
-const systemOf = (request: PiModelRequest) =>
+const systemOf = (request: ModelRequest) =>
   request.messages
     .filter((message) => message.role === "system" || message.role === "developer")
     .map(messageText)
     .join("\n");
 
-test("agents are listed, added, edited and deleted in the sidebar; mentioning one in a mission with no agent keeps the mention, plain Pi answers, and the agent answers read-only as a collaborator whose message Pi then receives", async () => {
+test("agents are listed, added, edited and deleted in the sidebar; mentioning one in a mission with no agent keeps the mention, the default agent answers, and the agent answers read-only as a collaborator whose message the default agent then receives", async () => {
   test.setTimeout(150_000);
-  await withPiDesktop(async (desktop, pi) => {
-    pi.server.script(
+  await withModelDesktop(async (desktop, fixture) => {
+    fixture.server.script(
       (request) =>
         request.kind === "conversation" &&
         !/You are (Lead|Dev|Reviewer|Recruiter), /.test(systemOf(request)) &&
@@ -24,7 +24,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
           : { text: "The pantry is tidy." },
     );
 
-    pi.server.script(
+    fixture.server.script(
       (request) =>
         request.kind === "conversation" &&
         systemOf(request).includes("You are Dev, ") &&
@@ -32,7 +32,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
       () => ({ text: "The shelves look fine." }),
     );
 
-    pi.server.script(
+    fixture.server.script(
       (request) =>
         request.kind === "conversation" &&
         !/You are (Lead|Dev|Reviewer|Recruiter), /.test(systemOf(request)) &&
@@ -40,7 +40,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
       () => ({ text: "Thanks, Dev." }),
     );
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     const sidebar = window.getByRole("navigation", { name: "Main", exact: true });
@@ -245,7 +245,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     if (created.type !== "project-created") throw new Error("Expected a real Project");
     await window.getByRole("link", { name: "New mission", exact: true }).click();
-    await choosePi(window);
+    await chooseModel(window);
 
     const prompt = window.getByLabel("Prompt", { exact: true });
 
@@ -298,7 +298,7 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 
     await desktop.screenshot(test.info().outputPath("agents-thread.png"));
 
-    const agentRequests = pi.server
+    const agentRequests = fixture.server
       .conversationRequests()
       .filter((request) => /You are (Lead|Dev|Reviewer|Recruiter), /.test(systemOf(request)));
 
@@ -315,8 +315,8 @@ test("agents are listed, added, edited and deleted in the sidebar; mentioning on
 });
 
 test("right-clicking an agent in the sidebar or Settings opens a menu that edits or deletes it", async () => {
-  await withPiDesktop(async (desktop, pi) => {
-    const { window } = await pi.launch();
+  await withModelDesktop(async (desktop, fixture) => {
+    const { window } = await fixture.launch();
 
     await createTeam(window);
 

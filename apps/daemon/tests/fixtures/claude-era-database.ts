@@ -2,9 +2,13 @@ import { randomUUID } from "node:crypto";
 
 import type Sqlite from "better-sqlite3";
 
+import { restoreVersion31 } from "./version-31";
+
 // SAFETY: version 13 dropped the Claude columns, the partial default-account index and the Claude default account that version 2 seeded, and version 14 dropped the account toggle, so a test that rewinds a freshly opened database puts them back as version 12 left them (thread_runs.checkpoint needs no restoring: a fresh database keeps it for Pi's rewind points); Pi accounts were only ever added by the user.
 export function restoreVersion12(db: Sqlite.Database): string {
   const claudeAccountId = randomUUID();
+
+  restoreVersion31(db);
 
   db.exec(`DELETE FROM agent_account_settings WHERE agent_account_id IN (
       SELECT id FROM agent_accounts WHERE harness_id = 'pi');

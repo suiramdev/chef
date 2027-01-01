@@ -38,7 +38,7 @@ export const recoveryCore = {
   "daemon:remote/": "Checks permissions and holds device tokens.",
   "daemon:shared/errors": "Runs the permission checks.",
   "daemon:shared/secrets": "Holds the key to saved secrets.",
-  "daemon:engines/pi/credential-store": "Holds secrets.",
+  "daemon:engines/adapter/profiles": "Holds secrets.",
   "daemon:agents/credentials": "Holds secrets.",
   "daemon:shared/redaction": "Keeps secrets out of what Chef saves and shows.",
   "daemon:mcp/oauth-vault": "Holds secrets.",

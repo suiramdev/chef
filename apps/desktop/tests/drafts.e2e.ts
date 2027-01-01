@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, realpath, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import type { Command, Reply } from "@chef/protocol";
@@ -7,8 +7,8 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
 import { withDesktop } from "./desktop-fixture";
-import { choosePi, fixtureGenerations, piFixtureModel, withPiDesktop } from "./pi-fixture";
-import { images, lastToolResult, messageText, stepOf, submit, tagged } from "./pi-model-server";
+import { chooseModel, fixtureGenerations, fixtureModel, withModelDesktop } from "./model-fixture";
+import { images, lastToolResult, stepOf, submit, tagged } from "./model-server";
 
 async function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
@@ -133,7 +133,7 @@ test("opening a draft leaves its edit time and list position alone until its con
 
 test("drafts are markdown documents that stay separate, improve with AI on a selection or the whole draft, survive a restart, and launch a mission", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const repository = path.join(desktop.directory, "projects", "kitchen");
     const git = (...args: string[]) =>
       execFileSync("git", ["-C", repository, ...args], {
@@ -163,7 +163,7 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
       "Fixture",
     );
 
-    pi.server.generate("draft", (sent) =>
+    fixture.server.generate("draft", (sent) =>
       tagged(sent, "selection") === "" && stepOf(sent) === 0
         ? {
             chunks: [{ hold: "draft" }],
@@ -172,7 +172,7 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
         : fixtureGenerations.draft(sent),
     );
 
-    let { window } = await pi.launch();
+    let { window } = await fixture.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     const created = await request(window, {
@@ -258,8 +258,8 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
     await expect(body()).toHaveAttribute("aria-busy", "true");
     await expect(launch()).toBeDisabled();
 
-    await pi.server.waiting("draft");
-    pi.server.release("draft");
+    await fixture.server.waiting("draft");
+    fixture.server.release("draft");
 
     await expect(ask().getByRole("status")).toHaveText(
       "Applied “Cover edge cases” to the whole draft",
@@ -283,12 +283,17 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
 
     await expect.poll(savedBody).toBe(withCriteria);
 
-    const assisted = pi.server.requests.filter((sent) => sent.kind === "draft");
+    const assisted = fixture.server.requests.filter((sent) => sent.kind === "draft");
 
     expect(assisted).toHaveLength(2);
     expect(lastToolResult(assisted[1]!)).toContain("export const salt = 1;");
-    expect(messageText(assisted[0]!.messages[0])).toContain(await realpath(repository));
-    expect(assisted[0]!.tools.toSorted()).toEqual(["find", "grep", "ls", "read", "submit_result"]);
+    expect(assisted[0]!.tools.toSorted()).toEqual([
+      "glob",
+      "grep",
+      "list",
+      "read",
+      "submit_result",
+    ]);
 
     await body().getByText("Use less salt everywhere").click({ clickCount: 3 });
     await window.keyboard.press("ControlOrMeta+j");
@@ -368,7 +373,7 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
 
     await desktop.close();
     await desktop.stopDaemon();
-    ({ window } = await pi.launch());
+    ({ window } = await fixture.launch());
     await window.emulateMedia({ reducedMotion: "reduce" });
     await window.getByRole("link", { name: "Drafts", exact: true }).click();
 
@@ -391,9 +396,9 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
 
     const harness = form.getByRole("button", { name: /^Model: / });
 
-    await expect(harness).toHaveAccessibleName(/^Model: Fixture Lab/);
+    await expect(harness).toHaveAccessibleName(/^Model: OpenCode/);
 
-    await choosePi(window, form);
+    await chooseModel(window, form);
     await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window).toHaveURL(/#\/missions\//);
@@ -456,7 +461,7 @@ test("drafts are markdown documents that stay separate, improve with AI on a sel
 
 test("Ask AI keeps running when you leave its draft and lands the result in the stored draft", async () => {
   test.setTimeout(150_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const repository = path.join(desktop.directory, "projects", "kitchen");
 
     await mkdir(repository, { recursive: true });
@@ -467,7 +472,7 @@ test("Ask AI keeps running when you leave its draft and lands the result in the 
     const overflow =
       "The AI's version is longer than 16,384 characters. Ask for something shorter.";
 
-    pi.server.generate("draft", (sent) => {
+    fixture.server.generate("draft", (sent) => {
       const instruction = tagged(sent, "instruction");
 
       if (stepOf(sent) !== 0 || !instruction.startsWith("Gate "))
@@ -481,7 +486,7 @@ test("Ask AI keeps running when you leave its draft and lands the result in the 
       };
     });
 
-    let { window } = await pi.launch();
+    let { window } = await fixture.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     const created = await request(window, {
@@ -543,7 +548,7 @@ test("Ask AI keeps running when you leave its draft and lands the result in the 
     await window.getByRole("link", { name: "Drafts", exact: true }).click();
     await row("Spices").click();
     await askAi("Gate switch");
-    await pi.server.waiting("draft.Gate switch");
+    await fixture.server.waiting("draft.Gate switch");
 
     await row("Plating").click();
 
@@ -553,7 +558,7 @@ test("Ask AI keeps running when you leave its draft and lands the result in the 
     await expect(row("Plating")).not.toContainText("AI working");
 
     await askAi("Gate parallel");
-    await pi.server.waiting("draft.Gate parallel");
+    await fixture.server.waiting("draft.Gate parallel");
 
     await expect(row("Plating")).toContainText("AI working");
 
@@ -569,7 +574,7 @@ test("Ask AI keeps running when you leave its draft and lands the result in the 
     await expect(row("Spices")).toContainText("AI working");
 
     await ask().getByRole("button", { name: "Close", exact: true }).click();
-    pi.server.release("draft.Gate switch");
+    fixture.server.release("draft.Gate switch");
 
     const switched = "Sort the spices.\n\n## Acceptance criteria\n\n- [ ] Gate switch";
 
@@ -590,7 +595,7 @@ test("Ask AI keeps running when you leave its draft and lands the result in the 
     await expect.poll(() => stored(spicesId)).toEqual({ body: "Sort the spices.", assist: null });
 
     await askAi("Gate away");
-    await pi.server.waiting("draft.Gate away");
+    await fixture.server.waiting("draft.Gate away");
     await window.getByRole("link", { name: "New mission", exact: true }).click();
 
     await expect(window.getByRole("form", { name: "New mission", exact: true })).toBeVisible();
@@ -601,7 +606,7 @@ test("Ask AI keeps running when you leave its draft and lands the result in the 
     await row("Spices").click();
     await expectWorking("Gate away");
 
-    pi.server.release("draft.Gate away");
+    fixture.server.release("draft.Gate away");
 
     await expect(ask().getByRole("status")).toHaveText("Applied “Gate away” to the whole draft");
     await expect(body().getByRole("checkbox", { name: "Gate away" })).toBeVisible();
@@ -622,9 +627,9 @@ test("Ask AI keeps running when you leave its draft and lands the result in the 
     const away = (await stored(spicesId)).body;
 
     await askAi("Gate overflow");
-    await pi.server.waiting("draft.Gate overflow");
+    await fixture.server.waiting("draft.Gate overflow");
     await row("Plating").click();
-    pi.server.release("draft.Gate overflow");
+    fixture.server.release("draft.Gate overflow");
 
     await expect.poll(async () => (await stored(spicesId)).assist).toBe("failed");
 
@@ -647,7 +652,7 @@ test("Ask AI keeps running when you leave its draft and lands the result in the 
 
     await instruction().fill("Gate selection");
     await instruction().press("Enter");
-    await pi.server.waiting("draft.Gate selection");
+    await fixture.server.waiting("draft.Gate selection");
 
     const elsewhere = "Sort the herbs.\n\n## Acceptance criteria\n\n- [ ] Gate away";
 
@@ -660,7 +665,7 @@ test("Ask AI keeps running when you leave its draft and lands the result in the 
 
     await expect(body()).toContainText("Sort the herbs.");
 
-    pi.server.release("draft.Gate selection");
+    fixture.server.release("draft.Gate selection");
 
     await expect(ask().getByRole("alert")).toHaveText(
       "The selected text changed while the AI was working, so nothing was applied. Select it again and retry.",
@@ -674,9 +679,9 @@ test("Ask AI keeps running when you leave its draft and lands the result in the 
 
     await row("Plating").click();
     await askAi("Gate delete");
-    await pi.server.waiting("draft.Gate delete");
+    await fixture.server.waiting("draft.Gate delete");
 
-    const deleting = pi.server.requests.findLast((sent) => sent.kind === "draft");
+    const deleting = fixture.server.requests.findLast((sent) => sent.kind === "draft");
 
     await editor().getByRole("button", { name: "Delete draft Plating", exact: true }).click();
     await window
@@ -690,11 +695,11 @@ test("Ask AI keeps running when you leave its draft and lands the result in the 
 
     await row("Spices").click();
     await askAi("Gate restart");
-    await pi.server.waiting("draft.Gate restart");
+    await fixture.server.waiting("draft.Gate restart");
 
     await desktop.close();
     await desktop.stopDaemon();
-    ({ window } = await pi.launch());
+    ({ window } = await fixture.launch());
     await window.emulateMedia({ reducedMotion: "reduce" });
 
     expect((await snapshotOf(window)).draftAssists).toEqual([]);
@@ -712,15 +717,15 @@ test("Ask AI keeps running when you leave its draft and lands the result in the 
 
 test("Ask AI runs with the model, effort and attachments chosen in its composer", async () => {
   test.setTimeout(90_000);
-  await withPiDesktop(
-    async (desktop, pi) => {
+  await withModelDesktop(
+    async (desktop, fixture) => {
       const repository = path.join(desktop.directory, "projects", "pantry");
       await mkdir(repository, { recursive: true });
       execFileSync("git", ["-C", repository, "init", "--initial-branch=main"], {
         env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
       });
 
-      const { window } = await pi.launch();
+      const { window } = await fixture.launch();
 
       await window.emulateMedia({ reducedMotion: "reduce" });
       const created = await request(window, {
@@ -753,7 +758,7 @@ test("Ask AI runs with the model, effort and attachments chosen in its composer"
 
       const selector = ask.getByRole("button", { name: /^Model: / });
 
-      await expect(selector).toHaveAccessibleName("Model: Fixture Lab, Default (Fixture Opus)");
+      await expect(selector).toHaveAccessibleName("Model: OpenCode, Default (Fixture Opus)");
 
       await selector.click();
       const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
@@ -765,7 +770,7 @@ test("Ask AI runs with the model, effort and attachments chosen in its composer"
       await expect(picker).toHaveCount(0);
       await expect(ask).toBeVisible();
 
-      await choosePi(window, ask, "Fixture Sonnet");
+      await chooseModel(window, ask, "Fixture Sonnet");
 
       await expect(selector).toHaveAccessibleDescription("Default");
 
@@ -810,7 +815,7 @@ test("Ask AI runs with the model, effort and attachments chosen in its composer"
 
       await expect(body.getByRole("checkbox", { name: "List the jars" })).toBeVisible();
 
-      const assisted = pi.server.requests.filter((sent) => sent.kind === "draft");
+      const assisted = fixture.server.requests.filter((sent) => sent.kind === "draft");
 
       expect(assisted).toHaveLength(1);
       expect(assisted[0]!.model).toBe("fixture-sonnet");
@@ -818,7 +823,7 @@ test("Ask AI runs with the model, effort and attachments chosen in its composer"
       expect(images(assisted[0]!)).toHaveLength(1);
     },
     {
-      models: [piFixtureModel, { id: "fixture-sonnet", name: "Fixture Sonnet", reasoning: true }],
+      models: [fixtureModel, { id: "fixture-sonnet", name: "Fixture Sonnet", reasoning: true }],
     },
   );
 });

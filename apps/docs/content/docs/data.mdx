@@ -21,4 +21,4 @@ The app's data holds your conversations, your settings, the worktrees of your mi
 - Connectors and plug-ins exchange data with the services they are made for.
 - Chef checks GitHub for updates, and downloads the Marketplace from the internet.
 
-Chef keeps provider credentials and the [secrets you give agents](./agents.mdx#give-an-agent-a-password-or-an-api-key) encrypted in its own database. For GitHub and the other forges, it uses the sign-in of their command line tools and doesn't store a token.
+Chef keeps your API keys and the [secrets you give agents](./agents.mdx#give-an-agent-a-password-or-an-api-key) encrypted in its own database. When you sign in to Claude Code or Codex, the CLI keeps the sign-in itself. For GitHub and the other forges, it uses the sign-in of their command line tools and doesn't store a token.

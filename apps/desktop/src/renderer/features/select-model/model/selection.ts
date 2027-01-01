@@ -13,11 +13,11 @@ export interface ModelChoice {
   model: string | null;
 }
 
-export function usePiAccountModels() {
+export function useChefAccountModels() {
   const { view } = useDesktopState();
   const accountId =
     view.status === "ready"
-      ? (view.snapshot.agentAccounts.find((account) => account.harnessId === "pi")?.id ?? null)
+      ? (view.snapshot.agentAccounts.find((account) => account.harnessId === "chef")?.id ?? null)
       : null;
 
   const loadAccountModels = useEnvironmentStore((state) => state.loadAccountModels);

@@ -215,7 +215,7 @@ describe("EventProjector", () => {
   test("persists buffered text before a failing turn ends the run", () =>
     projecting(({ events, writes, run, reply }) =>
       Effect.gen(function* () {
-        const failure = new Error("Pi session ended unexpectedly");
+        const failure = new Error("Chef session ended unexpectedly");
 
         yield* Queue.offerAll(events, [
           reasoning("Thinking."),

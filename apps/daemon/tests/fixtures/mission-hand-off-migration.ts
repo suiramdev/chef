@@ -10,6 +10,7 @@ import { Effect } from "effect";
 import { Bots } from "../../src/agents/bots";
 import { attempt, runPromise } from "../../src/shared/errors";
 import { starterAgents } from "./starter-agents";
+import { restoreVersion31 } from "./version-31";
 
 const missionId = "8d9e0f1a-2b3c-4d4e-8f5a-6b7c8d9e0f1a";
 
@@ -36,6 +37,8 @@ const exercise = (filename: string) =>
     assert.ok(inspect(filename).columns.includes("handoff_json"));
 
     const version23 = new Sqlite(filename);
+
+    restoreVersion31(version23);
 
     version23.exec(`ALTER TABLE missions DROP COLUMN handoff_json; PRAGMA user_version = 23;`);
     version23

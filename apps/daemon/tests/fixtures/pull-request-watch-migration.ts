@@ -8,6 +8,7 @@ import Sqlite from "better-sqlite3";
 import { Effect } from "effect";
 
 import { attempt, runPromise } from "../../src/shared/errors";
+import { restoreVersion31 } from "./version-31";
 
 const missionId = "4b5c6d7e-8f90-4a1b-8c2d-3e4f5a6b7c8d";
 
@@ -34,6 +35,8 @@ const exercise = (filename: string) =>
     assert.equal(inspect(filename).version, schemaVersion);
 
     const version26 = new Sqlite(filename);
+
+    restoreVersion31(version26);
 
     version26.exec(`
       ALTER TABLE missions DROP COLUMN watch_pull_requests;

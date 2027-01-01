@@ -1,18 +1,16 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
-import { closeMissionSidebar } from "./mission-sidebar";
-import { choosePi, withPiDesktop } from "./pi-fixture";
+import { chooseModel, withModelDesktop } from "./model-fixture";
 import {
   lastToolResult,
   lastUserText,
   messageText,
   steps,
-  type PiModelRequest,
-} from "./pi-model-server";
-import { openAgentWork } from "./thinking";
+  type ModelRequest,
+} from "./model-server";
 
-const instructions = (request: PiModelRequest | undefined) =>
+const instructions = (request: ModelRequest | undefined) =>
   (request?.messages ?? [])
     .filter((message) => message.role === "system" || message.role === "developer")
     .map(messageText)
@@ -25,7 +23,7 @@ async function startMission(window: Page, prompt: string) {
 
   if (project.type !== "project-created") throw new Error("Expected a real Project");
   await window.getByRole("link", { name: "New mission", exact: true }).click();
-  await choosePi(window);
+  await chooseModel(window);
   await window.getByLabel("Prompt", { exact: true }).fill(prompt);
   await window.getByRole("button", { name: "Start mission", exact: true }).click();
 }
@@ -59,8 +57,8 @@ async function chooseInterfaces(
 
 test("an agent shows validated, capped interfaces through show_ui, and their actions continue the thread", async () => {
   test.setTimeout(180_000);
-  await withPiDesktop(async (desktop, pi) => {
-    const leak = `${pi.server.baseUrl}/chef-remote-image.png`;
+  await withModelDesktop(async (desktop, fixture) => {
+    const leak = `${fixture.server.url}/chef-remote-image.png`;
     const results = [
       "root = Stack([title, table, logo, actions])",
       'title = TextContent("Test results", "large-heavy")',
@@ -74,21 +72,17 @@ test("an agent shows validated, capped interfaces through show_ui, and their act
     const chart =
       'root = Stack([c])\nc = BarChart(["api", "desktop"], [Series("Failures", [0, 2])])';
 
-    const show = (title: string, program: string, hold?: string) => ({
-      toolCall: {
-        name: "show_ui",
-        arguments: { title, program },
-        streamed: { pieces: 10, delayMs: 20, hold: hold ? { after: 6, name: hold } : undefined },
-      },
+    const show = (title: string, program: string) => ({
+      toolCall: { name: "show_ui", arguments: { title, program } },
     });
 
-    const script = pi.server.script(
+    const script = fixture.server.script(
       "Show me the test results",
       steps(
         { toolCall: { name: "openui_reference", arguments: {} } },
         show("Broken", "root = Stak([])"),
-        show("Test results", results, "streaming"),
-        show("Failures chart", chart),
+        show("Test results", results),
+        { chunks: [{ hold: "shown" }], ...show("Failures chart", chart) },
         show("One too many", chart),
         {
           text: "Two suites ran.\n\n```openui-lang\nroot = Stack([written])\n```",
@@ -96,7 +90,7 @@ test("an agent shows validated, capped interfaces through show_ui, and their act
       ),
     );
 
-    let { window } = await pi.launch();
+    let { window } = await fixture.launch();
     const requested: string[] = [];
 
     window.on("request", (request) => requested.push(request.url()));
@@ -110,35 +104,25 @@ test("an agent shows validated, capped interfaces through show_ui, and their act
 
     await startMission(window, "Show me the test results");
 
-    const streaming = window.getByRole("region", { name: "Test results", exact: true });
+    const shown = window.getByRole("region", { name: "Test results", exact: true });
 
-    // SAFETY: held mid-call, the interface is already on screen, still busy and without its later statements, so no action can fire yet.
-    await pi.server.waiting("streaming");
+    await fixture.server.waiting("shown");
 
-    await expect(streaming).toHaveAttribute("aria-busy", "true", { timeout: 30_000 });
-    await expect(streaming.getByText("Test results", { exact: true })).toBeVisible({
+    await expect(shown.getByText("Test results", { exact: true })).toBeVisible({
       timeout: 30_000,
     });
 
-    await expect(streaming.getByRole("button")).toHaveCount(0);
-    await expect(window.getByText("“Broken” couldn't be shown.", { exact: true })).toHaveCount(0);
+    await expect(shown).toHaveAttribute("aria-busy", "false");
 
-    const work = await openAgentWork(window);
+    await desktop.screenshot(test.info().outputPath("interface-while-working.png"));
 
-    await expect(work.getByText("“Broken” couldn't be shown.", { exact: true })).toBeVisible();
-
-    await closeMissionSidebar(window);
-
-    await desktop.screenshot(test.info().outputPath("interface-streaming.png"));
-
-    pi.server.release("streaming");
+    fixture.server.release("shown");
 
     const complete = window.getByRole("status").filter({ hasText: /^Response complete$/ });
     const responses = window.getByRole("article", { name: "Agent message", exact: true });
     const prompts = window.getByRole("article", { name: "You message", exact: true });
-    const shown = window.getByRole("region", { name: "Test results", exact: true });
 
-    // SAFETY: the first reply waits on Pi's first session start and the first load of OpenUI's chunk, both slow on a cold packaged app.
+    // SAFETY: the first reply waits on the agent's first session start and the first load of OpenUI's chunk, both slow on a cold packaged app.
     await expect(complete).toBeVisible({ timeout: 30_000 });
     await expect(shown.getByRole("cell", { name: "desktop", exact: true })).toBeVisible({
       timeout: 30_000,
@@ -181,7 +165,7 @@ test("an agent shows validated, capped interfaces through show_ui, and their act
     await expect(prompts.last()).toContainText("Rerun the desktop suite");
     await expect(complete).toBeVisible();
 
-    const followUp = lastUserText(pi.server.conversationRequests().at(-1)!);
+    const followUp = lastUserText(fixture.server.conversationRequests().at(-1)!);
 
     expect(followUp).toContain("Rerun the desktop suite");
     expect(followUp).toContain('"suite": "desktop"');
@@ -190,7 +174,7 @@ test("an agent shows validated, capped interfaces through show_ui, and their act
 
     await desktop.close();
     await desktop.stopDaemon();
-    ({ window } = await pi.launch());
+    ({ window } = await fixture.launch());
     await window.evaluate((hash) => {
       location.hash = hash;
     }, route);
@@ -207,8 +191,8 @@ test("an agent shows validated, capped interfaces through show_ui, and their act
 
 test("interfaces default to when asked, and off removes the tools and the instructions", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
-    const { window } = await pi.launch();
+  await withModelDesktop(async (desktop, fixture) => {
+    const { window } = await fixture.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     await startMission(window, "Where is the flour?");
@@ -217,7 +201,7 @@ test("interfaces default to when asked, and off removes the tools and the instru
 
     await expect(complete).toBeVisible({ timeout: 30_000 });
 
-    const asked = pi.server.conversationRequests().at(-1);
+    const asked = fixture.server.conversationRequests().at(-1);
 
     expect(asked?.tools).toEqual(expect.arrayContaining(["show_ui", "openui_reference"]));
     expect(instructions(asked)).toContain("Use show_ui only when the user explicitly asks");
@@ -235,7 +219,7 @@ test("interfaces default to when asked, and off removes the tools and the instru
 
     await expect(complete).toBeVisible();
 
-    const off = pi.server.conversationRequests().at(-1);
+    const off = fixture.server.conversationRequests().at(-1);
 
     expect(lastUserText(off!)).toContain("And the sugar?");
     expect(off?.tools).not.toContain("show_ui");
@@ -244,13 +228,13 @@ test("interfaces default to when asked, and off removes the tools and the instru
   });
 });
 
-test("an interface Pi shows between the messages it sends stays in place in the chat, outside its chain of thought", async () => {
+test("an interface the agent shows between the messages it sends stays in place in the chat, outside its chain of thought", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const chart =
       'root = Stack([c])\nc = BarChart(["api", "desktop"], [Series("Failures", [0, 2])])';
 
-    pi.server.script(
+    fixture.server.script(
       "Chart the failures",
       steps(
         {
@@ -268,7 +252,7 @@ test("an interface Pi shows between the messages it sends stays in place in the 
       ),
     );
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     await startMission(window, "Chart the failures");
@@ -285,7 +269,7 @@ test("an interface Pi shows between the messages it sends stays in place in the 
       timeout: 30_000,
     });
 
-    // SAFETY: the interface sits after the acknowledgement and before the final message, in the order Pi showed it.
+    // SAFETY: the interface sits after the acknowledgement and before the final message, in the order the agent showed it.
     const order = await log.evaluate((element) => {
       const nodes = Array.from(
         element.querySelectorAll(

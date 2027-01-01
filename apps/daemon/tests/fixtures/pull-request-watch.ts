@@ -11,7 +11,6 @@ import {
   type PullRequestWakeUp,
   type ThreadEvent,
 } from "@chef/domain";
-import { fauxToolCall, type FauxResponseStep } from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 
 import type { ReviewNote } from "../../src/forge/github/watch";
@@ -21,16 +20,17 @@ import { attempt, runPromise } from "../../src/shared/errors";
 import {
   act,
   createPantry,
-  fauxModel,
+  fakeModel,
   isolate,
-  piAccounts,
+  agentAccounts,
   reply,
   said,
-  scriptedPi,
+  scriptedAgent,
   terminal,
   Threads,
   type RunStatus,
-} from "../controlled-pi";
+} from "../controlled-agent";
+import { toolCall, type ModelStep } from "../fake-agent/model";
 
 type MessageStart = Extract<ThreadEvent, { type: "message-start" }>;
 
@@ -85,12 +85,17 @@ await runPromise(
         await runPromise(
           attempt(async () => {
             const projectId = await database.createProject("Pantry", [repository]);
-            const pi = scriptedPi();
-            const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
+            const agent = scriptedAgent();
+            const { accounts, agentAccountId } = await agentAccounts(
+              database,
+              dataDirectory,
+              agent,
+            );
+
             const seen: string[] = [];
             const gate = path.join(directory, "busy-gate");
 
-            const route: FauxResponseStep = (context) => {
+            const route: ModelStep = (context) => {
               const last = said(context.messages.findLast((message) => message.role === "user"));
 
               seen.push(last);
@@ -99,7 +104,7 @@ await runPromise(
                 return context.messages.at(-1)?.role === "toolResult"
                   ? reply("Back at the pass.")
                   : act(
-                      fauxToolCall("bash", {
+                      toolCall("bash", {
                         command: `while [ ! -e '${gate}' ]; do sleep 0.02; done`,
                       }),
                     );
@@ -107,7 +112,7 @@ await runPromise(
               return reply(last.includes("Chef watches pull request") ? "On it." : "Done.");
             };
 
-            pi.script(...Array.from({ length: 200 }, () => route));
+            agent.script(...Array.from({ length: 200 }, () => route));
 
             const sous = await database.createBot({
               id: randomUUID(),
@@ -117,7 +122,7 @@ await runPromise(
               instructions: "",
               image: null,
               avatar: null,
-              harnessId: "pi",
+              harnessId: "chef",
               agentAccountId,
               model: null,
               effort: null,
@@ -157,7 +162,7 @@ await runPromise(
               type: "start-mission",
               projectId,
               agentAccountId,
-              model: fauxModel,
+              model: fakeModel,
               effort: null,
               approvalMode: "auto",
               mode: "checkout",
@@ -321,7 +326,7 @@ await runPromise(
                 type: "send-message",
                 missionId: mission.id,
                 prompt: "Keep at it.",
-                model: fauxModel,
+                model: fakeModel,
                 effort: null,
                 approvalMode: "auto",
                 context: { mentions: [], attachmentIds: [] },
@@ -341,7 +346,7 @@ await runPromise(
                 type: "send-message",
                 missionId: mission.id,
                 prompt,
-                model: fauxModel,
+                model: fakeModel,
                 effort: null,
                 approvalMode: "auto",
                 context: { mentions: [], attachmentIds: [] },
@@ -458,7 +463,7 @@ await runPromise(
               type: "start-mission",
               projectId,
               agentAccountId,
-              model: fauxModel,
+              model: fakeModel,
               effort: null,
               approvalMode: "auto",
               mode: "checkout",

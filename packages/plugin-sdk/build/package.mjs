@@ -64,7 +64,6 @@ async function manifest() {
     exports: {
       "./app": { types: "./dist/app.d.ts", default: "./dist/app.js" },
       "./daemon": { types: "./dist/daemon.d.ts", default: "./dist/daemon.js" },
-      "./pi": { types: "./dist/pi.d.ts", default: "./dist/pi.js" },
       "./ui/*": { types: "./dist/ui/*.d.ts" },
       "./package.json": "./package.json",
     },

@@ -10,8 +10,8 @@ import {
   missionTitle,
   openMissionTool,
 } from "./mission-sidebar";
-import { choosePi, withPiDesktop } from "./pi-fixture";
-import { lastUserText } from "./pi-model-server";
+import { chooseModel, withModelDesktop } from "./model-fixture";
+import { lastUserText } from "./model-server";
 
 const request = async (window: Page, command: Parameters<Window["chef"]["request"]>[0]) =>
   window.evaluate((sent) => globalThis.window.chef.request(sent), command);
@@ -28,8 +28,8 @@ const settled = (window: Page) =>
 
 test("a mission shows its name and number, opens its details from the name, and keeps its changes and terminal in one sidebar that starts closed", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
-    pi.server.script(
+  await withModelDesktop(async (desktop, fixture) => {
+    fixture.server.script(
       (sent) => sent.kind === "conversation" && lastUserText(sent).includes("fixture:sidebar"),
       () => ({ text: "Shelves sorted." }),
     );
@@ -52,7 +52,7 @@ test("a mission shows its name and number, opens its details from the name, and 
       "Shelves",
     );
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
 
@@ -65,7 +65,7 @@ test("a mission shows its name and number, opens its details from the name, and 
     if (created.type !== "project-created") throw new Error("Expected a real Project");
 
     await window.getByRole("link", { name: "New mission", exact: true }).click();
-    await choosePi(window);
+    await chooseModel(window);
     await window.getByRole("combobox", { name: "Prompt", exact: true }).click();
     await window.keyboard.type("sort the shelves fixture:sidebar");
     await window.getByRole("button", { name: "Start mission", exact: true }).click();

@@ -37,7 +37,7 @@ export interface LiveRun extends ApprovalRun<LiveRun> {
   // SAFETY: a read-only run never gets a command or a file edit; its children inherit it.
   readonly readOnly?: boolean;
   readonly delegator?: LiveRun;
-  // SAFETY: the agent answering in the run; a root run without one answers as Pi.
+  // SAFETY: the agent answering in the run; a root run without one answers as the default agent.
   readonly agent?: AgentReference;
   silent?: boolean;
   continues?: boolean;

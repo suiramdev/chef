@@ -1,5 +1,5 @@
 import { pluginState } from "@chef/client-runtime/marketplace-entries";
-import type { MarketplacePlugin, PiExtensionCatalog } from "@chef/domain";
+import type { MarketplacePlugin, PluginCatalog } from "@chef/domain";
 
 import { entryKey, installPlugin } from "../model/actions";
 import { useMarketplaceStore } from "../model/store";
@@ -12,7 +12,7 @@ export function PluginEntry({
   plugins,
 }: {
   plugin: MarketplacePlugin;
-  plugins: PiExtensionCatalog | undefined;
+  plugins: PluginCatalog | undefined;
 }) {
   const { pkg, installed } = pluginState(plugin, plugins);
   const { name = plugin.slug } = plugin;

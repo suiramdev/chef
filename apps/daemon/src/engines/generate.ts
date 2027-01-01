@@ -68,7 +68,7 @@ export const generateInSession = (
   Effect.scoped(
     Effect.gen(function* () {
       const session = yield* openSession({
-        pi: input.pi,
+        runtime: input.runtime,
         environment: input.environment,
         workspace: input.workspace,
         options: input.options,

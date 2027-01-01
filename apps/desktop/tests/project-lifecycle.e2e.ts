@@ -7,7 +7,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
 import { withDesktop } from "./desktop-fixture";
-import { withPiDesktop } from "./pi-fixture";
+import { withModelDesktop } from "./model-fixture";
 
 function git(repository: string, ...args: string[]) {
   return execFileSync("git", ["-C", repository, ...args], {
@@ -200,10 +200,10 @@ test("Project keeps its missions while its repository moves to another checkout,
 });
 
 test("deleting a Project after typing its name removes its missions and Chef worktrees but keeps branches and checkouts", async () => {
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const repository = path.join(desktop.directory, "engine");
     await commitFixture(repository);
-    const { window, account } = await pi.launch();
+    const { window, account } = await fixture.launch();
 
     const created = await request(window, {
       type: "create-project",

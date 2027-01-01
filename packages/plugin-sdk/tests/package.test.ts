@@ -54,7 +54,7 @@ async function installFromTarball(folder: string): Promise<void> {
 
   await symlink(path.join(packages, "@types"), path.join(modules, "@types"), "dir");
 
-  for (const name of ["@earendil-works", "csstype", "esbuild", "typebox", "undici-types"])
+  for (const name of ["csstype", "esbuild", "undici-types"])
     await symlink(path.join(packages, name), path.join(modules, name), "dir");
 }
 
@@ -82,23 +82,7 @@ test("the packed SDK creates, types, builds and checks a plug-in outside this re
 
   await installFromTarball(folder);
 
-  await writeFile(
-    path.join(folder, "src", "pi.ts"),
-    `import { connectToChef } from "@usechef/plugin-sdk/pi";
-
-export const stir = (): Promise<number> =>
-  connectToChef<{ methods: { stir(by: number): number }; events: {} }>("soup").call("stir", 1);
-`,
-  );
-
   expect(await typecheck(folder)).toBe("");
-
-  const outsideChef = `import { connectToChef } from "@usechef/plugin-sdk/pi";
-console.log(connectToChef("soup").inChef);`;
-
-  expect(
-    (await run("node", ["--input-type=module", "--eval", outsideChef], { cwd: folder })).stdout,
-  ).toBe("false\n");
 
   await writeFile(
     path.join(folder, "src", "wrong.tsx"),

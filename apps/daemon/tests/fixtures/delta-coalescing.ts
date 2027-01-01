@@ -13,11 +13,11 @@ import {
   Threads,
   createPantry,
   isolate,
-  piAccounts,
+  agentAccounts,
   reply,
-  scriptedPi,
-  type ScriptedPi,
-} from "../controlled-pi";
+  scriptedAgent,
+  type ScriptedAgent,
+} from "../controlled-agent";
 
 // SAFETY: the faux provider streams four characters per token at token size 1, so each of these 200 tokens arrives as its own delta.
 const tokens = Array.from({ length: 200 }, (_, index) => `${String(index).padStart(3, "0")} `);
@@ -26,7 +26,7 @@ async function streamReply(
   database: Database,
   dataDirectory: string,
   projectId: string,
-  pi: ScriptedPi,
+  agent: ScriptedAgent,
   coalescing: Coalescing | undefined,
 ) {
   const appended: ThreadEvent[] = [];
@@ -41,10 +41,10 @@ async function streamReply(
     },
   };
 
-  const { accounts, agentAccountId } = await piAccounts(counted, dataDirectory, pi);
+  const { accounts, agentAccountId } = await agentAccounts(counted, dataDirectory, agent);
   const threads = new Threads(counted, dataDirectory, accounts, { coalescing });
 
-  pi.script(reply(tokens.join("")));
+  agent.script(reply(tokens.join("")));
 
   const mission = await threads.start(projectId, agentAccountId, "ask", "Count to 200.");
 
@@ -96,15 +96,15 @@ await runPromise(
         const measured = await runPromise(
           attempt(async () => {
             const projectId = await database.createProject("Pantry", [repository]);
-            const pi = scriptedPi(1);
+            const agent = scriptedAgent(4);
 
             return {
               tokens: tokens.join(""),
-              perDelta: await streamReply(database, dataDirectory, projectId, pi, {
+              perDelta: await streamReply(database, dataDirectory, projectId, agent, {
                 window: "50 millis",
                 size: 1,
               }),
-              coalesced: await streamReply(database, dataDirectory, projectId, pi, undefined),
+              coalesced: await streamReply(database, dataDirectory, projectId, agent, undefined),
             };
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
         );

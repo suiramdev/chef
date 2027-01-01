@@ -23,7 +23,7 @@ test("an owner change names the agents involved", () => {
 });
 
 test("an owner change from or to no agent reads without a name for it", () => {
-  expect(line({ type: "pi" }, null, dev)).toBe("Handed this mission to Dev");
+  expect(line({ type: "assistant" }, null, dev)).toBe("Handed this mission to Dev");
   expect(line(user, dev, null)).toBe("You took back this mission from Dev");
   expect(line({ type: "bot", ...dev }, dev, null)).toBe("Dev handed back this mission");
 });

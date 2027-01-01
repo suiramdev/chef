@@ -17,7 +17,7 @@ const types = [
 export const isPluginCommand = commandsOf(types);
 
 export const pluginCommand: Handler<CommandOf<(typeof types)[number]>> = (
-  { plugins, daemonParts, piExtensions },
+  { plugins, daemonParts, pluginPackages },
   { id, send, connection },
   command,
 ) =>
@@ -66,7 +66,7 @@ export const pluginCommand: Handler<CommandOf<(typeof types)[number]>> = (
     ),
     Match.when({ type: "plugin-updates" }, ({ sources }) =>
       Effect.map(
-        attempt(() => piExtensions.describeUpdates(sources)),
+        attempt(() => pluginPackages.describeUpdates(sources)),
         (updates) => send({ id, type: "plugin-updates", updates }),
       ),
     ),

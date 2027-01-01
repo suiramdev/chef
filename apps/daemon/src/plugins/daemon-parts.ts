@@ -1,5 +1,5 @@
 import type { DaemonSafeMode, PluginDaemonPart } from "@chef/domain";
-import type { PluginAccess } from "@usechef/plugin-sdk/daemon";
+import type { AgentTool, PluginAccess } from "@usechef/plugin-sdk/daemon";
 import { log } from "evlog";
 
 import { DaemonPart, type DaemonPartFile, type DaemonPartServices } from "./daemon-part";
@@ -10,6 +10,14 @@ import { StartGuard } from "./start-guard";
 export interface DaemonPartsOptions extends DaemonPartServices {
   readonly dataDirectory: string;
   readonly safeMode: boolean;
+}
+
+export interface PluginTool extends Pick<
+  AgentTool,
+  "name" | "label" | "description" | "parameters"
+> {
+  readonly plugin: string;
+  readonly run: (input: unknown, signal: AbortSignal) => Promise<string>;
 }
 
 type Failure = { readonly digest: string; readonly message: string };
@@ -97,6 +105,31 @@ export class DaemonParts {
     if (!part) throw new PluginError(`${id} isn't running.`, undefined, "plugin-unavailable");
 
     return part.call(method, input, allowed);
+  }
+
+  agentTools(): ReadonlyArray<PluginTool> {
+    return this.parts.flatMap((part) =>
+      [...part.tools.values()].map((tool) => ({
+        ...tool,
+        plugin: part.part.name,
+        run: async (input: unknown, signal: AbortSignal) => {
+          const running = this.parts.find((item) => item.part.id === part.part.id);
+
+          if (!running)
+            throw new PluginError(
+              `${part.part.name} isn’t available. It’s off.`,
+              undefined,
+              "plugin-unavailable",
+            );
+
+          return running.runTool(tool.name, input, signal);
+        },
+      })),
+    );
+  }
+
+  skillFolders(): ReadonlyArray<string> {
+    return this.parts.flatMap(({ skillFolders }) => skillFolders);
   }
 
   forget(id: string): void {

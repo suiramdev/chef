@@ -4,12 +4,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { openDatabase } from "@chef/database";
-import {
-  contentText,
-  fauxToolCall,
-  type Context,
-  type FauxResponseStep,
-} from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 
 import { Bots } from "../../src/agents/bots";
@@ -19,14 +13,15 @@ import { SecretStore } from "../../src/shared/secrets";
 import {
   act,
   createPantry,
-  fauxModel,
+  fakeModel,
   isolate,
-  piAccounts,
+  agentAccounts,
   reply,
   said,
-  scriptedPi,
+  scriptedAgent,
   Threads,
-} from "../controlled-pi";
+} from "../controlled-agent";
+import { contentText, toolCall, type ModelContext, type ModelStep } from "../fake-agent/model";
 import { starterAgents } from "./starter-agents";
 
 const seasoning = `
@@ -50,7 +45,7 @@ export default definePlugin((chef) => {
 const startedBy = (answer: { readonly text: string } | undefined): string =>
   JSON.parse(answer!.text).id;
 
-const results = (context: Context) =>
+const results = (context: ModelContext) =>
   context.messages.flatMap((message) =>
     message.role === "toolResult"
       ? [{ text: contentText(message.content), isError: message.isError }]
@@ -73,8 +68,8 @@ await runPromise(
 
         const database = await openDatabase(path.join(directory, "chef.sqlite"));
         const projectId = await database.createProject("Pantry", [repository]);
-        const pi = scriptedPi();
-        const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
+        const agent = scriptedAgent();
+        const { accounts, agentAccountId } = await agentAccounts(database, dataDirectory, agent);
         const threads = new Threads(database, dataDirectory, accounts);
         const parts = new DaemonParts({
           dataDirectory,
@@ -107,7 +102,7 @@ await runPromise(
           () => ["message_mission", { mission: startedBy(answers[1]), message: "Add salt." }],
         ] as const;
 
-        const step: FauxResponseStep = (context) => {
+        const step: ModelStep = (context) => {
           if (!context.messages.some((message) => said(message).includes("Plan breakfast.")))
             return reply("On it.");
 
@@ -117,16 +112,16 @@ await runPromise(
           if (!call) return reply("Planned.");
           const [name, input] = call();
 
-          return act(fauxToolCall(name, input, { id: `call-${answers.length}` }));
+          return act(toolCall(name, input, { id: `call-${answers.length}` }));
         };
 
-        pi.script(...Array.from({ length: 8 }, () => step));
+        agent.script(...Array.from({ length: 8 }, () => step));
 
         const parent = await threads.manager.start({
           type: "start-mission",
           projectId,
           agentAccountId,
-          model: fauxModel,
+          model: fakeModel,
           effort: "low",
           approvalMode: "auto",
           mode: "checkout",

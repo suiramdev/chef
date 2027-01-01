@@ -7,12 +7,11 @@ import type {
   MarketplacePack,
   MarketplacePlugin,
   MarketplaceSkill,
-  PiExtensionCatalog,
-  PiExtensionEntry,
-  PiPackage,
+  PluginCatalog,
+  PluginPackage,
 } from "@chef/domain";
 
-import { packageName } from "./pi-package-name";
+import { packageName } from "./plugin-package-name";
 
 export type AgentInstall = Extract<MarketplaceInstall, { kind: "agent" }>;
 
@@ -23,8 +22,7 @@ export type SkillEntry =
   | (MarketplacePack & { readonly kind: "pack" });
 
 export type PluginState = {
-  readonly extensions: ReadonlyArray<PiExtensionEntry>;
-  readonly pkg: PiPackage | null;
+  readonly pkg: PluginPackage | null;
   readonly installed: boolean;
 };
 
@@ -55,25 +53,19 @@ export const outdated = (
 
 export function pluginState(
   plugin: MarketplacePlugin,
-  plugins: PiExtensionCatalog | undefined,
+  plugins: PluginCatalog | undefined,
 ): PluginState {
   const pkg =
     plugins?.packages.find(
       (item) => !item.local && packageName(item.source) === packageName(plugin.source),
     ) ?? null;
 
-  return {
-    extensions: pkg
-      ? (plugins?.extensions.filter((extension) => extension.source === pkg.source) ?? [])
-      : [],
-    pkg,
-    installed: pkg !== null,
-  };
+  return { pkg, installed: pkg !== null };
 }
 
 export const updateCount = (
   catalog: MarketplaceCatalog | undefined,
-  plugins: PiExtensionCatalog | undefined,
+  plugins: PluginCatalog | undefined,
 ) =>
   (catalog
     ? catalog.agents.filter((agent) => outdated(agent, agentInstall(catalog, agent.slug))).length +

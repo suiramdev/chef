@@ -34,7 +34,7 @@ const improvedSchema = {
   required: ["markdown", "title"],
   properties: {
     markdown: { type: "string", minLength: 1 },
-    // SAFETY: Pi validates submit_result against this schema and asks the model to retry, so the title length is checked after decoding to report it instead.
+    // SAFETY: the agent checks submit_result against this schema and retries, so the title length is checked after decoding to report it instead.
     title: { type: ["string", "null"] },
   },
 };

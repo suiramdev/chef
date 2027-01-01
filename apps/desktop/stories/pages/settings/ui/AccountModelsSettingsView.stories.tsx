@@ -39,7 +39,7 @@ const meta = {
       <>
         <ModelGroup title="Favorites">
           <ModelToggleRow
-            modelId="anthropic/claude-opus"
+            modelId="claude/opus"
             name="Claude Opus"
             tags="Reasoning · Images"
             favorite
@@ -53,7 +53,7 @@ const meta = {
         </ModelGroup>
         <ModelGroup title="All">
           <ModelToggleRow
-            modelId="openai/gpt-codex"
+            modelId="codex/gpt-codex"
             name="GPT Codex"
             tags="Reasoning"
             favorite={false}
@@ -65,8 +65,8 @@ const meta = {
             onEnabledChange={fn()}
           />
           <ModelToggleRow
-            modelId="openrouter/house-model"
-            name="openrouter/house-model"
+            modelId="opencode/house-model"
+            name="opencode/house-model"
             tags=""
             favorite={false}
             enabled={false}
@@ -95,9 +95,7 @@ export const Models: Story = {
     await expect(move).toHaveBeenCalledWith(1);
     await userEvent.click(canvas.getByRole("button", { name: "Disable all" }));
     await expect(args.onToggleAll).toHaveBeenCalledOnce();
-    await expect(
-      canvas.getByRole("button", { name: "Remove openrouter/house-model" }),
-    ).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Remove opencode/house-model" })).toBeVisible();
   },
 };
 
@@ -106,7 +104,7 @@ export const AddingCustomModel: Story = {
     adding: true,
     addForm: (
       <AddCustomModelForm
-        modelId="openrouter/house-model"
+        modelId="opencode/house-model"
         name=""
         error={undefined}
         saving={false}
@@ -131,7 +129,7 @@ export const CustomModelExists: Story = {
     adding: true,
     addForm: (
       <AddCustomModelForm
-        modelId="openai/gpt-codex"
+        modelId="codex/gpt-codex"
         name="My Codex"
         error="This model is already in the list."
         saving={false}
@@ -157,7 +155,7 @@ export const Unavailable: Story = {
   args: {
     models: 0,
     favorites: 0,
-    children: <ModelsProblem message="Pi didn’t answer." />,
+    children: <ModelsProblem message="Claude Code didn’t answer." />,
   },
 };
 

@@ -8,8 +8,6 @@ import {
 } from "../../../../src/renderer/pages/marketplace/ui/MarketplaceLayout";
 import {
   PluginDetailsView,
-  PluginExtensionRow,
-  PluginExtensions,
   PluginInChef,
   UpdatePluginButton,
 } from "../../../../src/renderer/pages/marketplace/ui/PluginDetailsView";
@@ -23,16 +21,15 @@ const meta = {
   component: PluginDetailsView,
   parameters: { layout: "fullscreen" },
   args: {
-    slug: "pi-web-access",
     name: "Web access",
     example: false,
     summary: "Lets your agents search and read the web.",
-    description: "Adds a search tool and a page reader to every new conversation.",
+    description: "Adds a search tool and a page reader for every agent.",
     version: undefined,
-    changes: "Agents, in every new conversation",
-    author: "Pi contributors",
+    changes: "Chef’s local service",
+    author: "Chef",
     license: "MIT",
-    source: "npm:pi-web-access",
+    source: "npm:chef-web-access",
   },
 } satisfies Meta<typeof PluginDetailsView>;
 
@@ -58,18 +55,13 @@ export const Installed: Story = {
     version: "1.4.0",
     actions: <UpdatePluginButton updating={false} onUpdate={update} />,
     children: (
-      <PluginExtensions>
-        <PluginExtensionRow name="search" enabled>
-          <EntrySwitch name="search" enabled busy={false} onToggle={toggle} />
-        </PluginExtensionRow>
-        <PluginExtensionRow name="reader" enabled={false}>
-          <EntrySwitch name="reader" enabled={false} busy={false} onToggle={toggle} />
-        </PluginExtensionRow>
-      </PluginExtensions>
+      <PluginInChef name="Web access" status="Off">
+        <EntrySwitch name="Web access" enabled={false} busy={false} onToggle={toggle} />
+      </PluginInChef>
     ),
   },
   play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByRole("switch", { name: "Enable reader" }));
+    await userEvent.click(canvas.getByRole("switch", { name: "Enable Web access" }));
     await expect(toggle).toHaveBeenCalledWith(true, expect.anything());
   },
 };
@@ -80,7 +72,6 @@ export const Updating: Story = {
 
 export const Example: Story = {
   args: {
-    slug: "focus-timer",
     name: "Focus timer",
     example: true,
     summary: "A timer in the sidebar.",
@@ -90,7 +81,7 @@ export const Example: Story = {
     author: "Chef",
     source: "npm:chef-focus-timer",
     children: (
-      <PluginInChef slug="focus-timer" name="Focus timer" status="On">
+      <PluginInChef name="Focus timer" status="On">
         <Button type="button" variant="outline" size="sm">
           Turn on new part
         </Button>

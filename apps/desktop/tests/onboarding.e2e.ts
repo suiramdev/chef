@@ -5,7 +5,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
 import { withDesktop } from "./desktop-fixture";
-import { startPiFixtureServer, writeFixtureModels } from "./pi-fixture";
+import { startModelFixtureServer, fixtureModel } from "./model-fixture";
 
 const heading = (window: Page, name: string) =>
   window.getByRole("heading", { level: 1, name, exact: true });
@@ -15,11 +15,11 @@ const press = (window: Page, name: string) =>
 
 test("a first launch sets up Chef and ends in a running mission", async () => {
   test.setTimeout(180_000);
-  const server = await startPiFixtureServer();
+  const server = await startModelFixtureServer();
 
   try {
     await withDesktop(async (desktop) => {
-      await writeFixtureModels(server, desktop.dataDirectory);
+      await server.installAgent(desktop.dataDirectory, [fixtureModel]);
       const repository = path.join(desktop.directory, "cookbook");
 
       execFileSync("git", ["init", "--initial-branch=main", repository]);
@@ -47,8 +47,8 @@ test("a first launch sets up Chef and ends in a running mission", async () => {
       await shot("1-welcome");
       await press(window, "Set up Chef");
 
-      await expect(heading(window, "Connect a model provider")).toBeVisible();
-      await expect(window.getByText("Fixture Lab", { exact: true })).toBeVisible();
+      await expect(heading(window, "Connect a coding agent")).toBeVisible();
+      await expect(window.getByText("OpenCode", { exact: true })).toBeVisible();
 
       await shot("2-provider");
       await press(window, "Continue");
@@ -164,7 +164,7 @@ test("setup can be skipped, finished later and dismissed for good", async () => 
     await reopened.getByLabel("Prompt", { exact: true }).fill("Keep this text");
     await press(reopened, "Connect a provider");
 
-    await expect(heading(reopened, "Connect a model provider")).toBeVisible();
+    await expect(heading(reopened, "Connect a coding agent")).toBeVisible();
 
     await desktop.screenshot(test.info().outputPath("onboarding-providers.png"));
     await reopened.getByRole("button", { name: /^Mission/ }).click();

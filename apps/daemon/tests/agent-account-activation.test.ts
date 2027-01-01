@@ -13,7 +13,7 @@ import { Effect } from "effect";
 import { attempt, runPromise } from "../src/shared/errors";
 import { externalFlags } from "./node-externals";
 
-test("v2 migration and durable activation keep the Pi account while guarding parent reservations, not accepted children", async () => {
+test("v2 migration and durable activation keep the Chef account while guarding parent reservations, not accepted children", async () => {
   const execute = promisify(execFile);
   await runPromise(
     Effect.acquireUseRelease(

@@ -16,15 +16,15 @@ import {
   withDesktop,
 } from "./desktop-fixture";
 import { missionSidebar, openMissionTool } from "./mission-sidebar";
-import { withNpmRegistry } from "./npm-registry";
-import { choosePi, withPiDesktop } from "./pi-fixture";
+import { chooseModel, withModelDesktop } from "./model-fixture";
 import {
   lastToolResult,
   lastUserText,
   messageText,
-  type PiReply,
-  type PiScript,
-} from "./pi-model-server";
+  type ModelReply,
+  type ModelScript,
+} from "./model-server";
+import { withNpmRegistry } from "./npm-registry";
 import { captureThemes, goTo, install } from "./plugin-fixture";
 import { openAgentWork } from "./thinking";
 
@@ -38,12 +38,12 @@ export default definePlugin((chef) => {
 });
 `;
 
-const bash = (command: string): PiReply => ({
+const bash = (command: string): ModelReply => ({
   toolCall: { name: "bash", arguments: { command } },
 });
 
 const pluginAuthor =
-  (folder: string): PiScript =>
+  (folder: string): ModelScript =>
   (request, step) => {
     const seen = request.messages.map(messageText).join("\n");
     const command = /`(node "[^"]+chef-plugin\.js")`/.exec(seen)?.[1];
@@ -80,13 +80,13 @@ test("an agent builds a change to a button Chef didn't prepare, only the user tu
 
   let dev: ChildProcess | undefined;
 
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const folder = path.join(desktop.directory, "cook-label");
     const source = path.join(folder, "src", "app.tsx");
 
-    pi.server.script("Rename the button", pluginAuthor(folder));
+    fixture.server.script("Rename the button", pluginAuthor(folder));
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     await setApprovalMode(window, "auto");
@@ -97,7 +97,7 @@ test("an agent builds a change to a button Chef didn't prepare, only the user tu
 
     const form = window.getByRole("form", { name: "New mission", exact: true });
 
-    await choosePi(window, form);
+    await chooseModel(window, form);
     await form.getByLabel("Prompt", { exact: true }).fill("Rename the button that adds plug-ins");
     await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
@@ -147,13 +147,13 @@ test("an agent builds a change to a button Chef didn't prepare, only the user tu
 });
 
 const decisionsAuthor =
-  (folder: string): PiScript =>
+  (folder: string): ModelScript =>
   (request, step) => {
     const seen = request.messages.map(messageText).join("\n");
     const skill = /read its file (.+build-plugin\/SKILL\.md) and follow it/.exec(seen)?.[1];
     const command = /`(node "[^"]+chef-plugin\.js")`/.exec(seen)?.[1];
     const examples = /"([^"]+plugin-sdk\/examples)"/.exec(seen)?.[1];
-    const merge = `const fs = require("fs"), [to, from] = process.argv.slice(1).map((file) => JSON.parse(fs.readFileSync(file))); fs.writeFileSync(process.argv[1], JSON.stringify({ ...to, files: from.files, pi: from.pi }));`;
+    const merge = `const fs = require("fs"), [to, from] = process.argv.slice(1).map((file) => JSON.parse(fs.readFileSync(file))); fs.writeFileSync(process.argv[1], JSON.stringify({ ...to, files: from.files }));`;
 
     if (step === 0) return { toolCall: { name: "read", arguments: { path: skill ?? "missing" } } };
 
@@ -175,7 +175,7 @@ const decisionsAuthor =
       : undefined;
   };
 
-const decisionsUser: PiScript = (request, step) => {
+const decisionsUser: ModelScript = (request, step) => {
   const seen = request.messages.map(messageText).join("\n");
 
   if (step > 0) return { text: "Noted." };
@@ -194,13 +194,13 @@ test("Create a plug-in fills in the request and sends nothing, and what the agen
   test.skip(process.platform === "win32", "The agent's script needs a POSIX shell.");
   test.setTimeout(240_000);
 
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const folder = path.join(desktop.directory, "My plug-ins", "decisions");
 
-    pi.server.script("Build a Chef plug-in that gives agents a tool", decisionsAuthor(folder));
-    pi.server.script("Use Temporal for dates", decisionsUser);
+    fixture.server.script("Build a Chef plug-in that gives agents a tool", decisionsAuthor(folder));
+    fixture.server.script("Use Temporal for dates", decisionsUser);
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     await setApprovalMode(window, "auto");
@@ -251,12 +251,12 @@ test("Create a plug-in fills in the request and sends nothing, and what the agen
     await expect(prompt).toBeFocused();
 
     await desktop.screenshot(test.info().outputPath("create-plugin-composer.png"));
-    await choosePi(window, form);
+    await chooseModel(window, form);
 
     const reply = await window.evaluate(() => globalThis.window.chef.request({ type: "snapshot" }));
 
     expect(reply.type === "snapshot" && reply.snapshot.missions).toEqual([]);
-    expect(pi.server.requests.filter(({ kind }) => kind === "conversation")).toEqual([]);
+    expect(fixture.server.requests.filter(({ kind }) => kind === "conversation")).toEqual([]);
 
     await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
@@ -273,14 +273,14 @@ test("Create a plug-in fills in the request and sends nothing, and what the agen
       location.hash = "/";
     });
 
-    await choosePi(window, form);
+    await chooseModel(window, form);
     await prompt.fill("Use Temporal for dates");
     await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await openAgentWork(window);
 
     await expect(
-      window.getByText('Recorded "Dates use Temporal". There are 1 decisions.', { exact: true }),
+      window.getByText('Recorded "Dates use Temporal". Decisions so far: 1.', { exact: true }),
     ).toBeVisible({ timeout: 30_000 });
 
     await window
@@ -297,13 +297,13 @@ test("Create a plug-in fills in the request and sends nothing, and what the agen
 test("each example the skill offers does its job in Chef", async () => {
   test.setTimeout(300_000);
 
-  await withPiDesktop(async (desktop, pi) => {
-    pi.server.script("Keep the soup warm", () => ({
+  await withModelDesktop(async (desktop, fixture) => {
+    fixture.server.script("Keep the soup warm", () => ({
       text: "Stirring.",
       end: "hangUntilAborted",
     }));
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
     const sdk = path.join(await resources(desktop), "plugin-sdk");
     const run = promisify(execFile);
 
@@ -346,7 +346,7 @@ test("each example the skill offers does its job in Chef", async () => {
     const form = window.getByRole("form", { name: "New mission", exact: true });
     const prompt = form.getByLabel("Prompt", { exact: true });
 
-    await choosePi(window, form);
+    await chooseModel(window, form);
     await prompt.fill("Change production");
     await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
@@ -368,7 +368,7 @@ test("each example the skill offers does its job in Chef", async () => {
       timeout: 30_000,
     });
 
-    const sent = pi.server.requests.findLast(({ kind }) => kind === "conversation");
+    const sent = fixture.server.requests.findLast(({ kind }) => kind === "conversation");
 
     expect(sent && lastUserText(sent)).toContain("Run the tests before you finish.");
 

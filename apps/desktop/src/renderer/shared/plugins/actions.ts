@@ -43,9 +43,12 @@ export const actions: Pick<
     if (agentId !== null && !agent) throw new Error("This agent no longer exists.");
     const agentAccountId =
       agent?.agentAccountId ??
-      agentAccounts.find(({ harnessId }) => harnessId === (agent?.harnessId ?? "pi"))?.id;
+      agentAccounts.find(({ harnessId }) => harnessId === (agent?.harnessId ?? "chef"))?.id;
 
-    if (!agentAccountId) throw new Error("Connect a model provider in Settings, then try again.");
+    if (!agentAccountId)
+      throw new Error(
+        "Connect Claude Code, Codex, OpenCode or Antigravity in Settings → Models, then try again.",
+      );
 
     const started = await desktop.command(
       {

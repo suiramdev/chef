@@ -7,20 +7,13 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { type DesktopFixture, withDesktop } from "./desktop-fixture";
 import { closeMissionSidebar } from "./mission-sidebar";
-import { createTeam, piAccount } from "./pi-fixture";
-import { firstUserText, startPiModelServer, steps, submit } from "./pi-model-server";
+import { createTeam, chefAccount } from "./model-fixture";
+import { firstUserText, startModelServer, steps, submit } from "./model-server";
 import { type Area, ScreenRecording } from "./screen-recording";
 
 const captures = path.resolve(process.cwd(), "../website/src/assets/app");
 
 const model = { id: "claude-opus", name: "Claude Opus", reasoning: true };
-
-const provider = {
-  provider: "anthropic",
-  name: "Anthropic",
-  apiKey: "sk-fixture",
-  models: [model],
-};
 
 const recipePage = `export function RecipePage({ recipe }: Props) {
   return (
@@ -207,7 +200,7 @@ test.beforeAll(async () => {
 });
 
 test("the landing page shows the app as it is", async () => {
-  const server = await startPiModelServer();
+  const server = await startModelServer();
 
   server.generate("title", (sent) => {
     const mission = Object.values(missions).find(({ prompt }) =>
@@ -253,14 +246,14 @@ test("the landing page shows the app as it is", async () => {
   );
 
   await withDesktop(async (desktop) => {
-    await server.writeModelsJson(desktop.dataDirectory, provider);
+    await server.installAgent(desktop.dataDirectory, [model]);
 
     const window = await desktop.launch();
 
     await window.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
 
-    const modelId = `anthropic/${model.id}`;
-    const account = await piAccount(window, modelId);
+    const modelId = `opencode/${model.id}`;
+    const account = await chefAccount(window, modelId);
 
     const project = await createCookbook(desktop, window);
 
@@ -358,7 +351,7 @@ const recordings = [
 
 for (const recorded of recordings) {
   test(`the landing page plays Rephrase in the app: ${recorded.name}`, async () => {
-    const server = await startPiModelServer();
+    const server = await startModelServer();
 
     server.generate("rephrase", () => ({
       ...submit({
@@ -369,12 +362,12 @@ for (const recorded of recordings) {
     }));
 
     await withDesktop(async (desktop) => {
-      await server.writeModelsJson(desktop.dataDirectory, provider);
+      await server.installAgent(desktop.dataDirectory, [model]);
 
       const window = await desktop.launch();
 
       await window.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
-      await piAccount(window, `anthropic/${model.id}`);
+      await chefAccount(window, `opencode/${model.id}`);
       await createCookbook(desktop, window);
       await window.getByRole("link", { name: "New mission", exact: true }).click();
       await desktop.resize(recorded.window.width, recorded.window.height, 2);

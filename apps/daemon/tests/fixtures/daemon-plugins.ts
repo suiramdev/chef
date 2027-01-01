@@ -20,6 +20,7 @@ const environment: NodeJS.ProcessEnv = {
   CHEF_DAEMON_TOKEN: token,
   CHEF_DAEMON_TOKEN_SCOPES: "read,operate",
   CHEF_SECRET_STORE: "file",
+  CHEF_OPENCODE_PATH: process.execPath,
 };
 
 delete environment.CHEF_DAEMON_MANAGED;
@@ -77,7 +78,7 @@ const snapshotOf = (client: DaemonClient) =>
   });
 
 const catalogOf = (response: Response): ReadonlyArray<InstalledPlugin> => {
-  assert.ok(response.type === "pi-extension-catalog", JSON.stringify(response));
+  assert.ok(response.type === "plugin-catalog", JSON.stringify(response));
 
   return (response.catalog.plugins ?? []).filter(({ bundled }) => !bundled);
 };
@@ -158,7 +159,7 @@ await Effect.runPromise(
             yield* greet(phone, "mobile", ["plugin-event"]);
 
             const [installed] = catalogOf(
-              yield* owner.request({ type: "install-pi-package", source: root }),
+              yield* owner.request({ type: "install-plugin-package", source: root }),
             );
 
             assert.equal(installed?.problem, null);
@@ -227,7 +228,7 @@ await Effect.runPromise(
               );
             });
 
-            yield* owner.request({ type: "install-pi-package", source: lid });
+            yield* owner.request({ type: "install-plugin-package", source: lid });
 
             for (const [first, reason] of [
               ["lid", "Lid stopped this: Covered"],
@@ -245,7 +246,7 @@ await Effect.runPromise(
               );
             }
 
-            yield* owner.request({ type: "remove-pi-package", source: lid });
+            yield* owner.request({ type: "remove-plugin-package", source: lid });
 
             for (const [index, client] of [owner, phone].entries()) {
               const started = yield* start(client, "Cook the rice.");
@@ -341,7 +342,7 @@ await Effect.runPromise(
             );
 
             yield* write("2.0.0", "export default () => { throw new Error('Not ready'); };");
-            const [broken] = catalogOf(yield* owner.request({ type: "pi-extension-catalog" }));
+            const [broken] = catalogOf(yield* owner.request({ type: "plugin-catalog" }));
 
             assert.equal(broken?.daemon?.running, true);
             assert.match(broken?.daemon?.problem ?? "", /previous one keeps running\. Not ready/);
@@ -353,7 +354,7 @@ await Effect.runPromise(
             });
 
             yield* write("2.1.0");
-            const [updated] = catalogOf(yield* owner.request({ type: "pi-extension-catalog" }));
+            const [updated] = catalogOf(yield* owner.request({ type: "plugin-catalog" }));
 
             assert.equal(updated?.daemon?.problem, null);
             assert.deepEqual(output(yield* call(owner, "stir", { by: 1 })), {
@@ -409,7 +410,7 @@ await Effect.runPromise(
             assert.equal(output(yield* call(owner, "disposed")), "2.2.0");
 
             assert.deepEqual(
-              catalogOf(yield* owner.request({ type: "remove-pi-package", source: root })),
+              catalogOf(yield* owner.request({ type: "remove-plugin-package", source: root })),
               [],
             );
 
@@ -419,7 +420,7 @@ await Effect.runPromise(
             assert.equal(missing.message, "pot isn’t available. It isn’t installed.");
 
             const [again] = catalogOf(
-              yield* owner.request({ type: "install-pi-package", source: root }),
+              yield* owner.request({ type: "install-plugin-package", source: root }),
             );
 
             assert.equal(again?.hasData, true);
@@ -429,8 +430,8 @@ await Effect.runPromise(
               entry: "2.2.0",
             });
 
-            yield* owner.request({ type: "remove-pi-package", source: root, deleteData: true });
-            yield* owner.request({ type: "install-pi-package", source: root });
+            yield* owner.request({ type: "remove-plugin-package", source: root, deleteData: true });
+            yield* owner.request({ type: "install-plugin-package", source: root });
 
             assert.equal(output(yield* call(owner, "recipe")), null);
             assert.deepEqual(output(yield* call(owner, "stir", { by: 1 })), {

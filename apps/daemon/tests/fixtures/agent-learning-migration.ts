@@ -10,6 +10,7 @@ import { Effect } from "effect";
 import { Bots } from "../../src/agents/bots";
 import { attempt, runPromise } from "../../src/shared/errors";
 import { starterAgents } from "./starter-agents";
+import { restoreVersion31 } from "./version-31";
 
 function inspect(filename: string) {
   const db = new Sqlite(filename, { readonly: true });
@@ -40,6 +41,8 @@ const exercise = (filename: string) =>
     assert.deepEqual(inspect(filename), current);
 
     const version25 = new Sqlite(filename);
+
+    restoreVersion31(version25);
 
     version25.exec(
       `DROP TABLE agent_changes; DROP TABLE rule_proposals; PRAGMA user_version = 25;`,

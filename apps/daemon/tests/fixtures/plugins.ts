@@ -6,10 +6,10 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 import { openDatabase } from "@chef/database";
-import type { PiExtensionCatalog, PluginManifest } from "@chef/domain";
+import type { PluginCatalog, PluginManifest } from "@chef/domain";
 import { Effect } from "effect";
 
-import { normalizePiSource, PiExtensions } from "../../src/engines/pi/extensions";
+import { normalizeSource, PluginPackages } from "../../src/plugins/packages";
 import { Plugins } from "../../src/plugins/plugins";
 import { attempt, runPromise } from "../../src/shared/errors";
 
@@ -27,10 +27,7 @@ await runPromise(
 
         await mkdir(dataDirectory, { mode: 0o700 });
 
-        const folder = async (
-          name: string,
-          manifest: Record<string, Partial<PluginManifest> | { extensions: string[] }>,
-        ) => {
+        const folder = async (name: string, manifest: Record<string, Partial<PluginManifest>>) => {
           const root = path.join(directory, name);
 
           await mkdir(path.join(root, "dist"), { recursive: true });
@@ -49,7 +46,7 @@ await runPromise(
         const twin = await folder("twin", { chef });
         const unreadable = await folder("unreadable", { chef: { id: "Not An Id", sdk: "^0.1.0" } });
         const future = await folder("future", { chef: { ...chef, id: "future", sdk: "^9.0.0" } });
-        const extension = await folder("extension", { pi: { extensions: ["./index.js"] } });
+        const extension = await folder("extension", {});
 
         await writeFile(path.join(extension, "index.js"), "module.exports = function () {};");
         await writeFile(path.join(kitchen, "secret.txt"), "outside dist");
@@ -60,25 +57,23 @@ await runPromise(
 
         await runPromise(
           attempt(async () => {
-            const extensions = new PiExtensions({ dataDirectory, database: first });
-            const installed = await extensions.install(kitchen);
+            const packages = new PluginPackages({ dataDirectory, database: first });
+            const installed = await packages.install(kitchen);
             const [plugin] = installed.plugins ?? [];
 
             assert.equal(plugin?.enabled, true);
             assert.equal(plugin?.name, "Kitchen");
             assert.equal(plugin?.problem, null);
-            assert.deepEqual(installed.extensions, []);
-            assert.deepEqual((await extensions.sessionSettings()).packages, []);
 
             for (const [refused, reason] of [
               [twin, "already uses the id"],
               [unreadable, "can't read"],
             ] as const)
-              await assert.rejects(extensions.install(refused), (cause: Error) =>
+              await assert.rejects(packages.install(refused), (cause: Error) =>
                 cause.message.includes(reason),
               );
 
-            const all = await extensions.install(future);
+            const all = await packages.install(future);
 
             assert.deepEqual(
               all.packages.map((pkg) => pkg.source),
@@ -89,14 +84,11 @@ await runPromise(
             assert.equal(all.plugins?.[1]?.digest, null);
 
             assert.equal(
-              normalizePiSource(" https://www.npmjs.com/package/@ada/soup/v/1.2.0 "),
+              normalizeSource(" https://www.npmjs.com/package/@ada/soup/v/1.2.0 "),
               "npm:@ada/soup@1.2.0",
             );
 
-            await assert.rejects(
-              extensions.install("https://www.npmjs.com/~ada"),
-              /package's page/,
-            );
+            await assert.rejects(packages.install("https://www.npmjs.com/~ada"), /package's page/);
 
             const link = "https://git.example.com/ada/soup.git";
             const soup = await folder("soup", { chef: { ...chef, id: "soup" } });
@@ -123,10 +115,10 @@ await runPromise(
             await git("tag", "unbuilt");
 
             const sources = async () =>
-              (await extensions.catalog()).packages.map(({ source }) => source);
+              (await packages.catalog()).packages.map(({ source }) => source);
 
             await assert.rejects(
-              extensions.install(link),
+              packages.install(link),
               /without its built code: dist\/app\.js is missing/,
             );
 
@@ -135,40 +127,32 @@ await runPromise(
             await git("add", ".");
             await git("commit", "--quiet", "--message=With its build");
 
-            const problemOf = (catalog: PiExtensionCatalog) =>
+            const problemOf = (catalog: PluginCatalog) =>
               catalog.plugins?.find(({ id }) => id === "soup")?.problem;
 
-            assert.equal(problemOf(await extensions.install(link)), null);
-            await assert.rejects(extensions.install(`${link}@unbuilt`), /without its built code/);
+            assert.equal(problemOf(await packages.install(link)), null);
+            await assert.rejects(packages.install(`${link}@unbuilt`), /without its built code/);
             assert.deepEqual(await sources(), [kitchen, future, link]);
-            assert.equal(problemOf(await extensions.catalog()), null, "the working copy is back");
+            assert.equal(problemOf(await packages.catalog()), null, "the working copy is back");
 
             await git("tag", "v1");
 
-            const pinned = await extensions.install(`${link}@v1`);
+            const pinned = await packages.install(`${link}@v1`);
 
             assert.equal(problemOf(pinned), null);
             assert.deepEqual(await sources(), [kitchen, future, `${link}@v1`]);
 
-            await extensions.install(link);
+            await packages.install(link);
             assert.deepEqual(await sources(), [kitchen, future, link]);
-            await extensions.remove(link);
+            await packages.remove(link);
 
-            await extensions.install(extension);
-            await folder("extension", {
-              pi: { extensions: ["./index.js"] },
-              chef: { ...chef, id: "grown" },
-            });
+            await assert.rejects(packages.install(extension), /isn't a Chef plug-in/);
+            assert.deepEqual(await sources(), [kitchen, future]);
 
-            const grown = (await extensions.catalog()).plugins?.find((item) => item.id === "grown");
+            const grown = await folder("grown", { chef: { ...chef, id: "grown" } });
 
-            assert.equal(grown?.enabled, false);
-            assert.deepEqual(
-              (await extensions.catalog()).extensions.map(({ name }) => name),
-              ["Kitchen (Pi extension)"],
-            );
-
-            assert.deepEqual((await extensions.sessionSettings()).packages, [extension]);
+            await packages.install(grown);
+            await new Plugins(first).setEnabled("grown", false);
           }).pipe(Effect.ensuring(attempt(() => first.close()).pipe(Effect.orDie))),
         );
 
@@ -207,9 +191,9 @@ await runPromise(
 
             assert.deepEqual(await ids(), ["kitchen", "grown", "future"]);
 
-            const extensions = new PiExtensions({ dataDirectory, database });
+            const packages = new PluginPackages({ dataDirectory, database });
             const listed = async () =>
-              (await extensions.catalog()).plugins?.find((item) => item.id === "kitchen");
+              (await packages.catalog()).plugins?.find((item) => item.id === "kitchen");
 
             assert.equal((await listed())?.enabled, false);
 
@@ -217,7 +201,6 @@ await runPromise(
 
             const next = await folder("kitchen-next", {
               chef: { ...chef, daemon: "dist/daemon.js", app: undefined },
-              pi: { extensions: [] },
             });
 
             await writeFile(
@@ -231,7 +214,7 @@ await runPromise(
               version: "1.0.0",
               nextVersion: "1.0.0",
               problem: null,
-              addedParts: ["daemon", "pi"],
+              addedParts: ["daemon"],
               removedParts: ["app"],
               addedOverrides: ["daemon:a/b#cook"],
               removedOverrides: [],
@@ -264,7 +247,7 @@ await runPromise(
             assert.equal(accepted?.newParts, undefined);
             assert.equal(accepted?.digest, digest);
 
-            const removed = await extensions.remove(kitchen);
+            const removed = await packages.remove(kitchen);
 
             assert.ok(removed.plugins?.every((item) => item.id !== "kitchen"));
 
@@ -286,7 +269,7 @@ await runPromise(
               [[true, true, firstRoot]],
             );
 
-            const withBundled = new PiExtensions({
+            const withBundled = new PluginPackages({
               dataDirectory,
               database,
               plugins: shipped("chef-1"),

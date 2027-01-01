@@ -5,23 +5,19 @@ import { ProviderLogo } from "../../src/ui/provider-logo";
 const meta = {
   title: "UI/Provider logo",
   component: ProviderLogo,
-  args: { provider: "anthropic" },
+  args: { provider: "claude" },
 } satisfies Meta<typeof ProviderLogo>;
 
 export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-export const Anthropic: Story = {};
+export const ClaudeCode: Story = {};
 
-export const OpenAI: Story = { args: { provider: "openai-codex" } };
+export const Codex: Story = { args: { provider: "codex" } };
 
-export const Google: Story = { args: { provider: "google" } };
+export const Antigravity: Story = { args: { provider: "antigravity" } };
 
-export const Copilot: Story = { args: { provider: "github-copilot" } };
+export const OpenCode: Story = { args: { provider: "opencode" } };
 
-export const Mistral: Story = { args: { provider: "mistral" } };
-
-export const OpenRouter: Story = { args: { provider: "openrouter" } };
-
-export const Unknown: Story = { args: { provider: "ollama", size: 32 } };
+export const Unknown: Story = { args: { provider: "house-model", size: 32 } };

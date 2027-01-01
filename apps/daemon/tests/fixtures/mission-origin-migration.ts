@@ -8,6 +8,7 @@ import Sqlite from "better-sqlite3";
 import { Effect } from "effect";
 
 import { attempt, runPromise } from "../../src/shared/errors";
+import { restoreVersion31 } from "./version-31";
 
 const parentId = "6b7c8d9e-0f1a-4b2c-8d3e-4f5a6b7c8d9e";
 const childId = "7c8d9e0f-1a2b-4c3d-8e4f-5a6b7c8d9e0f";
@@ -31,6 +32,8 @@ const exercise = (filename: string) =>
     assert.ok(inspect(filename).columns.includes("started_from_bot_id"));
 
     const version22 = new Sqlite(filename);
+
+    restoreVersion31(version22);
 
     version22.exec(`ALTER TABLE missions DROP COLUMN started_from_mission_id;
       ALTER TABLE missions DROP COLUMN started_from_bot_id;

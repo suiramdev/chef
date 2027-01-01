@@ -410,8 +410,8 @@ export const analyticsPage = (chef: ChefApp) =>
             <Breakdown spending={spending} />
             <NiceToKnow chef={chef} spending={spending} />
             <p className="note pretty">
-              Estimates reported by Pi at API prices, not your provider bill. Rephrases made before
-              this page existed aren’t included.
+              Estimates at API prices, not your provider bill. Rephrases made before this page
+              existed aren’t included.
             </p>
           </>
         )}

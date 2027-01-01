@@ -51,7 +51,7 @@ function forgeIcon({ kind, state, draft }: ForgeItem): { icon: IconName; tone: k
 }
 
 function mediaOf(target: MentionTarget, kind: MentionKind, snapshot: Snapshot | null): ReactNode {
-  if (target.type === "pi") return null;
+  if (target.type === "assistant") return null;
   if (target.type === "forge-item") return <Icon size={17} {...forgeIcon(target)} />;
 
   if (target.type === "bot") {

@@ -7,7 +7,7 @@ import type { Locator, Page } from "playwright";
 
 import { openFooterLink } from "./desktop-fixture";
 import { openMissionTool } from "./mission-sidebar";
-import { withPiDesktop } from "./pi-fixture";
+import { withModelDesktop } from "./model-fixture";
 import { remoteProject, standaloneServer, startRemoteMission } from "./server-fixture";
 
 const screenshots = process.env.CHEF_E2E_SCREENSHOT_DIR;
@@ -81,8 +81,8 @@ async function capture(desktop: { screenshot(destination: string): Promise<void>
 test("the desktop app uses a second server over TCP next to This computer: add, use, offline, off, rename and remove", async () => {
   test.setTimeout(240_000);
 
-  await withPiDesktop(async (desktop, pi) => {
-    const server = await standaloneServer(path.join(desktop.directory, "server"), pi.server);
+  await withModelDesktop(async (desktop, fixture) => {
+    const server = await standaloneServer(path.join(desktop.directory, "server"), fixture.server);
 
     const use = async () => {
       await server.start();
@@ -95,7 +95,7 @@ test("the desktop app uses a second server over TCP next to This computer: add, 
         larder,
       );
 
-      const { window } = await pi.launch();
+      const { window } = await fixture.launch();
 
       await window.emulateMedia({ reducedMotion: "reduce" });
       await desktop.resize(1280, 800);

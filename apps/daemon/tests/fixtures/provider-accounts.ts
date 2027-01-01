@@ -5,199 +5,121 @@ import path from "node:path";
 
 import { openDatabase, type Database } from "@chef/database";
 import { defaultModelFallbacks, type ModelFallbacks } from "@chef/domain";
-import {
-  fauxAssistantMessage,
-  fauxProvider,
-  type AssistantMessage,
-  type FauxResponseFactory,
-  type Provider,
-} from "@earendil-works/pi-ai";
-import SQLite from "better-sqlite3";
+import { Effect, Option, Stream } from "effect";
 
 import type { ProviderLoginRequest } from "../../src/agents/account-logins";
-import { piProviders } from "../../src/engines/pi/providers";
-import { PiRuntime } from "../../src/engines/pi/runtime";
+import { cliAgent } from "../../src/engines/adapter/agents";
+import { AdapterRuntime } from "../../src/engines/adapter/runtime";
+import { openAdapterSession } from "../../src/engines/adapter/session";
+import { quotaWindows } from "../../src/engines/adapter/usage";
 import { SecretStore } from "../../src/shared/secrets";
+import { isolate } from "../controlled-agent";
+import { type AssistantMessage, assistantMessage, startFakeAgent } from "../fake-agent/model";
 
 const directory = await realpath(await mkdtemp(path.join(tmpdir(), "chef-provider-accounts-")));
 
-for (const key of Object.keys(process.env))
-  if (/^(ANTHROPIC_|OPENAI_|PI_|AWS_|GOOGLE_|AZURE_)|API_KEY|TOKEN/i.test(key))
-    delete process.env[key];
-
-process.env.HOME = directory;
+await isolate(directory);
 
 const dataDirectory = path.join(directory, "data");
 
 await mkdir(dataDirectory, { mode: 0o700 });
 
 const filename = path.join(dataDirectory, "chef.sqlite");
-
 const calls: string[] = [];
-const spent = new Map<string, string>();
-const plan = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
-const billed = { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 };
+const prompts: string[] = [];
+const spent = new Map<string, AssistantMessage>();
+const openCode = cliAgent("opencode")!;
 
-let cellarHeaders: Record<string, string> = {};
+const minutes = (count: number) => new Date(Date.now() + count * 60_000).toISOString();
 
-const cellar = (): Provider => {
-  const { auth: _, ...provider } = fake("cellar", plan);
+const usedUp = (resetsAt?: string) =>
+  assistantMessage([], {
+    stopReason: "error",
+    errorMessage: "You have hit your usage limit.",
+    ...(resetsAt ? { resetsAt } : undefined),
+  });
 
-  return {
-    ...provider,
-    name: "Cellar",
-    auth: { apiKey: { name: "key", resolve: async () => ({ auth: { apiKey: "cellar" } }) } },
-    streamSimple: (model, context, options) =>
-      provider.streamSimple(model, context, {
-        ...options,
-        onResponse: async (response, target) =>
-          options?.onResponse?.({ ...response, headers: cellarHeaders }, target),
-      }),
-  };
-};
+const environment = {
+  ...process.env,
+  ...(await startFakeAgent(
+    path.join(directory, "agent"),
+    [{ id: "m" }, { id: "spare" }],
+    (context, options, _state, model) => {
+      const key = options.apiKey ?? "the subscription";
 
-const fake = (id: string, cost: typeof plan): Provider => {
-  const faux = fauxProvider({ provider: id, models: [{ id: "m", name: `${id} model`, cost }] });
+      calls.push(`${model.id}:${key}`);
+      prompts.push(JSON.stringify(context.messages));
 
-  faux.setResponses(
-    Array.from({ length: 60 }, () => (...[, options]: Parameters<FauxResponseFactory>) => {
-      const key = options?.apiKey ?? "none";
-      const refusal = spent.get(key);
-
-      calls.push(key);
-
-      return refusal
-        ? fauxAssistantMessage([], { stopReason: "error", errorMessage: refusal })
-        : fauxAssistantMessage(`answered by ${key}`);
-    }),
-  );
-
-  return {
-    ...faux.provider,
-    name: id === "pantry" ? "Pantry" : "Larder",
-    auth: {
-      apiKey: {
-        name: "key",
-        login: async (interaction) => ({
-          type: "api_key",
-          key: await interaction.prompt({ type: "secret", message: "Key" }),
-        }),
-        resolve: async ({ credential }) =>
-          credential?.key ? { auth: { apiKey: credential.key } } : undefined,
-      },
+      return spent.get(`${model.id}:${key}`) ?? spent.get(key) ?? assistantMessage(`by ${key}`);
     },
-  };
+  )),
 };
 
 const runtimeFor = (database: Database) =>
-  new PiRuntime({
+  new AdapterRuntime({
     dataDirectory,
     database,
+    environment: () => environment,
     secrets: new SecretStore({
       directory: dataDirectory,
       backend: "file",
       hasSealedSecrets: () => database.hasSealedSecrets(),
     }),
-    nativeProviders: [fake("pantry", plan), fake("larder", billed), cellar()],
   });
 
-try {
-  let database = await openDatabase(filename);
+const check = async () => {
+  const database = await openDatabase(filename);
   const agentAccountId = (await database.snapshot()).agentAccounts[0]!.id;
-  let pi = runtimeFor(database);
-
-  await pi.credentials(agentAccountId).modify("pantry", async () => ({
-    type: "api_key",
-    key: "pantry-key-number-one",
-  }));
-
-  const [migrating] = await database.providerAccounts(agentAccountId);
-
-  assert.equal(migrating?.hint, "-one");
-  await database.close();
-
-  const legacy = await new SecretStore({
-    directory: dataDirectory,
-    backend: "file",
-    hasSealedSecrets: async () => true,
-  }).seal(
-    JSON.stringify({ type: "api_key", key: "legacy-key-number-one" }),
-    `pi-credential:${agentAccountId}:pantry`,
-  );
-
-  const raw = new SQLite(filename);
-  raw.exec(`DROP TABLE pi_credentials;
-    CREATE TABLE pi_credentials (
-      agent_account_id TEXT NOT NULL REFERENCES agent_accounts(id) ON DELETE CASCADE,
-      provider_id TEXT NOT NULL,
-      type TEXT NOT NULL CHECK (type IN ('api_key', 'oauth')),
-      sealed TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      PRIMARY KEY (agent_account_id, provider_id)
-    );
-    ALTER TABLE agent_account_settings DROP COLUMN fallbacks;
-    PRAGMA user_version = 28;`);
-
-  raw
-    .prepare("INSERT INTO pi_credentials VALUES (?, 'pantry', 'api_key', ?, '2026-01-01')")
-    .run(agentAccountId, legacy);
-
-  raw.close();
-
-  database = await openDatabase(filename);
-  pi = runtimeFor(database);
-
-  assert.deepEqual(await pi.credentials(agentAccountId).read("pantry"), {
-    type: "api_key",
-    key: "legacy-key-number-one",
-  });
+  const runtime = runtimeFor(database);
+  const account = runtime.account(agentAccountId);
 
   const { AgentAccountManager } = await import("../../src/agents/accounts");
   const { AgentAccountLogins } = await import("../../src/agents/account-logins");
-  const manager = new AgentAccountManager(database, dataDirectory, pi);
+  const manager = new AgentAccountManager(database, dataDirectory, runtime);
   const settled: Array<() => void> = [];
+  let answers: string[] = [];
+
   const logins: InstanceType<typeof AgentAccountLogins> = new AgentAccountLogins(
     manager,
     (login) => {
       const prompt = login.provider?.prompt;
 
-      if (prompt) queueMicrotask(() => logins.answer(agentAccountId, prompt.id, answer));
+      if (prompt)
+        queueMicrotask(() => logins.answer(agentAccountId, prompt.id, answers.shift() ?? ""));
+
       if (login.status !== "waiting") for (const done of settled.splice(0)) done();
     },
   );
 
-  let answer = "";
-
-  const add = async (
-    providerId: string,
-    key: string,
-    account: NonNullable<ProviderLoginRequest["account"]>,
-  ) => {
-    answer = key;
+  const add = async (key: string, chosen: NonNullable<ProviderLoginRequest["account"]>) => {
+    answers = ["OPENROUTER_API_KEY", key];
     const done = new Promise<void>((resolve) => settled.push(resolve));
 
-    await logins.start(agentAccountId, { providerId, method: "api_key", account });
+    await logins.start(agentAccountId, {
+      providerId: "opencode",
+      method: "api_key",
+      account: chosen,
+    });
+
     await done;
   };
 
-  const accountsOf = async (providerId: string) =>
-    (await manager.providers(agentAccountId)).providers.find(({ id }) => id === providerId)!
+  const accountsOf = async () =>
+    (await manager.providers(agentAccountId)).providers.find(({ id }) => id === "opencode")!
       .accounts!;
 
-  await add("pantry", "pantry-key-number-two", { type: "new", name: "Work" });
-  await add("larder", "larder-key-number-one", { type: "new", name: "Company key" });
+  const states = async () =>
+    (await accountsOf()).map(({ name, hint, state }) => ({ name, hint, state }));
 
-  assert.deepEqual(
-    (await accountsOf("pantry")).map(({ name, hint, state }) => ({ name, hint, state })),
-    [
-      { name: "Account 1", hint: null, state: "ready" },
-      { name: "Work", hint: "-two", state: "ready" },
-    ],
-  );
+  await add("pantry-key-number-one", { type: "new", name: "First" });
+  await add("pantry-key-number-two", { type: "new", name: "Work" });
+  assert.deepEqual(await states(), [
+    { name: "First", hint: "-one", state: "ready" },
+    { name: "Work", hint: "-two", state: "ready" },
+  ]);
 
-  const account = pi.account(agentAccountId);
-  const runtime = await account.models();
-  const model = runtime.getModel("pantry", "m")!;
+  await manager.models(agentAccountId, AbortSignal.timeout(20_000));
+
   const fallbacks = (change: Partial<ModelFallbacks>) =>
     manager.setFallbacks(agentAccountId, { ...defaultModelFallbacks, ...change });
 
@@ -205,177 +127,184 @@ try {
   const questions: string[] = [];
   let spend = false;
 
-  const attach = (sessionId: string) =>
-    account.attachRun(sessionId, {
-      notify: (text) => notices.push(text),
-      ask: async (question, options) => {
-        questions.push(question);
-
-        return spend ? options[0] : options[1];
-      },
-    });
-
-  const ask = async (sessionId?: string, signal?: AbortSignal) => {
+  const ask = async (
+    turns: ReadonlyArray<string> = ["hi"],
+    signal = new AbortController().signal,
+    tools?: ReadonlyArray<string>,
+  ) => {
     calls.length = 0;
-    const message: AssistantMessage = await runtime
-      .streamSimple(
-        model,
-        { messages: [{ role: "user", content: "hi", timestamp: 0 }] },
-        { sessionId, signal },
-      )
-      .result();
 
-    const [block] = message.content;
+    return Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const session = yield* openAdapterSession({
+            runtime: account,
+            environment,
+            workspace: { cwd: directory },
+            options: { model: "opencode/m", effort: null },
+            resume: Option.none(),
+            ...(tools ? { tools } : undefined),
+          });
 
-    return block?.type === "text" ? block.text : (message.errorMessage ?? message.stopReason);
+          let said = "";
+
+          signal.addEventListener("abort", () =>
+            Effect.runFork(session.interrupt(new Error("Stopped."))),
+          );
+
+          for (const prompt of turns) {
+            said = "";
+            yield* session.startTurn({ prompt });
+            yield* Stream.runForEach(session.events, (event) => {
+              if (event.type === "message.delta") said += event.text;
+              if (event.type === "notice") notices.push(event.text);
+
+              if (event.type !== "approval.requested") return Effect.void;
+
+              const [question] = event.request.questions ?? [];
+
+              assert.ok(question, "Chef only asks before it spends.");
+              questions.push(question.question);
+
+              return session.respond(
+                event.requestId,
+                Effect.succeed({
+                  decision: "allow" as const,
+                  answers: { [question.question]: question.options[spend ? 0 : 1]!.label },
+                }),
+              );
+            });
+          }
+
+          return said;
+        }),
+      ),
+    ).catch((cause: unknown) => String(cause instanceof Error ? (cause.cause ?? cause) : cause));
   };
 
-  assert.equal(await ask(), "answered by legacy-key-number-one");
+  assert.equal(await ask(), "by pantry-key-number-one");
 
-  spent.set("legacy-key-number-one", "429 You have hit your usage limit. Try again in 90 min.");
-  let detach = attach("s1");
+  spent.set("pantry-key-number-one", usedUp(minutes(90)));
+  assert.equal(await ask(["hi", "again"]), "by pantry-key-number-two");
+  assert.deepEqual(
+    calls,
+    ["m:pantry-key-number-one", "m:pantry-key-number-two", "m:pantry-key-number-two"],
+    "A used-up account isn't tried again.",
+  );
 
-  assert.equal(await ask("s1"), "answered by pantry-key-number-two");
-  assert.deepEqual(calls, ["legacy-key-number-one", "pantry-key-number-two"]);
-  assert.match(notices[0]!, /^Account 1 \(Pantry\) is used up until .* continues with Work/);
-  assert.equal(await ask("s1"), "answered by pantry-key-number-two");
-  assert.deepEqual(calls, ["pantry-key-number-two"], "A used-up account isn't tried again.");
+  assert.match(notices[0]!, /^First \(OpenCode\) is used up until .* continues with Work/);
   assert.equal(notices.length, 1, "A switch is announced once.");
   assert.deepEqual(
-    (await accountsOf("pantry")).map(({ state }) => state),
+    (await accountsOf()).map(({ state }) => state),
     ["used-up", "ready"],
   );
 
-  spent.set("pantry-key-number-two", "usage limit reached. Try again in 100 min");
-  await fallbacks({ models: [{ model: "larder/m", effort: null }] });
-  assert.match(await ask(), /used up/, "Without a user to ask, Chef never spends.");
-  assert.equal(calls.includes("larder-key-number-one"), false);
-
-  detach();
-  spend = true;
-  detach = attach("s2");
-  assert.equal(await ask("s2"), "answered by larder-key-number-one");
-  assert.match(questions[0]!, /Company key \(Larder\) is billed per use/);
-  assert.equal(await ask("s2"), "answered by larder-key-number-one");
-  assert.equal(questions.length, 1, "One yes covers the conversation.");
-  detach();
-
-  spend = false;
-  detach = attach("s3");
-  notices.length = 0;
-  const stop = new AbortController();
-  const waiting = ask("s3", stop.signal);
-
-  while (notices.length === 0) await new Promise((resolve) => setImmediate(resolve));
-
-  assert.match(notices[0]!, /^Everything is used up\. Chef continues at .* Account 1/);
-  const third = accountsOf("pantry").then(([, work]) => work!);
-  spent.delete("pantry-key-number-two");
-  await add("pantry", "pantry-key-number-two", { type: "existing", id: (await third).id });
-  assert.equal(
-    await waiting,
-    "answered by pantry-key-number-two",
-    "A waiting request resumes as soon as an account works again.",
+  spent.set(
+    "m:pantry-key-number-two",
+    assistantMessage([], {
+      stopReason: "error",
+      errorMessage: "500 internal server error",
+    }),
   );
 
-  spent.set("pantry-key-number-two", "usage limit reached. Try again in 100 min");
-  notices.length = 0;
-  const stopped = ask("s3", stop.signal);
+  assert.match(await ask(), /500 internal server error/, "Other errors stay the agent's own.");
+  spent.delete("m:pantry-key-number-two");
 
-  while (notices.length === 0) await new Promise((resolve) => setImmediate(resolve));
+  spent.set("pantry-key-number-two", usedUp(minutes(100)));
+  notices.length = 0;
+  const waiting = ask();
+
+  while (notices.length < 1) await new Promise((resolve) => setImmediate(resolve));
+
+  assert.match(notices[0]!, /^Everything is used up\. Chef continues at .* First/);
+  const [first, second] = await accountsOf();
+  spent.delete("pantry-key-number-two");
+  await add("pantry-key-number-two", { type: "existing", id: second!.id });
+  assert.equal(
+    await waiting,
+    "by pantry-key-number-two",
+    "A waiting turn resumes as soon as an account works again.",
+  );
+
+  spent.set("pantry-key-number-two", usedUp(minutes(100)));
+  notices.length = 0;
+  const stop = new AbortController();
+  const stopped = ask(["hi"], stop.signal);
+
+  while (notices.length < 1) await new Promise((resolve) => setImmediate(resolve));
 
   stop.abort();
-  assert.match(await stopped, /abort/i, "Stop ends the wait.");
-  detach();
-
-  await fallbacks({ billedLast: false, models: [{ model: "larder/m", effort: null }] });
-  assert.equal(await ask(), "answered by larder-key-number-one");
-  await fallbacks({ switchModels: false, models: [{ model: "larder/m", effort: null }] });
-  assert.match(await ask(), /used up/);
+  assert.match(await stopped, /stopped/i, "Stop ends the wait.");
+  assert.match(await ask(["hi"], undefined, []), /used up|limit/, "A background run never waits.");
 
   spent.clear();
-  const [first, second] = await accountsOf("pantry");
-
-  await add("pantry", "pantry-key-number-six", { type: "existing", id: first!.id });
-  await manager.orderProviderAccounts(agentAccountId, "pantry", [second!.id, first!.id]);
-  await add("pantry", "pantry-key-number-two", { type: "existing", id: second!.id });
-  assert.equal(await ask(), "answered by pantry-key-number-two");
+  await add("pantry-key-number-six", { type: "existing", id: first!.id });
+  await add("pantry-key-number-two", { type: "existing", id: second!.id });
+  await manager.orderProviderAccounts(agentAccountId, "opencode", [second!.id, first!.id]);
+  assert.equal(await ask(), "by pantry-key-number-two");
   await manager.updateProviderAccount(agentAccountId, second!.id, { paused: true, name: "Office" });
-  assert.equal(await ask(), "answered by pantry-key-number-six");
+  assert.equal(await ask(), "by pantry-key-number-six");
   assert.deepEqual(
-    (await accountsOf("pantry")).map(({ name, state }) => ({ name, state })),
+    (await accountsOf()).map(({ name, state }) => ({ name, state })),
     [
       { name: "Office", state: "paused" },
-      { name: "Account 1", state: "ready" },
+      { name: "First", state: "ready" },
     ],
   );
 
   await assert.rejects(
-    manager.orderProviderAccounts(agentAccountId, "pantry", [first!.id]),
+    manager.orderProviderAccounts(agentAccountId, "opencode", [first!.id]),
     /have changed/,
   );
 
-  spent.set("pantry-key-number-six", "500 internal server error");
-  assert.equal(await ask(), "500 internal server error", "Other errors stay the provider's own.");
-  spent.clear();
-
-  await manager.signOutProvider(agentAccountId, "pantry", first!.id);
   await manager.updateProviderAccount(agentAccountId, second!.id, { paused: false });
-  assert.equal(await ask(), "answered by pantry-key-number-two");
-
-  spent.set("pantry-key-number-two", "usage limit reached. Try again in 8 h");
-  detach = attach("s4");
-  notices.length = 0;
-  assert.match(await ask("s4"), /^Office \(Pantry\) reached its plan's limit\. Resets .*\d/);
-  assert.match(notices[0]!, /^Office \(Pantry\) reached its plan's limit/);
-  detach();
-
-  const usageOf = async (providerId: string) =>
-    (await piProviders(pi.account(agentAccountId))).find(({ id }) => id === providerId)?.usage;
-
-  const askCellar = async () => {
-    const message = await runtime
-      .streamSimple(runtime.getModel("cellar", "m")!, {
-        messages: [{ role: "user", content: "hi", timestamp: 0 }],
-      })
-      .result();
-
-    return message.errorMessage ?? message.stopReason;
-  };
-
-  assert.equal(await usageOf("cellar"), null, "A provider that reports no limits has none.");
-  const reset = Math.floor(Date.now() / 1000) + 3600;
-
-  cellarHeaders = {
-    "anthropic-ratelimit-unified-5h-status": "allowed_warning",
-    "anthropic-ratelimit-unified-5h-reset": String(reset),
-  };
-
-  assert.equal(await askCellar(), "stop");
-  cellarHeaders = {
-    "anthropic-ratelimit-unified-7d-utilization": "1",
-    "anthropic-ratelimit-unified-7d-status": "rejected",
-    "anthropic-ratelimit-unified-7d-reset": String(reset + 90_000),
-  };
-
-  spent.set("cellar", "Claude AI usage limit reached");
-  assert.match(await askCellar(), /^Cellar reached its weekly limit\. Resets /);
-
-  await database.close();
-  database = await openDatabase(filename);
-  pi = runtimeFor(database);
-  assert.deepEqual(
-    (await usageOf("cellar"))?.windows,
-    [
-      { label: "5-hour", usedPercent: null, resetsAt: reset * 1000, status: "warning" },
-      { label: "Weekly", usedPercent: 100, resetsAt: (reset + 90_000) * 1000, status: "reached" },
-    ],
-    "The last known limits survive a restart, one window at a time.",
+  const plan = await account.profiles.save(
+    openCode,
+    { name: "Plan" },
+    { type: "oauth", directory: null },
   );
 
+  const resets = quotaWindows([]);
+
+  assert.deepEqual(resets, [], "An agent that reports no limits has none.");
+  spent.set("the subscription", usedUp(minutes(90)));
+  questions.length = 0;
+  assert.match(await ask(), /used up/, "Saying no never spends.");
+  assert.deepEqual(calls, ["m:the subscription"], "A plan goes before a billed key.");
+  assert.match(questions[0]!, /Office \(OpenCode\) is billed per use/);
+
+  spend = true;
+  questions.length = 0;
+  assert.equal(await ask(["hi", "again"]), "by pantry-key-number-two");
+  assert.equal(questions.length, 1, "One yes covers the conversation.");
+  spend = false;
+  assert.match(await ask(["hi"], undefined, []), /used up|limit|spend/);
+
+  await manager.signOutProvider(agentAccountId, "opencode", plan);
+  await fallbacks({ models: [{ model: "opencode/spare", effort: null }] });
+  spent.clear();
+  spent.set("m:pantry-key-number-two", usedUp());
+  spent.set("m:pantry-key-number-six", usedUp());
+  await fallbacks({ switchModels: false, models: [{ model: "opencode/spare", effort: null }] });
+  assert.match(await ask(["hi"], undefined, []), /used up|limit/);
+  assert.ok(!calls.some((call) => call.startsWith("spare")), "Model fallbacks can be turned off.");
+
   await database.close();
+  const reopened = await openDatabase(filename);
+
+  assert.deepEqual(
+    (await runtimeFor(reopened).account(agentAccountId).providerAccounts.all()).map(
+      ({ name }) => name,
+    ),
+    ["Office", "First"],
+    "Accounts survive a restart.",
+  );
+
+  await reopened.close();
 
   console.log(JSON.stringify({ accounts: "switch" }));
-} finally {
+};
+
+await check().finally(async () => {
   await rm(directory, { recursive: true, force: true });
-}
+});

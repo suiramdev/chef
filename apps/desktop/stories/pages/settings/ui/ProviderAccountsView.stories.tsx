@@ -32,14 +32,14 @@ const meta = {
     children: (
       <>
         <ProviderGroup
-          providerId="anthropic"
-          name="Anthropic"
+          providerId="claude"
+          name="Claude Code"
           accounts={2}
           source="Configured"
           onAdd={addAnother}
         >
           <SortableList
-            aria-label="Anthropic accounts"
+            aria-label="Claude Code accounts"
             ids={["Personal", "Work"]}
             itemLabel={(name) => name}
             onReorder={async () => {}}
@@ -66,10 +66,10 @@ const meta = {
           </SortableList>
         </ProviderGroup>
         <ProviderGroup
-          providerId="openai"
-          name="OpenAI"
+          providerId="codex"
+          name="Codex"
           accounts={0}
-          source="OPENAI_API_KEY"
+          source="Configured"
           onAdd={fn()}
         />
       </>
@@ -85,7 +85,7 @@ export const TwoProviders: Story = {
   play: async ({ args, canvas }) => {
     await userEvent.click(canvas.getByRole("button", { name: "Refresh usage" }));
     await expect(args.onRefresh).toHaveBeenCalledOnce();
-    await userEvent.click(canvas.getByRole("button", { name: "Add another Anthropic account" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Add another Claude Code account" }));
     await expect(addAnother).toHaveBeenCalledOnce();
     await userEvent.click(canvas.getByRole("button", { name: "More actions for Work" }));
     await expect(await screen.findByRole("menuitem", { name: "Use first" })).toBeInTheDocument();
@@ -101,7 +101,7 @@ export const SetOutsideChef: Story = {
     children: (
       <ProviderGroup
         providerId="claude"
-        name="Claude"
+        name="Claude Code"
         accounts={0}
         source="Configured"
         usage={usage}
@@ -117,7 +117,7 @@ export const SetOutsideChef: Story = {
 export const NeedsAttention: Story = {
   args: {
     children: (
-      <ProviderGroup providerId="openai" name="OpenAI" accounts={2} source="Configured">
+      <ProviderGroup providerId="codex" name="Codex" accounts={2} source="Configured">
         <AccountRowView
           handle={null}
           position={1}

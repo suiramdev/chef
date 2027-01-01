@@ -41,7 +41,7 @@ if (process.env.SKILLS_FIXTURE_LOG)
     })}\n`,
   );
 
-if (rest.includes("--agent") && agent !== "pi") {
+if (rest.includes("--agent") && agent !== "codex") {
   console.error(`unsupported agent in this fixture: ${agent}`);
   process.exit(2);
 }

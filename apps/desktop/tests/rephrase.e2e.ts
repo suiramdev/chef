@@ -4,8 +4,8 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 
 import { openFooterLink } from "./desktop-fixture";
-import { fixtureGenerations, withPiDesktop } from "./pi-fixture";
-import { firstUserText, images } from "./pi-model-server";
+import { fixtureGenerations, withModelDesktop } from "./model-fixture";
+import { firstUserText, images } from "./model-server";
 
 const pixel = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
@@ -13,16 +13,16 @@ const pixel = Buffer.from(
 );
 
 test("Rephrase rewrites the prompt with its image and mentions, can be stopped and undone, and follows Settings", async () => {
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const repository = path.join(desktop.directory, "frontend");
     execFileSync("git", ["init", "--initial-branch=main", repository]);
 
-    pi.server.generate("rephrase", (sent) => ({
+    fixture.server.generate("rephrase", (sent) => ({
       ...fixtureGenerations.rephrase(sent),
       chunks: [{ hold: "rephrase" }],
     }));
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     const project = await window.evaluate(
       (repositoryPath) =>
@@ -43,7 +43,7 @@ test("Rephrase rewrites the prompt with its image and mentions, can be stopped a
       .locator('[data-slot="composer-mention"]')
       .filter({ hasText: "frontend" });
 
-    await expect(form.getByRole("button", { name: /^Model: Fixture Lab/ })).toBeVisible();
+    await expect(form.getByRole("button", { name: /^Model: OpenCode/ })).toBeVisible();
     await expect(rephrase).toBeDisabled();
 
     await prompt.pressSequentially("tidy the readme in @front");
@@ -73,16 +73,16 @@ test("Rephrase rewrites the prompt with its image and mentions, can be stopped a
 
     await desktop.screenshot(test.info().outputPath("rephrase-glow.png"));
 
-    await pi.server.waiting("rephrase");
+    await fixture.server.waiting("rephrase");
     await stop.press("Escape");
 
     await expect(prompt).not.toHaveAttribute("aria-busy");
     await expect(prompt).toHaveText(original!);
     await expect
-      .poll(() => pi.server.requests.filter((sent) => sent.kind === "rephrase")[0]?.aborted)
+      .poll(() => fixture.server.requests.filter((sent) => sent.kind === "rephrase")[0]?.aborted)
       .toBe(true);
 
-    pi.server.release("rephrase");
+    fixture.server.release("rephrase");
     await form.getByRole("button", { name: "Rephrase prompt", exact: true }).click();
 
     await expect(prompt).toHaveText(
@@ -92,7 +92,7 @@ test("Rephrase rewrites the prompt with its image and mentions, can be stopped a
     await expect(mention).toBeVisible();
     await expect(prompt).toBeFocused();
 
-    const sent = pi.server.requests.findLast((request) => request.kind === "rephrase");
+    const sent = fixture.server.requests.findLast((request) => request.kind === "rephrase");
 
     expect(sent && firstUserText(sent)).toContain("tidy the readme in ⟦1⟧ please");
     expect(sent && images(sent)).toHaveLength(1);
@@ -136,8 +136,8 @@ test("Rephrase rewrites the prompt with its image and mentions, can be stopped a
 });
 
 test("The Rephrase model is chosen with the composer's model picker", async () => {
-  await withPiDesktop(async (desktop, pi) => {
-    const { window } = await pi.launch();
+  await withModelDesktop(async (desktop, fixture) => {
+    const { window } = await fixture.launch();
 
     await window.evaluate(() => {
       location.hash = "/settings/rephrase";
@@ -145,7 +145,7 @@ test("The Rephrase model is chosen with the composer's model picker", async () =
 
     const model = window.getByRole("button", { name: /^Model Model: / });
 
-    await expect(model).toHaveAccessibleName("Model Model: Fixture Lab, Default (Fixture Opus)");
+    await expect(model).toHaveAccessibleName("Model Model: OpenCode, Default (Fixture Opus)");
 
     await model.click();
     await window
@@ -153,7 +153,7 @@ test("The Rephrase model is chosen with the composer's model picker", async () =
       .getByRole("option", { name: "Fixture Opus", exact: true })
       .click();
 
-    await expect(model).toHaveAccessibleName("Model Model: Fixture Lab, Fixture Opus");
+    await expect(model).toHaveAccessibleName("Model Model: OpenCode, Fixture Opus");
 
     await desktop.screenshot(test.info().outputPath("rephrase-model.png"));
   });

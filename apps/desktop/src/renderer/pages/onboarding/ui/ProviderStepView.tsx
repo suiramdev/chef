@@ -3,6 +3,7 @@ import { Skeleton } from "@chef/ui/components/skeleton";
 import { IconCheck } from "@pixilui/icons/react/check";
 import { IconKey } from "@pixilui/icons/react/key";
 import { IconLock } from "@pixilui/icons/react/lock";
+import { IconSearch } from "@pixilui/icons/react/search";
 import type { ReactNode } from "react";
 
 import { SettingsCard, SettingsRow } from "../../../shared/ui/settings-card";
@@ -21,7 +22,7 @@ export function ProviderListView({ children }: { children: ReactNode }) {
 
 export function ProvidersLoadingView() {
   return (
-    <div role="group" aria-busy="true" aria-label="Loading providers">
+    <div role="group" aria-busy="true" aria-label="Looking for coding agents">
       <SettingsCard>
         <SettingsRow title={<Skeleton className="h-4 w-24" />} />
         <SettingsRow title={<Skeleton className="h-4 w-32" />} />
@@ -75,15 +76,29 @@ export function ProviderRowView({
   );
 }
 
-export function OtherProviderRowView({ disabled, onAdd }: { disabled: boolean; onAdd(): void }) {
+export function ApiKeyRowView({ disabled, onAdd }: { disabled: boolean; onAdd(): void }) {
   return (
     <SettingsRow
       icon={<IconKey />}
-      title="Another provider"
-      description="Paste an API key or sign in"
+      title="Use an API key"
+      description="Billed per use, instead of a plan"
     >
       <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={onAdd}>
-        Choose
+        Add key
+      </Button>
+    </SettingsRow>
+  );
+}
+
+export function CheckAgainRowView({ loading, onCheck }: { loading: boolean; onCheck(): void }) {
+  return (
+    <SettingsRow
+      icon={<IconSearch />}
+      title="Just installed one?"
+      description="It can take half a minute to show up here"
+    >
+      <Button type="button" size="sm" variant="outline" loading={loading} onClick={onCheck}>
+        Check again
       </Button>
     </SettingsRow>
   );

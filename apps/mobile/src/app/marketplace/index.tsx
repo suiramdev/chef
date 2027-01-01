@@ -14,7 +14,7 @@ import {
   skillMatches,
   skillsInstall,
 } from "@chef/client-runtime/marketplace-entries";
-import { packageName } from "@chef/client-runtime/pi-package-name";
+import { packageName } from "@chef/client-runtime/plugin-package-name";
 import { router } from "expo-router";
 import { type ReactNode, useState } from "react";
 
@@ -202,14 +202,12 @@ function Market({ environment, snapshot, editable }: ServerPage) {
       }),
       ...unlistedPlugins(plugins, catalog.plugins).map(({ id, plugin, pkg }) => {
         const title = plugin?.name ?? packageName(pkg?.source ?? "");
-        const extensions =
-          plugins?.extensions.filter((extension) => pkg && extension.source === pkg.source) ?? [];
 
         return {
           id,
           title,
           detail: plugin
-            ? [...partsOf(plugin, extensions).map((part) => partNames[part]), plugin.version]
+            ? [...partsOf(plugin).map((part) => partNames[part]), plugin.version]
                 .filter(Boolean)
                 .join(" · ")
             : (pkg?.source ?? ""),

@@ -5,7 +5,6 @@ import path from "node:path";
 
 import { openDatabase, type Database } from "@chef/database";
 import { isThreadUnread, type ThreadEvent } from "@chef/domain";
-import type { FauxResponseStep } from "@earendil-works/pi-ai";
 import Sqlite from "better-sqlite3";
 import { Effect } from "effect";
 
@@ -17,17 +16,18 @@ import {
   bash,
   held,
   isolate,
-  piAccounts,
+  agentAccounts,
   reply,
-  scriptedPi,
+  scriptedAgent,
   terminal,
   Threads,
   type RunStatus,
-} from "../controlled-pi";
+} from "../controlled-agent";
+import type { ModelStep } from "../fake-agent/model";
 import { starterAgents } from "./starter-agents";
 
 const observed =
-  (seen: string[], text: string): FauxResponseStep =>
+  (seen: string[], text: string): ModelStep =>
   (context) => {
     seen.push(JSON.stringify(context));
 
@@ -35,10 +35,10 @@ const observed =
   };
 
 async function daemon(database: Database, dataDirectory: string) {
-  const pi = scriptedPi();
-  const { accounts } = await piAccounts(database, dataDirectory, pi);
+  const agent = scriptedAgent();
+  const { accounts } = await agentAccounts(database, dataDirectory, agent);
 
-  return { pi, threads: new Threads(database, dataDirectory, accounts) };
+  return { agent, threads: new Threads(database, dataDirectory, accounts) };
 }
 
 const message = (botId: string, prompt: string) => ({
@@ -94,10 +94,10 @@ await runPromise(
         assert.ok(dev && reviewer, "Dev and Reviewer are starter agents");
         assert.equal(await database.agentChat(dev.id), null, "no chat before the first message");
 
-        let { pi, threads } = await daemon(database, dataDirectory);
+        let { agent, threads } = await daemon(database, dataDirectory);
         const seen: string[] = [];
 
-        pi.script(observed(seen, "Hi, Dev here."));
+        agent.script(observed(seen, "Hi, Dev here."));
 
         const first = await threads.manager.sendToAgent(message(dev.id, "Hello Dev"));
 
@@ -143,9 +143,9 @@ await runPromise(
 
         database = await openDatabase(filename);
         await database.interruptThreadRuns();
-        ({ pi, threads } = await daemon(database, dataDirectory));
+        ({ agent, threads } = await daemon(database, dataDirectory));
 
-        pi.script(observed(seen, "Still here."));
+        agent.script(observed(seen, "Still here."));
 
         const resumed = await threads.manager.sendToAgent(message(dev.id, "Are you still there?"));
 
@@ -175,7 +175,7 @@ await runPromise(
         assert.ok(older.events.every((event) => event.sequence < lastRunStart));
 
         await database.setThreadSettings({ approvalMode: "ask" });
-        pi.script(act(bash("chat-setting", "ls")), reply("Listed under the setting."));
+        agent.script(act(bash("chat-setting", "ls")), reply("Listed under the setting."));
 
         const following = threads.events.length;
 
@@ -192,7 +192,7 @@ await runPromise(
 
         await database.setThreadSettings({ approvalMode: "auto" });
         await new Bots(database).update(dev.id, { approvalMode: "ask" });
-        pi.script(act(bash("chat-lists", "ls")), reply("Listed."));
+        agent.script(act(bash("chat-lists", "ls")), reply("Listed."));
 
         const listing = threads.events.length;
 
@@ -211,7 +211,7 @@ await runPromise(
         const hold = held();
         const stopping = threads.events.length;
 
-        pi.script(hold.step);
+        agent.script(hold.step);
         await threads.manager.sendToAgent(message(dev.id, "Think for a long time"));
         await hold.reached;
 
@@ -240,7 +240,7 @@ await runPromise(
         const pantry = projects.find((project) => project.name === "Pantry");
 
         assert.ok(pantry);
-        pi.script(observed(seen, "On it."));
+        agent.script(observed(seen, "On it."));
 
         const mentioning = threads.events.length;
         const mentioned = "Ask @Reviewer about @Pantry";
@@ -273,7 +273,7 @@ await runPromise(
           /A mentioned Project no longer exists/,
         );
 
-        pi.script(reply("Reviewer here."));
+        agent.script(reply("Reviewer here."));
         const reviewed = await threads.manager.sendToAgent(message(reviewer.id, "Hello Reviewer"));
 
         assert.notEqual(reviewed.threadId, first.threadId, "each agent has a chat of its own");
@@ -370,7 +370,7 @@ await runPromise(
           /no longer exists/,
         );
 
-        assert.equal(pi.unanswered(), 0);
+        assert.equal(agent.unanswered(), 0);
         assert.deepEqual(threads.failures, []);
 
         await threads.manager.close();

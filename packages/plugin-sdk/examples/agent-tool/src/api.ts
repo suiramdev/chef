@@ -8,7 +8,6 @@ export interface Decision {
 
 export interface DecisionsApi extends PluginApi {
   methods: {
-    record: (decision: { text: string; reason: string }) => number;
     list: () => ReadonlyArray<Decision>;
   };
   events: { recorded: Decision };

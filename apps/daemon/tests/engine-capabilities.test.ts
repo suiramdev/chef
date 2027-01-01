@@ -7,37 +7,37 @@ import { SnapshotAgentAccount } from "@chef/protocol";
 import { Schema } from "effect";
 
 import { snapshotAgentAccount } from "../src/agents/accounts";
+import { adapterDriver } from "../src/engines/adapter/driver";
 import { EngineOptionUnsupported, unsupportedEngineOption } from "../src/engines/options";
-import { piDriver } from "../src/engines/pi/driver";
 
 const withoutEffort = {
   displayName: "Fake Engine",
   capabilities: {
-    ...piDriver.capabilities,
-    options: { ...piDriver.capabilities.options, effort: false },
+    ...adapterDriver.capabilities,
+    options: { ...adapterDriver.capabilities.options, effort: false },
   },
 };
 
 describe("engine capabilities", () => {
-  test("a Pi account reaches clients as a valid snapshot account carrying Pi's capabilities", () => {
+  test("an account reaches clients as a valid snapshot account carrying Chef's capabilities", () => {
     const projected = snapshotAgentAccount({
       id: "6f1c5d8e-6d0b-4c1a-9a51-6d1f4c2b9e10",
-      harnessId: "pi",
-      name: "Pi",
+      harnessId: "chef",
+      name: "Chef",
     });
 
     expect(Schema.is(SnapshotAgentAccount)(projected)).toBe(true);
-    expect(projected.capabilities).toEqual(piDriver.capabilities);
+    expect(projected.capabilities).toEqual(adapterDriver.capabilities);
   });
 
   const rows: ReadonlyArray<{
     readonly name: string;
-    readonly driver: Pick<typeof piDriver, "displayName" | "capabilities">;
+    readonly driver: Pick<typeof adapterDriver, "displayName" | "capabilities">;
     readonly effort: EffortLevel | null;
     readonly refused: boolean;
   }> = [
-    { name: "Pi takes an effort level", driver: piDriver, effort: "high", refused: false },
-    { name: "Pi takes the default effort", driver: piDriver, effort: null, refused: false },
+    { name: "Chef takes an effort level", driver: adapterDriver, effort: "high", refused: false },
+    { name: "Chef takes the default effort", driver: adapterDriver, effort: null, refused: false },
     {
       name: "an engine without effort refuses an effort level",
       driver: withoutEffort,

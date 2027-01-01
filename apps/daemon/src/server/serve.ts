@@ -15,9 +15,7 @@ import { Bots } from "../agents/bots";
 import { CredentialVault } from "../agents/credentials";
 import { LiveSessions } from "../agents/live-sessions";
 import type { DaemonConfig } from "../cli/options";
-import { PiExtensions } from "../engines/pi/extensions";
-import { googleClient } from "../engines/pi/google-client";
-import { PiRuntime } from "../engines/pi/runtime";
+import { AdapterRuntime } from "../engines/adapter/runtime";
 import { watchWorkspace } from "../forge/pull-requests";
 import { CommitMessageWriter } from "../generation/commit-message";
 import { CookAssistant } from "../generation/cook-assistant";
@@ -37,7 +35,7 @@ import { missionRefresher } from "../missions/refresh";
 import { checkCommand } from "../plugins/check-command";
 import { DaemonParts } from "../plugins/daemon-parts";
 import { FolderWatch } from "../plugins/folder-watch";
-import { connectPi } from "../plugins/pi-host";
+import { PluginPackages } from "../plugins/packages";
 import { PluginChanges } from "../plugins/plugin-changes";
 import { Plugins } from "../plugins/plugins";
 import { KeepAwake } from "../power/keep-awake";
@@ -183,7 +181,7 @@ export const serve = (
 
     const pluginFolders = new FolderWatch(
       () =>
-        void piExtensions
+        void pluginPackages
           .catalog()
           .catch((cause: unknown) => reportError("plugin_reload_failed", cause)),
     );
@@ -196,21 +194,17 @@ export const serve = (
       pluginChanges,
     );
 
-    yield* attempt(() => connectPi(dataDir, plugins)).pipe(
-      Effect.catch((cause) => Effect.sync(() => reportError("plugin_pi_host_failed", cause))),
-    );
-
-    const piExtensions: PiExtensions = new PiExtensions({
+    const pluginPackages: PluginPackages = new PluginPackages({
       dataDirectory: dataDir,
       database: store,
       plugins,
       pluginChanges,
     });
 
-    void piExtensions
+    void pluginPackages
       .checkForUpdates()
       .catch((cause: unknown) =>
-        log.warn({ action: "pi_package_update_check_failed", error: String(cause) }),
+        log.warn({ action: "plugin_update_check_failed", error: String(cause) }),
       );
 
     const sessions = new LiveSessions({
@@ -287,16 +281,12 @@ export const serve = (
     const accounts = new AgentAccountManager(
       store,
       dataDir,
-      new PiRuntime({
+      new AdapterRuntime({
         dataDirectory: dataDir,
         database: store,
         secrets,
-        googleClient: googleClient(
-          process.env.CHEF_GOOGLE_CLIENT_ID,
-          process.env.CHEF_GOOGLE_CLIENT_SECRET,
-        ),
         mcp: mcpServers,
-        extensions: piExtensions,
+        plugins: daemonParts,
         skills: { home: daemonHome(), states: () => store.skillStates() },
         threadSettings: () => store.threadSettings(),
       }),
@@ -398,7 +388,7 @@ export const serve = (
       terminals,
       mcpServers,
       credentials,
-      piExtensions,
+      pluginPackages,
       plugins,
       daemonParts,
       marketplace,
@@ -565,7 +555,7 @@ export const serve = (
     const shutdown = () => (stopping ??= Effect.runPromise(Scope.close(scope, Exit.void)));
 
     for (const signal of ["SIGINT", "SIGTERM"] as const) {
-      // SAFETY: signal-exit (loaded by Pi's proper-lockfile) re-sends a signal once only its own listeners remain, which would kill the daemon before its finalizers stop Pi's tool processes; a lasting listener keeps the graceful shutdown in charge. A repeated signal while shutting down forces the exit, as a stuck shutdown otherwise needs SIGKILL.
+      // SAFETY: signal-exit re-sends a signal once only its own listeners remain, which would kill the daemon before its finalizers stop the agents it runs; a lasting listener keeps the graceful shutdown in charge. A repeated signal while shutting down forces the exit, as a stuck shutdown otherwise needs SIGKILL.
       process.on(signal, () => {
         if (stopping) process.exit(process.exitCode ?? 1);
 

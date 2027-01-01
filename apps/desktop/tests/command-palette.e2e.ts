@@ -7,14 +7,14 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
 import { missionTitle, openMissionTool } from "./mission-sidebar";
-import { createTeam, withPiDesktop } from "./pi-fixture";
+import { createTeam, withModelDesktop } from "./model-fixture";
 
 const request = (window: Page, command: Command) =>
   window.evaluate((value) => globalThis.window.chef.request(value), command);
 
 test("Ctrl+K finds and opens missions, agents, pages and actions with the keyboard alone", async () => {
   test.setTimeout(150_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const repository = path.join(desktop.directory, "pantry");
 
     await mkdir(repository);
@@ -34,7 +34,7 @@ test("Ctrl+K finds and opens missions, agents, pages and actions with the keyboa
       "Pantry",
     );
 
-    const { window, account } = await pi.launch();
+    const { window, account } = await fixture.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     await createTeam(window);
@@ -48,7 +48,7 @@ test("Ctrl+K finds and opens missions, agents, pages and actions with the keyboa
     const search = async (query: string) => {
       await expect(palette).toHaveCount(0);
 
-      await window.keyboard.press("Control+k");
+      await window.keyboard.press("ControlOrMeta+k");
 
       await expect(field).toBeFocused();
 
@@ -137,7 +137,7 @@ test("Ctrl+K finds and opens missions, agents, pages and actions with the keyboa
     await expect(option("New mission in Pantry")).toBeVisible();
 
     await desktop.screenshot(test.info().outputPath("palette-search.png"));
-    await window.keyboard.press("Control+k");
+    await window.keyboard.press("ControlOrMeta+k");
 
     await expect(palette).toHaveCount(0);
     await expect(prompt).toBeFocused();
@@ -172,7 +172,7 @@ test("Ctrl+K finds and opens missions, agents, pages and actions with the keyboa
     const message = window.getByRole("combobox", { name: "Message", exact: true });
 
     await message.click();
-    await window.keyboard.press("Control+k");
+    await window.keyboard.press("ControlOrMeta+k");
 
     await expect(palette.getByRole("group").first()).toHaveAccessibleName("This mission");
     await expect(selected).toHaveText("Rename");
@@ -188,7 +188,7 @@ test("Ctrl+K finds and opens missions, agents, pages and actions with the keyboa
 
     await expect(name).toBeFocused();
 
-    await window.keyboard.press("Control+k");
+    await window.keyboard.press("ControlOrMeta+k");
 
     await expect(palette).toHaveCount(0);
 
@@ -211,7 +211,7 @@ test("Ctrl+K finds and opens missions, agents, pages and actions with the keyboa
     await expect(palette).toHaveCount(0);
 
     await message.click();
-    await window.keyboard.press("Control+k");
+    await window.keyboard.press("ControlOrMeta+k");
 
     await expect(selected).toHaveText("Rename");
 

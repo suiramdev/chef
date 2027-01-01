@@ -3,53 +3,34 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
 import { withDesktop } from "./desktop-fixture";
-import { startPiModelServer } from "./pi-model-server";
+import { startModelServer } from "./model-server";
 
 const request = (window: Page, command: Command): Promise<Reply> =>
   window.evaluate((value) => globalThis.window.chef.request(value), command);
 
 test("A plan close to its limit warns in the composer, and a run it stops names the limit", async () => {
   test.setTimeout(180_000);
-  const reset = Math.floor(Date.now() / 1000) + 3 * 86_400;
-  const headers: Record<string, string> = {
-    "anthropic-ratelimit-unified-5h-status": "allowed",
-    "anthropic-ratelimit-unified-5h-reset": String(reset),
-    "anthropic-ratelimit-unified-7d-utilization": "0.91",
-    "anthropic-ratelimit-unified-7d-status": "allowed_warning",
-    "anthropic-ratelimit-unified-7d-reset": String(reset),
-  };
+  const resetsAt = new Date(Date.now() + 3 * 86_400_000).toISOString();
 
   let spent = false;
-  const plan = await startPiModelServer({
-    headers,
+  const plan = await startModelServer({
+    quota: () => [
+      { meterId: "5h", label: "5-hour", status: "ok", resetsAt },
+      spent
+        ? { meterId: "week", label: "Weekly", usedPercent: 100, status: "exceeded", resetsAt }
+        : { meterId: "week", label: "Weekly", usedPercent: 91, status: "warning", resetsAt },
+    ],
     respond: () =>
       spent
-        ? {
-            httpFailure: {
-              status: 429,
-              body: JSON.stringify({ error: { message: "This request would exceed your limit." } }),
-              headers: {
-                "anthropic-ratelimit-unified-status": "rejected",
-                "anthropic-ratelimit-unified-reset": String(reset),
-                "anthropic-ratelimit-unified-7d-utilization": "1",
-                "anthropic-ratelimit-unified-7d-status": "rejected",
-                "anthropic-ratelimit-unified-7d-reset": String(reset),
-              },
-            },
-          }
+        ? { httpFailure: { status: 429, body: "This request would exceed your limit.", resetsAt } }
         : { text: "Twelve jars on the shelf." },
   });
 
   await withDesktop(async (desktop) => {
-    await plan.writeModelsJson(desktop.dataDirectory, {
-      provider: "kitchen",
-      name: "Kitchen Plan",
-      apiKey: "sk-kitchen",
-      models: [
-        { id: "chef-large", name: "Chef Large" },
-        { id: "chef-small", name: "Chef Small" },
-      ],
-    });
+    await plan.installAgent(desktop.dataDirectory, [
+      { id: "chef-large", name: "Chef Large" },
+      { id: "chef-small", name: "Chef Small" },
+    ]);
 
     let window = await desktop.launch();
 
@@ -68,7 +49,7 @@ test("A plan close to its limit warns in the composer, and a run it stops names 
       type: "start-mission",
       projectId: created.projectId,
       agentAccountId,
-      model: "kitchen/chef-large",
+      model: "opencode/chef-large",
       effort: null,
       approvalMode: "auto",
       mode: "checkout",
@@ -85,7 +66,7 @@ test("A plan close to its limit warns in the composer, and a run it stops names 
 
     await open(`/missions/${started.missionId}`);
 
-    const warning = window.getByText(/^Kitchen Plan is close to its weekly limit\. Resets /);
+    const warning = window.getByText(/^OpenCode is close to its weekly limit\. Resets /);
 
     await expect(window.getByText("Twelve jars on the shelf.").first()).toBeVisible({
       timeout: 20_000,
@@ -111,8 +92,12 @@ test("A plan close to its limit warns in the composer, and a run it stops names 
     const transcript = window.getByRole("log", { name: "Messages", exact: true });
 
     await expect(
-      transcript.getByText(/^Kitchen Plan reached its weekly limit\. Resets .*\d/).first(),
+      window.getByText(/^OpenCode reached its weekly limit\. Resets .*\d/).first(),
     ).toBeVisible({ timeout: 20_000 });
+
+    await transcript.getByText("Error details", { exact: true }).click();
+
+    await expect(transcript.getByText(/^OpenCode is used up until .*\d/)).toBeVisible();
 
     await expect(
       transcript.getByRole("button", { name: "Choose another model", exact: true }),
@@ -122,7 +107,7 @@ test("A plan close to its limit warns in the composer, and a run it stops names 
 
     await open("/settings/models");
 
-    const accounts = window.getByRole("region", { name: "Kitchen Plan", exact: true });
+    const accounts = window.getByRole("region", { name: "OpenCode", exact: true });
     const weekly = accounts.getByRole("meter", { name: "Weekly quota", exact: true });
     const fiveHours = accounts.getByRole("group", { name: "5-hour quota", exact: true });
 

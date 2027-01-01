@@ -6,13 +6,6 @@ import path from "node:path";
 
 import { openDatabase } from "@chef/database";
 import type { Mission, ThreadEvent } from "@chef/domain";
-import {
-  contentText,
-  fauxToolCall,
-  type AssistantMessage,
-  type Context,
-  type FauxResponseStep,
-} from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 
 import { attempt, runPromise } from "../../src/shared/errors";
@@ -20,31 +13,38 @@ import type { ThreadManager } from "../../src/threads/thread-manager";
 import {
   act,
   createPantry,
-  fauxModel,
+  fakeModel,
   isolate,
-  piAccounts,
+  agentAccounts,
   reply,
   said,
-  scriptedPi,
+  scriptedAgent,
   Threads,
-} from "../controlled-pi";
+} from "../controlled-agent";
+import {
+  contentText,
+  toolCall,
+  type AssistantMessage,
+  type ModelContext,
+  type ModelStep,
+} from "../fake-agent/model";
 
 const spawn = (
   id: string,
   args: { prompt: string; projectId?: string | null; subMission?: boolean },
-) => act(fauxToolCall("create_mission", args, { id }));
+) => act(toolCall("create_mission", args, { id }));
 
-const toolResult = (context: Context, callId: string) => {
+const toolResult = (context: ModelContext, callId: string) => {
   const result = context.messages.find(
     (message) => message.role === "toolResult" && message.toolCallId === callId,
   );
 
-  assert.ok(result?.role === "toolResult", `Pi got no result for ${callId}.`);
+  assert.ok(result?.role === "toolResult", `Chef got no result for ${callId}.`);
 
   return { text: contentText(result.content), isError: result.isError };
 };
 
-const asks = (context: Context, prompt: string) =>
+const asks = (context: ModelContext, prompt: string) =>
   context.messages.some((message) => said(message).includes(prompt));
 
 type MissionStarted = Extract<ThreadEvent, { type: "mission-started" }>;
@@ -70,8 +70,13 @@ await runPromise(
           attempt(async () => {
             const projectId = await database.createProject("Pantry", [repository]);
             const cellarId = await database.createProject("Cellar", []);
-            const pi = scriptedPi();
-            const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
+            const agent = scriptedAgent();
+            const { accounts, agentAccountId } = await agentAccounts(
+              database,
+              dataDirectory,
+              agent,
+            );
+
             const threads = new Threads(database, dataDirectory, accounts, {
               answered: new Set(["ask-spawn", "ask-spawn-denied"]),
             });
@@ -87,7 +92,7 @@ await runPromise(
                 type: "start-mission",
                 projectId,
                 agentAccountId,
-                model: fauxModel,
+                model: fakeModel,
                 effort: "low",
                 effortAuto,
                 approvalMode,
@@ -102,7 +107,7 @@ await runPromise(
             const childReached = Promise.withResolvers<void>();
             let spawnResult: { text: string; isError: boolean } | undefined;
 
-            const route: FauxResponseStep = (context) => {
+            const route: ModelStep = (context) => {
               if (asks(context, childPrompt)) {
                 childReached.resolve();
 
@@ -117,13 +122,13 @@ await runPromise(
               return reply("Started a mission for the hinge.");
             };
 
-            pi.script(route, route, route);
+            agent.script(route, route, route);
 
             parent = await start(threads.manager, "auto", "Split the pantry work.");
             await threads.completed(parent);
             parentEnded.resolve();
 
-            assert.ok(spawnResult, "Pi got the create_mission result.");
+            assert.ok(spawnResult, "Chef got the create_mission result.");
             assert.equal(spawnResult.isError, false, spawnResult.text);
             const returned: { id: string; name: string } = JSON.parse(spawnResult.text);
 
@@ -150,7 +155,7 @@ await runPromise(
                 parentMissionId: parent.id,
                 projectId,
                 agentAccountId,
-                model: fauxModel,
+                model: fakeModel,
                 effort: "low",
                 effortAuto: false,
                 approvalMode: "auto",
@@ -189,7 +194,7 @@ await runPromise(
             const results = new Map<string, { text: string; isError: boolean }>();
             const looseEnded = Promise.withResolvers<void>();
 
-            const routeLoose: FauxResponseStep = (context) => {
+            const routeLoose: ModelStep = (context) => {
               if (asks(context, loosePrompt) || asks(context, cellarPrompt))
                 return looseEnded.promise.then((): AssistantMessage => reply("Listed."));
 
@@ -212,7 +217,7 @@ await runPromise(
               return reply("Done.");
             };
 
-            pi.script(routeLoose, routeLoose, routeLoose, routeLoose, routeLoose, routeLoose);
+            agent.script(routeLoose, routeLoose, routeLoose, routeLoose, routeLoose, routeLoose);
 
             const splitter = await start(threads.manager, "auto", "Split it again.", true);
             await threads.completed(splitter);
@@ -269,7 +274,7 @@ await runPromise(
             // SAFETY: in ask mode create_mission waits for the user, and a denial starts nothing.
             const askPrompt = "Sweep the pantry floor.";
             const askEnded = Promise.withResolvers<void>();
-            const routeAsk: FauxResponseStep = (context) => {
+            const routeAsk: ModelStep = (context) => {
               if (asks(context, askPrompt))
                 return askEnded.promise.then((): AssistantMessage => reply("Swept."));
 
@@ -284,7 +289,7 @@ await runPromise(
               return reply("Asked twice.");
             };
 
-            pi.script(routeAsk, routeAsk, routeAsk, routeAsk);
+            agent.script(routeAsk, routeAsk, routeAsk, routeAsk);
 
             const asking = await start(threads.manager, "ask", "Ask before splitting.");
             const beforeAsk = (await missions()).length;
@@ -309,7 +314,7 @@ await runPromise(
             assert.equal(askChild.approvalMode, "ask");
             assert.equal((await missions()).length, beforeAsk + 1);
             await threads.completed(askChild);
-            assert.equal(pi.unanswered(), 0);
+            assert.equal(agent.unanswered(), 0);
 
             await threads.manager.close();
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),

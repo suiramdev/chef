@@ -12,6 +12,8 @@ import {
   type Page,
 } from "playwright";
 
+import { agentEnvironment } from "./model-server";
+
 export interface DesktopFixture {
   directory: string;
   dataDirectory: string;
@@ -226,7 +228,7 @@ export async function withDesktop(
       launch: async (environment = {}) => {
         const env: Record<string, string> = {};
 
-        // SAFETY: embedded Pi reads model-provider credentials from the environment; a developer's real keys must never configure a provider or reach the network in a test.
+        // SAFETY: the agents Chef starts read model-provider credentials from the environment; a developer's real keys must never configure a provider or reach the network in a test.
         for (const [key, value] of Object.entries(process.env)) {
           if (
             value !== undefined &&
@@ -237,6 +239,7 @@ export async function withDesktop(
             env[key] = value;
         }
 
+        Object.assign(env, agentEnvironment(dataDirectory));
         env.CHEF_DATA_DIR = dataDirectory;
         env.CHEF_SECRET_STORE = "file";
         env.CHEF_CONNECTOR_CATALOG_URL = "http://127.0.0.1:9/catalog.json";

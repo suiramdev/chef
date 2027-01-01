@@ -372,7 +372,7 @@ export class AgentMessenger implements AgentMessageDelivery {
           return {
             threadId,
             missionId: mission.id,
-            peer: mission.ownerBotId ?? `pi:${mission.id}`,
+            peer: mission.ownerBotId ?? `chef:${mission.id}`,
             command,
           };
         },

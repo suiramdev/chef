@@ -1,8 +1,8 @@
 import type { Command, Reply } from "@chef/protocol";
 import { expect, test, type Page } from "@playwright/test";
 
-import { withPiDesktop } from "./pi-fixture";
-import type { PiChunk } from "./pi-model-server";
+import { withModelDesktop } from "./model-fixture";
+import type { ModelChunk } from "./model-server";
 
 function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
@@ -13,9 +13,9 @@ async function startMission(window: Page, prompt: string) {
 
   if (project.type !== "snapshot") throw new Error("Expected a snapshot");
   const projectId = project.snapshot.projects[0]?.id;
-  const account = project.snapshot.agentAccounts.find((item) => item.harnessId === "pi");
+  const account = project.snapshot.agentAccounts.find((item) => item.harnessId === "chef");
 
-  if (!projectId || !account) throw new Error("Expected a Project and the seeded Pi account");
+  if (!projectId || !account) throw new Error("Expected a Project and the seeded Chef account");
   const started = await request(window, {
     type: "start-mission",
     projectId,
@@ -39,7 +39,7 @@ const show = (window: Page, href: string) =>
   }, href);
 
 // SAFETY: markdown-heavy paragraphs streamed for minutes keep the visible transcript re-rendering, the load that used to starve the router's transition.
-const longStream: PiChunk[] = Array.from({ length: 4000 }, (_, index) => [
+const longStream: ModelChunk[] = Array.from({ length: 4000 }, (_, index) => [
   index % 20 === 0
     ? `\n\n### Section ${index / 20}\n\n- **Item** \`${index}\` with [a link](https://example.invalid/${index})\n`
     : `streamed word ${index} `,
@@ -48,12 +48,12 @@ const longStream: PiChunk[] = Array.from({ length: 4000 }, (_, index) => [
 
 test("leaving a Mission while its agent streams shows the next tab right away", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (_desktop, pi) => {
-    pi.server.script("fixture:stream", () => ({
+  await withModelDesktop(async (_desktop, fixture) => {
+    fixture.server.script("fixture:stream", () => ({
       chunks: [...longStream, { hold: "stream-end" }],
     }));
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
     await request(window, { type: "create-project", name: "Switch", sources: [] });
 
     const quiet = await startMission(window, "Quiet mission");
@@ -107,8 +107,8 @@ test("leaving a Mission while its agent streams shows the next tab right away", 
 
 test("reopening Chef on the last Mission and opening Settings each open exactly one tab", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
-    let { window } = await pi.launch();
+  await withModelDesktop(async (desktop, fixture) => {
+    let { window } = await fixture.launch();
     await request(window, { type: "create-project", name: "Reopen tabs", sources: [] });
 
     const missionId = await startMission(window, "Remember me");
@@ -125,7 +125,7 @@ test("reopening Chef on the last Mission and opening Settings each open exactly 
       .toBe(missionId);
 
     await desktop.close();
-    ({ window } = await pi.launch());
+    ({ window } = await fixture.launch());
 
     const tabs = window.getByRole("tablist", { name: "Open pages", exact: true });
 

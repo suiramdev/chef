@@ -10,8 +10,8 @@ import { expect } from "@playwright/test";
 import { Schema } from "effect";
 import WebSocket from "ws";
 
-import { piFixtureModelId, writeFixtureModels } from "./pi-fixture";
-import type { PiModelServer } from "./pi-model-server";
+import { fixtureModel, fixtureModelId } from "./model-fixture";
+import { agentEnvironment, type ModelServer } from "./model-server";
 
 const daemonEntry = path.resolve(process.cwd(), "../daemon/dist/index.js");
 const nodeExecutable = process.env.CHEF_NODE_EXECUTABLE || "node";
@@ -68,17 +68,22 @@ function serverEnvironment(directory: string, socket: string): Record<string, st
 
 export async function standaloneServer(
   directory: string,
-  pi: PiModelServer,
+  fixture: ModelServer,
   environment: Record<string, string> = {},
 ): Promise<Server> {
   const dataDirectory = path.join(directory, "data");
   const socket = path.join("/tmp", `chef-e2e-${randomBytes(6).toString("hex")}.sock`);
   const port = await freePort();
-  const env = { ...serverEnvironment(directory, socket), ...environment };
+  const env = {
+    ...serverEnvironment(directory, socket),
+    ...agentEnvironment(dataDirectory),
+    ...environment,
+  };
+
   let child: ChildProcess | undefined;
 
   await mkdir(dataDirectory, { recursive: true });
-  await writeFixtureModels(pi, dataDirectory);
+  await fixture.installAgent(dataDirectory, [fixtureModel]);
 
   const request = async (command: Command): Promise<Reply> => {
     const client = new WebSocket("ws://localhost/", {
@@ -229,9 +234,9 @@ export async function startRemoteMission(
   const snapshot = await server.request({ type: "snapshot" });
 
   if (snapshot.type !== "snapshot") throw new Error(`Expected a snapshot: ${snapshot.type}`);
-  const account = snapshot.snapshot.agentAccounts.find((item) => item.harnessId === "pi");
+  const account = snapshot.snapshot.agentAccounts.find((item) => item.harnessId === "chef");
 
-  if (!account) throw new Error("Expected the server's Pi account");
+  if (!account) throw new Error("Expected the server's Chef account");
 
   const started = await server.request({
     type: "start-mission",
@@ -240,7 +245,7 @@ export async function startRemoteMission(
     mode: "worktree",
     prompt,
     context: { mentions: [], attachmentIds: [] },
-    model: piFixtureModelId,
+    model: fixtureModelId,
     effort: null,
     approvalMode: "auto",
   });

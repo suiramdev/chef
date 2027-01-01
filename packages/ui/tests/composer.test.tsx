@@ -167,7 +167,7 @@ const connectors: ComposerMentionData[] = [
 }));
 
 const agents: ComposerMentionData[] = [
-  { id: "pi", name: "Pi", title: "Default agent" },
+  { id: "assistant", name: "Chef", title: "Default agent" },
   { id: "dev", name: "Dev", title: "Software developer" },
   { id: "reviewer", name: "Reviewer", title: "Code reviewer" },
 ].map((agent) => ({

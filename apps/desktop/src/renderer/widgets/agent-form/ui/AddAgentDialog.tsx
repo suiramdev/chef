@@ -154,7 +154,7 @@ function NewAgent() {
     try {
       const bot = await desktop.createBot({
         type: "create-bot",
-        harnessId: "pi",
+        harnessId: "chef",
         ...draft,
         name: draft.name.trim(),
         title: draft.title.trim(),

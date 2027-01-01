@@ -79,7 +79,7 @@ export function ProviderSearchView({
 }) {
   return (
     <>
-      <SearchField value={query} onChangeText={onQuery} placeholder="Search providers" />
+      <SearchField value={query} onChangeText={onQuery} placeholder="Search agents" />
       <PlainRows>{children}</PlainRows>
     </>
   );

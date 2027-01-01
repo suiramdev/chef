@@ -47,9 +47,9 @@ Each one is short, complete, and checked with this version of Chef. They are in 
 | Ask before something Chef already does         | \`confirmation.tsx\` | \`chef.press\`, a dialog                     |
 | Change how Chef looks                          | \`look.tsx\`         | \`chef.globalStyles\`, \`chef.element\`      |
 | Refuse or change missions before they start    | \`mission-rule.ts\`  | \`chef.operation\` in the daemon part        |
-| Save data, or give agents a tool and a skill   | \`agent-tool/\`      | All three parts, \`chef.storage\`, a tool card |
+| Save data, or give agents a tool and a skill   | \`agent-tool/\`      | Both parts, \`chef.storage\`, \`chef.tool\`, a tool card |
 
-A \`.tsx\` file goes in \`src/app.tsx\`, a \`.ts\` file in \`src/daemon.ts\`. For \`agent-tool\`, create both parts, copy its \`src\` and \`skills\`, and take \`files\`, \`pi\` and \`devDependencies\` from its \`package.json\`, keeping the dependencies you have. Then rename everything to the user's words.
+A \`.tsx\` file goes in \`src/app.tsx\`, a \`.ts\` file in \`src/daemon.ts\`. For \`agent-tool\`, create both parts, copy its \`src\` and \`skills\`, and take \`files\` from its \`package.json\`. Then rename everything to the user's words.
 
 To read or act on missions, projects and agents, use \`chef.useMissions\`, \`chef.startMission\` and the other calls in "Read Chef's data and act on it". They stay the same within a major version. \`mission.status\` says what a mission does now, \`mission.preparing\` whether it is still being set up, and \`mission.lastRun\` how its last run ended: \`completed\`, \`failed\`, \`stopped\` or \`interrupted\`. \`lastRun\` keeps the old result while a new run is going, so check \`status\` first. \`chef.useSnapshot\` and \`chef.request\` don't: use them only for what those can't do. \`chef.operation\` also covers archiving a mission, sending a message, committing and opening a pull request: read "Named operations".
 
@@ -92,7 +92,7 @@ Search for the words on the button, then for the file or component. Each result 
 - Clean up timers and listeners with \`chef.onDispose\`.
 - Show what happens when there is no data yet, and when a call fails.
 
-If it gives agents a tool, also give them a skill that says when to use it, as \`agent-tool\` does: \`skills/<name>/SKILL.md\`, announced by the Pi part with \`resources_discover\`. Other agents know the plug-in only through its tools and this skill. Read "Bring a skill for agents" in the guide.
+If it gives agents a tool, also give them a skill that says when to use it, as \`agent-tool\` does: \`skills/<name>/SKILL.md\`, announced by the daemon part with \`chef.skills\`. Other agents know the plug-in only through its tools and this skill. Read "Bring a skill for agents" in the guide.
 
 ## 6. Check it
 

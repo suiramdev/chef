@@ -34,7 +34,7 @@ import {
   refuse,
 } from "../agents/request";
 import type { runEngineTurn } from "../agents/run";
-import type { McpScope } from "../engines/pi/mcp";
+import type { McpScope } from "../engines/adapter/mcp";
 import { attempt, runPromise } from "../shared/errors";
 import { manageAgentsSkillName } from "../skills/builtin";
 import type { ApprovalPolicy } from "./approvals/approval-broker";
@@ -90,7 +90,7 @@ export const agentManagerFor = (
       : { ...manager, update: (agent, patch) => manager.update(agent, patch, self) }
     : undefined;
 
-export const piReference: AgentReference = { botId: null, name: defaultAgentName };
+export const defaultReference: AgentReference = { botId: null, name: defaultAgentName };
 
 export const botReference = (bot: Pick<Bot, "id" | "name">): AgentReference => ({
   botId: bot.id,
@@ -98,10 +98,12 @@ export const botReference = (bot: Pick<Bot, "id" | "name">): AgentReference => (
 });
 
 export const authorOf = (agent: AgentReference): Author =>
-  agent.botId === null ? { type: "pi" } : { type: "bot", botId: agent.botId, name: agent.name };
+  agent.botId === null
+    ? { type: "assistant" }
+    : { type: "bot", botId: agent.botId, name: agent.name };
 
 export const participantOf = (agent: AgentReference): Recipient =>
-  agent.botId === null ? { type: "pi" } : { type: "bot", botId: agent.botId };
+  agent.botId === null ? { type: "assistant" } : { type: "bot", botId: agent.botId };
 
 export const sameAgent = (left: AgentReference, right: AgentReference) =>
   left.botId === right.botId;
@@ -445,7 +447,7 @@ export class AgentService {
       readOnly,
       participation: {
         kind: "subagent",
-        requestedBy: delegator.agent ?? piReference,
+        requestedBy: delegator.agent ?? defaultReference,
         requesterRunId: delegator.id,
         requesterCallId: callId.length <= 256 ? callId : undefined,
       },
@@ -481,7 +483,7 @@ export class AgentService {
       await this.host.runTurn(
         {
           harnessId: setup.account.account.harnessId,
-          pi: setup.account.pi,
+          runtime: setup.account.runtime,
           environment: setup.account.environment,
           model,
           effort,
@@ -515,10 +517,10 @@ export class AgentService {
   }
 
   private async explorer(setup: SubagentSetup): Promise<Pick<SubagentSetup, "model" | "effort">> {
-    const { explorationModel, pi } = setup.account;
+    const { explorationModel, runtime } = setup.account;
     const offered =
       explorationModel !== undefined &&
-      (await pi.offersModel(explorationModel).catch((cause: unknown) => {
+      (await runtime.offersModel(explorationModel).catch((cause: unknown) => {
         this.host.reportError(cause);
 
         return false;
@@ -536,7 +538,7 @@ export class AgentService {
 
     return {
       harnessId: account.account.harnessId,
-      pi: account.pi,
+      runtime: account.runtime,
       environment: account.environment,
       model,
       effort,

@@ -15,7 +15,14 @@ import { AttachmentService } from "../../src/threads/attachment-service";
 import { ThreadError } from "../../src/threads/errors";
 import { PromptAssembler } from "../../src/threads/prompt-assembler";
 import { RunService } from "../../src/threads/run-service";
-import { createPantry, held, isolate, piAccounts, reply, scriptedPi } from "../controlled-pi";
+import {
+  createPantry,
+  held,
+  isolate,
+  agentAccounts,
+  reply,
+  scriptedAgent,
+} from "../controlled-agent";
 
 type RunStatus = Extract<ThreadEvent, { type: "run-status" }>;
 
@@ -101,16 +108,21 @@ await runPromise(
               (item) => item.id === projectId,
             )!;
 
-            const pi = scriptedPi();
-            const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
-            const agent = await accounts.resolve(agentAccountId);
+            const agent = scriptedAgent();
+            const { accounts, agentAccountId } = await agentAccounts(
+              database,
+              dataDirectory,
+              agent,
+            );
+
+            const resolved = await accounts.resolve(agentAccountId);
             const runs = new Runs(database, dataDirectory);
             const mission = (name: string): Mission => ({
               id: randomUUID(),
               projectId,
               name,
               mode: "checkout",
-              harnessId: agent.account.harnessId,
+              harnessId: resolved.account.harnessId,
               agentAccountId,
               model: null,
               effort: null,
@@ -128,7 +140,7 @@ await runPromise(
               runs.service.reserve(
                 target,
                 project,
-                agent,
+                resolved,
                 prompt,
                 { mentions: [], attachmentIds: [] },
                 create,
@@ -136,7 +148,7 @@ await runPromise(
               );
 
             const completed = mission("Completed run");
-            pi.script(reply("The flour is on the top shelf."));
+            agent.script(reply("The flour is on the top shelf."));
             await reserve(completed, "Where is the flour?");
 
             const done = await runs.finished(completed.id);
@@ -154,7 +166,7 @@ await runPromise(
 
             const busy = mission("Held run");
             const hold = held();
-            pi.script(hold.step);
+            agent.script(hold.step);
             await reserve(busy, "Keep cooking.");
             await hold.reached;
 
@@ -185,13 +197,14 @@ await runPromise(
             assert.equal((await runs.finished(busy.id)).status, "cancelled");
             assert.deepEqual(runs.service.activity(), []);
             await assert.rejects(database.threadReplay(randomUUID(), 0), /Thread no longer exists/);
-            assert.equal(pi.unanswered(), 0);
+            assert.equal(agent.unanswered(), 0);
             assert.deepEqual(runs.failures, []);
+            await runs.service.close();
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
         );
 
         process.stdout.write(
-          "RunService completed a Pi run in order, rejected a busy Mission and cancelled a run.\n",
+          "RunService completed a Chef run in order, rejected a busy Mission and cancelled a run.\n",
         );
       }),
     (directory) =>

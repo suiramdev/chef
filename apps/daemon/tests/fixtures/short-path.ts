@@ -1,16 +1,14 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { text } from "node:stream/consumers";
 import { promisify } from "node:util";
 
 import type { Response } from "@chef/protocol";
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
 
+import { assistantMessage, contentText, startFakeAgent, toolCall } from "../fake-agent/model";
 import { type DaemonClient, type Sent, withDaemon } from "./daemon-client";
 
 const execute = promisify(execFile);
@@ -21,91 +19,37 @@ const agentPrompt = `@pantry ${agentRequest}.`;
 const agentCommand =
   'printf "%s\\n" "$PATH" "$(command -v gh)" "$(command -v glab)" "$(command -v npm)"';
 
-const Content = Schema.Union([
-  Schema.String,
-  Schema.Array(Schema.Struct({ text: Schema.optional(Schema.String) })),
-]);
-
-const decodeChat = Schema.decodeUnknownSync(
-  Schema.fromJsonString(
-    Schema.Struct({
-      messages: Schema.Array(
-        Schema.Struct({
-          role: Schema.String,
-          content: Schema.optional(Schema.NullOr(Content)),
-        }),
-      ),
-    }),
-  ),
-);
-
-const Address = Schema.Struct({ port: Schema.Int });
-
-const contentText = (content: typeof Content.Type | null | undefined): string =>
-  Array.isArray(content) ? content.map((part) => part.text ?? "").join("") : String(content ?? "");
-
 const script = (directory: string, name: string, body: string) =>
   writeFile(path.join(directory, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
 
-async function startModel() {
+async function startModel(directory: string) {
   let report = Promise.withResolvers<ReadonlyArray<string>>();
 
-  const server = createServer(async (incoming, response) => {
-    const { messages } = decodeChat(await text(incoming));
-    const last = messages.at(-1);
-    const asked = contentText(last?.content);
+  const environment = await startFakeAgent(directory, [{ id: "m1" }], (context) => {
+    const last = context.messages.at(-1);
 
-    if (last?.role === "tool") report.resolve(asked.split("\n"));
+    if (last?.role === "toolResult") report.resolve(contentText(last.content).split("\n"));
 
-    const runsTools =
-      last?.role === "user" &&
-      asked.includes(agentRequest) &&
-      !messages.some((message) => contentText(message.content).includes("CHEF_TITLE_REQUEST"));
+    if (last?.role !== "user") return assistantMessage("Done.");
 
-    const delta = runsTools
-      ? {
-          tool_calls: [
-            {
-              index: 0,
-              id: "report",
-              type: "function",
-              function: { name: "bash", arguments: JSON.stringify({ command: agentCommand }) },
-            },
-          ],
-        }
-      : { content: "Done." };
+    const asked = contentText(last.content);
 
-    const chunks = [
-      { delta: { role: "assistant", ...delta }, finish_reason: null },
-      { delta: {}, finish_reason: runsTools ? "tool_calls" : "stop" },
-    ].map((choice) =>
-      JSON.stringify({
-        id: "reply",
-        object: "chat.completion.chunk",
-        created: 0,
-        model: "m1",
-        choices: [{ index: 0, ...choice }],
-      }),
-    );
+    if (asked.includes("CHEF_TITLE_REQUEST"))
+      return assistantMessage(
+        toolCall("submit_result", { title: "Report tools", type: "feat", branch: "report-tools" }),
+      );
 
-    response.writeHead(200, { "content-type": "text/event-stream" });
-    response.end([...chunks, "[DONE]"].map((data) => `data: ${data}\n\n`).join(""));
+    return asked.includes(agentRequest)
+      ? assistantMessage(toolCall("bash", { command: agentCommand }))
+      : assistantMessage("Done.");
   });
 
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const { port } = Schema.decodeUnknownSync(Address)(server.address());
-
   return {
-    baseUrl: `http://127.0.0.1:${port}/v1`,
+    environment,
     nextReport: () => {
       report = Promise.withResolvers<ReadonlyArray<string>>();
 
       return report.promise;
-    },
-    close: () => {
-      server.closeAllConnections();
-      server.close();
     },
   };
 }
@@ -130,25 +74,8 @@ const probe = (
 ) =>
   Effect.gen(function* () {
     const dataDirectory = path.join(directory, name);
-    const pi = path.join(dataDirectory, "pi");
 
-    yield* Effect.promise(() => mkdir(pi, { recursive: true, mode: 0o700 }));
-    yield* Effect.promise(() =>
-      writeFile(
-        path.join(pi, "models.json"),
-        JSON.stringify({
-          providers: {
-            fixture: {
-              name: "Fixture",
-              baseUrl: model.baseUrl,
-              api: "openai-completions",
-              apiKey: "sk-fixture",
-              models: [{ id: "m1", name: "M1", reasoning: false, input: ["text"] }],
-            },
-          },
-        }),
-      ),
-    );
+    yield* Effect.promise(() => mkdir(dataDirectory, { mode: 0o700 }));
 
     return yield* withDaemon(
       dataDirectory,
@@ -158,7 +85,7 @@ const probe = (
         PATH: shortPath.join(path.delimiter),
         SHELL: "/bin/sh",
         CHEF_SECRET_STORE: "file",
-        PI_OFFLINE: "1",
+        ...model.environment,
         ...environment,
       },
       (daemon) =>
@@ -173,8 +100,8 @@ const probe = (
           const github = yield* cliState("github");
           const gitlab = yield* cliState("gitlab");
           const install = yield* client.request({
-            type: "install-pi-package",
-            source: "npm:pi-shelf-kit",
+            type: "install-plugin-package",
+            source: "npm:shelf-kit",
           });
 
           const { projectId, snapshot } = yield* send(
@@ -198,7 +125,7 @@ const probe = (
               type: "start-mission",
               projectId,
               agentAccountId,
-              model: "fixture/m1",
+              model: "opencode/m1",
               effort: null,
               approvalMode: "auto",
               mode: "checkout",
@@ -229,7 +156,7 @@ const probe = (
             github,
             gitlab,
             install: install.type === "error" ? install.message : install.type,
-            agentPath: agentPath.split(path.delimiter).slice(1),
+            agentPath: agentPath.split(path.delimiter),
             agentTools,
             pullRequest: pullRequests[0]?.result,
           };
@@ -239,10 +166,11 @@ const probe = (
 
 await Effect.runPromise(
   Effect.acquireUseRelease(
-    Effect.promise(async () => ({
-      directory: await realpath(await mkdtemp(path.join(tmpdir(), "chef-short-path-"))),
-      model: await startModel(),
-    })),
+    Effect.promise(async () => {
+      const directory = await realpath(await mkdtemp(path.join(tmpdir(), "chef-short-path-")));
+
+      return { directory, model: await startModel(path.join(directory, "agent")) };
+    }),
     ({ directory, model }) =>
       Effect.gen(function* () {
         const installed = path.join(directory, "home", ".local", "bin");
@@ -287,7 +215,7 @@ await Effect.runPromise(
         assert.equal(completed.github, "installed", "the GitHub sign-in agrees with Settings");
         assert.equal(completed.gitlab, "installed", "the GitLab sign-in agrees with Settings");
         assert.doesNotMatch(completed.install, /isn't available on the PATH/);
-        assert.match(yield* Effect.promise(() => readFile(npmLog, "utf8")), /pi-shelf-kit/);
+        assert.match(yield* Effect.promise(() => readFile(npmLog, "utf8")), /shelf-kit/);
         assert.match(yield* Effect.promise(() => readFile(glabLog, "utf8")), /^api .*pantry/m);
         assert.ok(
           completed.pullRequest?.status !== "unavailable" ||
@@ -321,7 +249,7 @@ await Effect.runPromise(
         assert.doesNotMatch(versioned.install, /isn't available on the PATH/);
         assert.match(
           yield* Effect.promise(() => readFile(npmLog, "utf8")),
-          /^managed .*pi-shelf-kit/m,
+          /^managed .*shelf-kit/m,
         );
 
         assert.deepEqual(versioned.agentPath.slice(0, shortPath.length), shortPath);
@@ -340,9 +268,8 @@ await Effect.runPromise(
         assert.deepEqual(limited.agentPath, shortPath);
         assert.equal(limited.agentTools[1], "");
       }),
-    ({ directory, model }) =>
+    ({ directory }) =>
       Effect.promise(async () => {
-        model.close();
         await rm(directory, { recursive: true, force: true });
       }),
   ),

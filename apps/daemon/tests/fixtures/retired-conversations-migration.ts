@@ -9,6 +9,7 @@ import Sqlite from "better-sqlite3";
 import { Effect } from "effect";
 
 import { attempt, runPromise } from "../../src/shared/errors";
+import { restoreVersion31 } from "./version-31";
 
 const missionId = "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d";
 const extraThreadId = "6b7c8d9e-0f1a-4b2c-9d3e-4f5a6b7c8d9e";
@@ -72,6 +73,8 @@ const attached = (id: string) => ({
 
 function seedVersion27(filename: string) {
   const db = new Sqlite(filename);
+
+  restoreVersion31(db);
 
   db.exec(`CREATE TABLE agent_conversations (
       id TEXT PRIMARY KEY,
@@ -250,7 +253,7 @@ const exercise = (filename: string) =>
     assert.deepEqual(after.threads, [missionId], "only the main conversation stays");
     assert.deepEqual(after.runs, [mainRunId]);
     assert.deepEqual(after.eventThreads, [missionId]);
-    assert.deepEqual(after.sessions, ["kept-session"]);
+    assert.deepEqual(after.sessions, [], "an agent of another kind can't resume earlier sessions");
     assert.deepEqual(after.held, ["held-main"]);
     assert.deepEqual(after.attachments, [keptAttachmentId]);
     assert.deepEqual(after.agentMessages, []);

@@ -2,7 +2,7 @@ import type { Command, Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
-import { withPiDesktop } from "./pi-fixture";
+import { withModelDesktop } from "./model-fixture";
 
 async function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
@@ -10,8 +10,8 @@ async function request(window: Page, command: Command): Promise<Reply> {
 
 test("The sidebar highlights the mission under the pointer after a new mission gets its title and moves in the list", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (_desktop, pi) => {
-    const { window, account } = await pi.launch();
+  await withModelDesktop(async (_desktop, fixture) => {
+    const { window, account } = await fixture.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
 
@@ -25,7 +25,7 @@ test("The sidebar highlights the mission under the pointer after a new mission g
         projectId: project.projectId,
         prompt,
         agentAccountId: account.id,
-        model: pi.model,
+        model: fixture.model,
         effort: null,
         mode: "checkout",
         approvalMode: "auto",

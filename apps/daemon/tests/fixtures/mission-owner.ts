@@ -6,7 +6,6 @@ import path from "node:path";
 import { type Database, openDatabase } from "@chef/database";
 import type { Mission, ThreadEvent } from "@chef/domain";
 import type { StartMissionCommand } from "@chef/protocol";
-import { type Context, fauxProvider } from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 
 import { Bots } from "../../src/agents/bots";
@@ -17,13 +16,14 @@ import {
   bash,
   createPantry,
   isolate,
-  piAccounts,
+  agentAccounts,
   reply,
-  routeScriptedSteps,
+  scriptedAgent,
   said,
   terminal,
   Threads,
-} from "../controlled-pi";
+} from "../controlled-agent";
+import { type ModelContext } from "../fake-agent/model";
 import { starterAgents } from "./starter-agents";
 
 type RunStatus = Extract<ThreadEvent, { type: "run-status" }>;
@@ -38,7 +38,7 @@ interface Request {
   readonly prompt: string;
 }
 
-const systemOf = (context: Context) => {
+const systemOf = (context: ModelContext) => {
   const sections = new Map<string, string | null>();
 
   for (const message of context.messages)
@@ -48,13 +48,13 @@ const systemOf = (context: Context) => {
   return JSON.stringify([...sections.values()]);
 };
 
-const speakerOf = (context: Context) => {
+const speakerOf = (context: ModelContext) => {
   const system = systemOf(context);
 
   for (const name of ["Lead", "Dev", "Reviewer", "Recruiter"])
     if (system.includes(`You are ${name}, `)) return name;
 
-  return "Pi";
+  return "Chef";
 };
 
 await runPromise(
@@ -70,30 +70,18 @@ await runPromise(
         await mkdir(dataDirectory, { mode: 0o700 });
 
         const requests: Request[] = [];
-        const faux = fauxProvider({
-          provider: "faux",
-          models: [
-            { id: "m1", reasoning: true },
-            { id: "m2", reasoning: true },
-          ],
-          tokenSize: { min: 100_000, max: 100_000 },
+        const agent = scriptedAgent(undefined, undefined, (context, options, _state, model) => {
+          requests.push({
+            speaker: speakerOf(context),
+            model: model.id,
+            reasoning: options?.reasoning,
+            system: systemOf(context),
+            prompt: said(context.messages.findLast((message) => message.role === "user")),
+          });
         });
 
-        const pi = {
-          provider: faux.provider,
-          ...routeScriptedSteps(faux, (context, options, _state, model) =>
-            requests.push({
-              speaker: speakerOf(context),
-              model: model.id,
-              reasoning: options?.reasoning,
-              system: systemOf(context),
-              prompt: said(context.messages.findLast((message) => message.role === "user")),
-            }),
-          ),
-        };
-
         const session = async (database: Database) => {
-          const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
+          const { accounts, agentAccountId } = await agentAccounts(database, dataDirectory, agent);
           const threads = new Threads(database, dataDirectory, accounts, {
             answered: new Set(["dev-lists"]),
           });
@@ -204,7 +192,7 @@ await runPromise(
             devId = dev.id;
 
             await new Bots(database).update(dev.id, {
-              model: "faux/m2",
+              model: "opencode/m2",
               effort: "high",
               approvalMode: "ask",
               instructions: "Always count the jars.",
@@ -213,7 +201,7 @@ await runPromise(
             const { threads, start, send, rootOf, finished, authorsOf, children } =
               await session(database);
 
-            pi.script(reply("Pi here."));
+            agent.script(reply("Chef here."));
 
             const loose = await start("Hello");
 
@@ -227,18 +215,23 @@ await runPromise(
               null,
             );
 
-            assert.deepEqual(authorsOf(hello), [null], "plain Pi answers a mission with no agent");
+            assert.deepEqual(
+              authorsOf(hello),
+              [null],
+              "plain Chef answers a mission with no agent",
+            );
+
             assert.deepEqual(children(hello), [], "no other agent answers it");
-            assert.equal(requests.at(-1)?.speaker, "Pi");
+            assert.equal(requests.at(-1)?.speaker, "Chef");
             assert.doesNotMatch(
               requests.at(-1)?.system ?? "",
               /You are (Lead|Dev|Reviewer|Recruiter), |owns this Chef mission/,
-              "plain Pi runs with no agent persona",
+              "plain Chef runs with no agent persona",
             );
 
-            assert.equal(requests.at(-1)?.model, "m1", "Pi runs on the account's default model");
+            assert.equal(requests.at(-1)?.model, "m1", "Chef runs on the account's default model");
 
-            pi.script((context) => {
+            agent.script((context) => {
               assert.equal(speakerOf(context), "Dev");
 
               return act(bash("dev-lists", "ls"));
@@ -288,14 +281,14 @@ await runPromise(
             assert.doesNotMatch(system, /The chat has the user|Chef \(|\(the default agent\)/);
             assert.doesNotMatch(system, /"name":"ask_agent"/, "agents can't consult each other");
 
-            pi.script(reply("Low and steady."));
+            agent.script(reply("Low and steady."));
 
             const steady = await send(
               owned,
               "Use the small model",
               {},
               {
-                model: "faux/m1",
+                model: "opencode/scout",
                 effort: "low",
               },
             );
@@ -304,7 +297,7 @@ await runPromise(
             assert.deepEqual(authorsOf(steady), [{ type: "bot", botId: dev.id, name: "Dev" }]);
             assert.deepEqual(
               [requests.at(-1)?.speaker, requests.at(-1)?.model, requests.at(-1)?.reasoning],
-              ["Dev", "m1", "low"],
+              ["Dev", "scout", "low"],
               "the mission's own model and effort win over the owner's",
             );
 
@@ -322,7 +315,7 @@ await runPromise(
               (cause) => cause instanceof ThreadError && /isn't available/.test(cause.message),
             );
 
-            assert.equal(pi.unanswered(), 0);
+            assert.equal(agent.unanswered(), 0);
             assert.deepEqual(threads.failures, []);
             await threads.manager.close();
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
@@ -341,7 +334,7 @@ await runPromise(
 
             const { threads, send, finished, authorsOf } = await session(database);
 
-            pi.script(reply("Still here."));
+            agent.script(reply("Still here."));
 
             const again = await send(owned!, "Still there?");
             await finished(again);
@@ -352,27 +345,27 @@ await runPromise(
 
             assert.equal(await ownerOf(owned!.id), null, "deleting the owner leaves no agent");
 
-            pi.script(reply("Pi takes it from here."));
+            agent.script(reply("Chef takes it from here."));
 
             const after = await send(owned!, "Who is there now?");
             await finished(after);
-            assert.deepEqual(authorsOf(after), [null], "plain Pi answers once the owner is gone");
-            assert.equal(requests.at(-1)?.speaker, "Pi");
+            assert.deepEqual(authorsOf(after), [null], "plain Chef answers once the owner is gone");
+            assert.equal(requests.at(-1)?.speaker, "Chef");
 
             const { events } = await database.threadReplay(owned!.id, 0);
             const authors = events.flatMap((event) =>
               event.type === "message-start" && event.role === "assistant"
-                ? [event.author?.type === "bot" ? event.author.name : "Pi"]
+                ? [event.author?.type === "bot" ? event.author.name : "Chef"]
                 : [],
             );
 
             assert.deepEqual(
               authors.filter((name, index) => name !== authors[index - 1]),
-              ["Dev", "Pi"],
+              ["Dev", "Chef"],
               "past messages keep their author",
             );
 
-            assert.equal(pi.unanswered(), 0);
+            assert.equal(agent.unanswered(), 0);
             assert.deepEqual(threads.failures, []);
             await threads.manager.close();
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),

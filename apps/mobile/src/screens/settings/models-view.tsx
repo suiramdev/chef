@@ -30,6 +30,7 @@ export function ModelsView({
   refreshing = false,
   busy = false,
   firstModel = false,
+  noAgent = false,
   onAddModel,
   onAddAccount,
   onRefreshUsage,
@@ -53,6 +54,7 @@ export function ModelsView({
   readonly refreshing?: boolean;
   readonly busy?: boolean;
   readonly firstModel?: boolean;
+  readonly noAgent?: boolean;
   readonly onAddModel?: () => void;
   readonly onAddAccount: () => void;
   readonly onRefreshUsage: () => void;
@@ -100,6 +102,11 @@ export function ModelsView({
         <Problem message={problem} onRetry={onRetry} />
       ) : loading ? (
         <Loading label="Loading accounts" />
+      ) : noAgent ? (
+        <Note>
+          Chef found no coding agent on this server. Install Claude Code, Codex, OpenCode or
+          Antigravity there, then sign in here.
+        </Note>
       ) : (
         <Group>
           {accounts}
@@ -143,7 +150,7 @@ export function ModelsView({
 const policyTexts = {
   switchAccounts: {
     title: "Switch to the next account",
-    detail: "Same model, next account from the same provider.",
+    detail: "Same model, next account for the same agent.",
   },
   switchModels: {
     title: "Then switch to the next model",

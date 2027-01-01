@@ -173,7 +173,7 @@ export const ProviderSignedOut: Story = {
     notes: (
       <ProviderProblem
         id="account-error"
-        message="Sign in to a model provider in Settings → Models, then refresh providers."
+        message="Sign in to Claude Code, Codex or another agent in Settings → Models, then refresh providers."
         refreshing={false}
         local
         onRefresh={refresh}

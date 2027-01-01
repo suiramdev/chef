@@ -4,8 +4,8 @@ This step stays in the app. The screenshots come from the real app, with a small
 
 ## Before you start
 
-1. [Install Chef](../../README.md#install). You also need `git`.
-2. Sign in to a model provider in **Settings > Models**.
+1. [Install Chef](../../README.md#install). You also need `git` and a coding CLI, such as Claude Code or Codex.
+2. Connect that CLI in **Settings > Models**.
 3. Add a project: the folder button next to **Missions** in the sidebar. Choose a Git repository on your computer.
 
 ## Describe the work

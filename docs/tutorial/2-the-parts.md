@@ -118,7 +118,7 @@ The daemon keeps everything in one data folder, called `<data>` in this tutorial
   chef.sqlite       projects, missions, conversations, settings, sealed credentials
   worktrees/        one folder per mission that has its own worktree
   attachments/      files you added to messages
-  pi/sessions/      the agents' own session files
+  agents/           one folder per account you added to a coding CLI, and the models Chef found
   daemon.sock       the local socket (Windows uses a named pipe)
   daemon.lock       the process id of the running daemon
 ```

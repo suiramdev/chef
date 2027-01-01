@@ -5,12 +5,6 @@ import path from "node:path";
 
 import { openDatabase } from "@chef/database";
 import type { Mission, ThreadEvent } from "@chef/domain";
-import {
-  contentText,
-  fauxToolCall,
-  type Context,
-  type FauxResponseStep,
-} from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 
 import { Bots } from "../../src/agents/bots";
@@ -18,26 +12,27 @@ import { attempt, runPromise } from "../../src/shared/errors";
 import {
   act,
   createPantry,
-  fauxModel,
+  fakeModel,
   isolate,
-  piAccounts,
+  agentAccounts,
   reply,
   said,
-  scriptedPi,
+  scriptedAgent,
   terminal,
   Threads,
   type RunStatus,
-} from "../controlled-pi";
+} from "../controlled-agent";
+import { contentText, toolCall, type ModelContext, type ModelStep } from "../fake-agent/model";
 import { starterAgents } from "./starter-agents";
 
 type Spawn = { prompt: string; projectId?: string | null; owner?: string | null };
 
-const spawn = (id: string, args: Spawn) => act(fauxToolCall("create_mission", args, { id }));
+const spawn = (id: string, args: Spawn) => act(toolCall("create_mission", args, { id }));
 
-const asks = (context: Context, prompt: string) =>
+const asks = (context: ModelContext, prompt: string) =>
   context.messages.some((message) => said(message).includes(prompt));
 
-const answered = (context: Context) =>
+const answered = (context: ModelContext) =>
   context.messages.flatMap((message) =>
     message.role === "toolResult"
       ? [
@@ -55,10 +50,10 @@ function caller(
   calls: ReadonlyArray<readonly [string, Spawn]>,
   missionPrompts: ReadonlyArray<string>,
   results: Map<string, { text: string; isError: boolean }>,
-): FauxResponseStep {
+): ModelStep {
   return (context) => {
     if (missionPrompts.some((started) => asks(context, started))) return reply("On it.");
-    assert.ok(asks(context, prompt), "Pi answered the calling chat.");
+    assert.ok(asks(context, prompt), "Chef answered the calling chat.");
 
     const done = answered(context);
     const next = calls[done.length];
@@ -73,7 +68,7 @@ function caller(
 const turns = (
   calls: ReadonlyArray<unknown>,
   missionPrompts: ReadonlyArray<string>,
-  route: FauxResponseStep,
+  route: ModelStep,
 ) => Array.from({ length: calls.length + 1 + missionPrompts.length }, () => route);
 
 type MissionStarted = Extract<ThreadEvent, { type: "mission-started" }>;
@@ -105,15 +100,15 @@ await runPromise(
           title: "Archived helper",
           description: "",
           instructions: "",
-          harnessId: "pi",
+          harnessId: "chef",
           approvalMode: "auto",
           availability: { type: "everywhere" },
         });
 
         await bots.setArchived(archie.id, true);
 
-        const pi = scriptedPi();
-        const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
+        const agent = scriptedAgent();
+        const { accounts, agentAccountId } = await agentAccounts(database, dataDirectory, agent);
         const threads = new Threads(database, dataDirectory, accounts, {
           answered: new Set(["ask-denied", "ask-allowed"]),
         });
@@ -178,7 +173,7 @@ await runPromise(
           const results = new Map<string, { text: string; isError: boolean }>();
           const route = caller("Split the pantry work.", calls, Object.values(prompts), results);
 
-          pi.script(...turns(calls, Object.values(prompts), route));
+          agent.script(...turns(calls, Object.values(prompts), route));
 
           const chat = await threads.manager.sendToAgent(message(dev.id, "Split the pantry work."));
 
@@ -273,13 +268,13 @@ await runPromise(
           const results = new Map<string, { text: string; isError: boolean }>();
           const route = caller("Plan the hinge work.", calls, Object.values(prompts), results);
 
-          pi.script(...turns(calls, Object.values(prompts), route));
+          agent.script(...turns(calls, Object.values(prompts), route));
 
           const parent = await threads.manager.start({
             type: "start-mission",
             projectId: cellarId,
             agentAccountId,
-            model: fauxModel,
+            model: fakeModel,
             effort: "low",
             approvalMode: "auto",
             mode: "checkout",
@@ -308,7 +303,7 @@ await runPromise(
               },
               {
                 projectId: cellarId,
-                model: fauxModel,
+                model: fakeModel,
                 effort: "low",
                 approvalMode: "auto",
                 startedFrom: { type: "mission", missionId: parent.id },
@@ -338,7 +333,7 @@ await runPromise(
           const results = new Map<string, { text: string; isError: boolean }>();
           const route = caller("Ask before starting.", calls, [prompt], results);
 
-          pi.script(...turns(calls, [prompt], route));
+          agent.script(...turns(calls, [prompt], route));
 
           const before = (await missions()).length;
           const after = threads.events.length;
@@ -371,7 +366,7 @@ await runPromise(
           assert.equal((await missions()).length, before + 1);
         }
 
-        assert.equal(pi.unanswered(), 0);
+        assert.equal(agent.unanswered(), 0);
         await threads.manager.close();
         await database.close();
 

@@ -745,7 +745,7 @@ describe("intermediate output of a turn", () => {
     append("run", { type: "message-start", messageId: "prompt", role: "user" });
     append("run", { type: "message-delta", messageId: "prompt", text: "Fix the hinge" });
     append("run", { type: "run-status", status: "running", message: null });
-    append("run", { type: "notice", level: "info", text: "pi-lint: watching files" });
+    append("run", { type: "notice", level: "info", text: "lint: watching files" });
     append("child", {
       type: "run-started",
       parentRunId: "run",
@@ -1004,16 +1004,16 @@ describe("agents in the chat", () => {
   const dev = { botId: "dev", name: "Dev" };
   const reviewer = { botId: "reviewer", name: "Reviewer" };
 
-  test("a mentioned agent's reply is its own message and activity, attributed to it, beside Pi's reply", () => {
+  test("a mentioned agent's reply is its own message and activity, attributed to it, beside Chef's reply", () => {
     const { events, append, message } = history();
 
     append("root", { type: "message-start", messageId: "prompt", role: "user" });
-    append("root", { type: "message-delta", messageId: "prompt", text: "@Pi @Dev check it" });
+    append("root", { type: "message-delta", messageId: "prompt", text: "@Chef @Dev check it" });
     append("root", { type: "run-status", status: "running", message: null });
     append("reply", {
       type: "run-started",
       parentRunId: "root",
-      mission: "@Pi @Dev check it",
+      mission: "@Chef @Dev check it",
       tools: [],
       kind: "reply",
       agent: dev,
@@ -1035,7 +1035,7 @@ describe("agents in the chat", () => {
     });
 
     append("reply", { type: "message-delta", messageId: "dev-answer", text: "Looks good." });
-    message("root", "pi-answer", "Pi agrees.");
+    message("root", "chef-answer", "Chef agrees.");
     append("reply", { type: "message-end", messageId: "dev-answer" });
     append("reply", { type: "run-status", status: "completed", message: null });
 
@@ -1053,10 +1053,10 @@ describe("agents in the chat", () => {
             : [[entry.kind]],
       ),
     ).toEqual([
-      ["@Pi @Dev check it", "person", "root", false, false],
+      ["@Chef @Dev check it", "person", "root", false, false],
       ["activity", "Dev", 1],
       ["Looks good.", "bot", "root", true, true],
-      ["Pi agrees.", "pi", "root", false, false],
+      ["Chef agrees.", "assistant", "root", false, false],
     ]);
   });
 
@@ -1074,7 +1074,7 @@ describe("agents in the chat", () => {
     const order = () =>
       projectThread(events).entries.map((entry) =>
         entry.kind === "activity"
-          ? `${entry.agent?.name ?? "Pi"} thinking`
+          ? `${entry.agent?.name ?? "Chef"} thinking`
           : entry.kind === "message"
             ? entry.text
             : entry.kind,
@@ -1095,7 +1095,7 @@ describe("agents in the chat", () => {
 
     work("reply", "dev-read");
 
-    expect(order()).toEqual(["@Dev check it", "Dev thinking", "Pi thinking"]);
+    expect(order()).toEqual(["@Dev check it", "Dev thinking", "Chef thinking"]);
 
     append("root", { type: "message-start", messageId: "sent", role: "assistant", sent: true });
     append("root", { type: "message-delta", messageId: "sent", text: "Dev is on it." });
@@ -1103,16 +1103,16 @@ describe("agents in the chat", () => {
 
     expect(order()).toEqual([
       "@Dev check it",
-      "Pi thinking",
+      "Chef thinking",
       "Dev is on it.",
       "Dev thinking",
-      "Pi thinking",
+      "Chef thinking",
     ]);
 
     append("reply", { type: "run-status", status: "completed", message: null });
     append("root", { type: "run-status", status: "completed", message: null });
 
-    expect(order()).toEqual(["@Dev check it", "Dev thinking", "Pi thinking", "Dev is on it."]);
+    expect(order()).toEqual(["@Dev check it", "Dev thinking", "Chef thinking", "Dev is on it."]);
   });
 
   test("an agent consult from an older thread stays hidden, and a failed reply says which agent failed", () => {
@@ -1168,7 +1168,7 @@ describe("owner changes", () => {
   const lead = { botId: "lead", name: "Lead" };
   const dev = { botId: "dev", name: "Dev" };
 
-  test("a question names the agent asking it: a mentioned agent, Pi while its turn outlives a hand-off, or else the owner", () => {
+  test("a question names the agent asking it: a mentioned agent, Chef while its turn outlives a hand-off, or else the owner", () => {
     const { events, append } = history();
     const ask = (runId: string) =>
       append(runId, {
@@ -1178,10 +1178,10 @@ describe("owner changes", () => {
         input: "{}",
       });
 
-    append("pi-turn", { type: "run-status", status: "running", message: null });
+    append("chef-turn", { type: "run-status", status: "running", message: null });
     append("reply", {
       type: "run-started",
-      parentRunId: "pi-turn",
+      parentRunId: "chef-turn",
       mission: "@Lead check it",
       tools: [],
       kind: "reply",
@@ -1198,12 +1198,12 @@ describe("owner changes", () => {
       to: dev,
     });
 
-    ask("pi-turn");
+    ask("chef-turn");
     ask("dev-turn");
 
     expect(projectThread(events).approvals.map(({ runId, asker }) => [runId, asker])).toEqual([
       ["reply", lead],
-      ["pi-turn", "pi"],
+      ["chef-turn", "assistant"],
       ["dev-turn", "current-owner"],
     ]);
   });

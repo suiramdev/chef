@@ -119,7 +119,7 @@ await Effect.runPromise(
             const visible = yield* remote.request({ type: "snapshot" });
             assert.ok(visible.type === "snapshot", JSON.stringify(visible));
             const piAccount = visible.snapshot.agentAccounts.find(
-              (item) => item.harnessId === "pi",
+              (item) => item.harnessId === "chef",
             );
 
             assert.ok(piAccount);

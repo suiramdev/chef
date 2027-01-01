@@ -103,7 +103,7 @@ export function runEngineTurn<A, E>(
         });
 
         const input: OpenSessionInput = {
-          pi: request.pi,
+          runtime: request.runtime,
           environment: request.environment,
           workspace: {
             cwd: request.cwd,
@@ -143,6 +143,7 @@ export function runEngineTurn<A, E>(
           rules: request.rules,
           ruleProposals: request.ruleProposals,
           agentSkills: request.agentSkills,
+          transcript: request.transcript,
         };
 
         const session = yield* (

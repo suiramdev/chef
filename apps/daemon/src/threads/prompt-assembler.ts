@@ -113,12 +113,12 @@ export function authorName(author: Author): string {
 
   if (author.type === "chef") return "Chef";
 
-  return author.type === "pi" ? defaultAgentName : author.name;
+  return author.type === "assistant" ? defaultAgentName : author.name;
 }
 
 function speaks(author: Author, participant: Recipient): boolean {
-  return participant.type === "pi"
-    ? author.type === "pi"
+  return participant.type === "assistant"
+    ? author.type === "assistant"
     : author.type === "bot" && author.botId === participant.botId;
 }
 
@@ -172,7 +172,7 @@ export function chatContext(
   participant: Recipient,
   currentRunId: string,
   fresh: boolean,
-  root = participant.type === "pi",
+  root = participant.type === "assistant",
 ): string {
   const earlier = messages.filter(
     (message) => message.runId !== currentRunId && parents.get(message.runId) !== currentRunId,
@@ -255,10 +255,10 @@ export class PromptAssembler {
         const heading =
           message.author.type === "person"
             ? (message.author.name ?? "User")
-            : message.author.type === "pi"
+            : message.author.type === "assistant"
               ? "Assistant"
               : message.author.type === "chef"
-                ? "Chef"
+                ? "Chef (system)"
                 : message.author.name;
 
         return `## ${heading}\n\n${message.text.trim()}`;
@@ -420,7 +420,7 @@ export class PromptAssembler {
           key,
           `- ${text} means the Chef agent ${bot ? `${bot.name} (${bot.title})` : "that was deleted"}; mentioning it doesn't send it this message`,
         );
-      } else if (target.type === "pi") {
+      } else if (target.type === "assistant") {
         meanings.set(
           key,
           `- ${text} means ${defaultAgentName}, the agent that answers missions with no owner agent`,

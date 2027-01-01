@@ -7,9 +7,8 @@ const meta = {
   title: "Marketplace/Remove plug-in",
   component: RemovePluginDialogView,
   args: {
-    name: "pi-web-access",
-    description:
-      "Its extension, search, stop loading. Open conversations that use them reload. Chef deletes the package from its Pi folder.",
+    name: "chef-web-access",
+    description: "Its changes to Chef go away. Chef deletes the package from its folder.",
     hasData: false,
     deleteData: false,
     onDeleteDataChange: fn(),

@@ -38,7 +38,7 @@ function mission(approvalMode: Mission["approvalMode"]): Mission {
   return {
     id: randomUUID(),
     projectId: randomUUID(),
-    harnessId: "pi",
+    harnessId: "chef",
     agentAccountId: null,
     model: null,
     effort: null,
@@ -331,7 +331,7 @@ test("a remembered rule allows edits outside protected directories but not insid
   expect((await pending).decision).toBe("allow");
 });
 
-test("approval status names Pi as the engine waiting", async () => {
+test("approval status names Chef as the engine waiting", async () => {
   const { root, broker, emitted, requested } = harness("ask");
   const asked = broker.permission(root, policy())(request());
   const [id] = await requested();
@@ -339,7 +339,7 @@ test("approval status names Pi as the engine waiting", async () => {
   expect(emitted).toContainEqual({
     type: "run-status",
     status: "awaiting-approval",
-    message: "Pi needs your decision before continuing.",
+    message: "Chef needs your decision before continuing.",
   });
 
   await broker.respond(root.mission.id, id!, "deny");

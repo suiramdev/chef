@@ -6,8 +6,8 @@ import type { Command, Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
-import { choosePi, withPiDesktop } from "./pi-fixture";
-import { lastToolResult } from "./pi-model-server";
+import { chooseModel, withModelDesktop } from "./model-fixture";
+import { lastToolResult } from "./model-server";
 import { openAgentWork } from "./thinking";
 
 async function request(window: Page, command: Command): Promise<Reply> {
@@ -38,10 +38,10 @@ async function events(window: Page, missionId: string): Promise<ThreadEvent[]> {
 
 test("the approval setting defaults to auto, runs commands without approval cards, survives restart, switching to ask restores approvals, and YOLO never asks for permission", async () => {
   test.setTimeout(150_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const prompt = "fixture:primary-approval";
 
-    pi.server.script(prompt, (sent, step) =>
+    fixture.server.script(prompt, (sent, step) =>
       step === 0
         ? { toolCall: { name: "bash", arguments: { command: "printf approval-check" } } }
         : {
@@ -51,7 +51,7 @@ test("the approval setting defaults to auto, runs commands without approval card
           },
     );
 
-    let { window } = await pi.launch();
+    let { window } = await fixture.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     const created = await request(window, {
@@ -65,9 +65,9 @@ test("the approval setting defaults to auto, runs commands without approval card
     const form = window.getByRole("form", { name: "New mission", exact: true });
     const harness = form.getByRole("button", { name: /^Model: / });
 
-    await expect(harness).toHaveAccessibleName(/^Model: Fixture Lab/);
+    await expect(harness).toHaveAccessibleName(/^Model: OpenCode/);
 
-    await choosePi(window, form);
+    await chooseModel(window, form);
 
     await expect(form.getByRole("button", { name: /^Approval mode/ })).toHaveCount(0);
 
@@ -121,7 +121,7 @@ test("the approval setting defaults to auto, runs commands without approval card
 
     await desktop.close();
     await desktop.stopDaemon();
-    ({ window } = await pi.launch());
+    ({ window } = await fixture.launch());
     await window.emulateMedia({ reducedMotion: "reduce" });
     await window.evaluate((missionId) => {
       location.hash = `/missions/${missionId}`;
@@ -216,7 +216,7 @@ test("the approval setting defaults to auto, runs commands without approval card
     const sensitive = path.join(desktop.directory, ".npmrc");
     const push = "git push --force origin main || true";
 
-    pi.server.script(yoloPrompt, (sent, step) =>
+    fixture.server.script(yoloPrompt, (sent, step) =>
       step === 0
         ? { toolCall: { name: "bash", arguments: { command: `printf yolo-check > ${sensitive}` } } }
         : step === 1

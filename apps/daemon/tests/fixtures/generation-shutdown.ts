@@ -1,22 +1,24 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { once } from "node:events";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
+import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { Effect } from "effect";
 
+import {
+  type AssistantMessage,
+  assistantMessage,
+  type ModelAnswer,
+  startFakeAgent,
+} from "../fake-agent/model";
 import { withDaemon } from "./daemon-client";
 
 const environment = { ...process.env };
 
-// SAFETY: provider keys in the developer's environment would give Pi real models; only the local model server may answer here.
+// SAFETY: provider keys in the developer's environment would reach real models; only the fake agent may answer here.
 for (const key of Object.keys(environment))
-  if (/^(ANTHROPIC_|OPENAI_|PI_|AWS_|GOOGLE_|AZURE_)|API_KEY|TOKEN/i.test(key))
-    delete environment[key];
+  if (/^(ANTHROPIC_|OPENAI_|AWS_|GOOGLE_|AZURE_)|API_KEY|TOKEN/i.test(key)) delete environment[key];
 
 delete environment.CHEF_DAEMON_MANAGED;
 
@@ -24,35 +26,20 @@ const started: { aborted: boolean }[] = [];
 const reached = Promise.withResolvers<void>();
 
 // SAFETY: every model request is held open until its caller goes away, so the generation is still waiting on the model when the daemon is told to stop.
-const server = createServer((request, response) => {
+const heldAnswer: ModelAnswer = (_context, { signal }) => {
   const recorded = { aborted: false };
+  const released = Promise.withResolvers<AssistantMessage>();
 
   started.push(recorded);
-  request.resume();
-  response.once("close", () => {
-    recorded.aborted = !response.writableEnded;
+  signal.addEventListener("abort", () => {
+    recorded.aborted = true;
+    released.resolve(assistantMessage("Stopped."));
   });
 
-  response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
-  response.write(
-    `data: ${JSON.stringify({
-      id: "held",
-      object: "chat.completion.chunk",
-      created: 0,
-      model: "held",
-      choices: [{ index: 0, delta: { role: "assistant", content: "" }, finish_reason: null }],
-    })}\n\n`,
-  );
-
   reached.resolve();
-});
 
-server.listen(0, "127.0.0.1");
-
-await once(server, "listening");
-
-// SAFETY: a TCP server listening on 127.0.0.1 reports an AddressInfo, never a pipe name.
-const { port } = server.address() as AddressInfo;
+  return released.promise;
+};
 
 await Effect.runPromise(
   Effect.acquireUseRelease(
@@ -61,38 +48,29 @@ await Effect.runPromise(
       Effect.gen(function* () {
         const dataDir = path.join(directory, "data");
 
-        yield* Effect.promise(async () => {
-          await mkdir(path.join(dataDir, "pi"), { recursive: true, mode: 0o700 });
-          await writeFile(
-            path.join(dataDir, "pi", "models.json"),
-            JSON.stringify({
-              providers: {
-                held: {
-                  baseUrl: `http://127.0.0.1:${port}/v1`,
-                  api: "openai-completions",
-                  apiKey: "held-key",
-                  models: [{ id: "slow", name: "Slow", reasoning: false, input: ["text"] }],
-                },
-              },
-            }),
-          );
-        });
+        yield* Effect.promise(() => mkdir(dataDir, { mode: 0o700 }));
 
-        yield* withDaemon(dataDir, { ...environment, HOME: directory }, (daemon) =>
+        const agent = yield* Effect.promise(() =>
+          startFakeAgent(path.join(directory, "agent"), [{ id: "slow" }], heldAnswer),
+        );
+
+        yield* withDaemon(dataDir, { ...environment, ...agent, HOME: directory }, (daemon) =>
           Effect.gen(function* () {
             const client = yield* daemon.unix();
             const snapshot = yield* client.request({ type: "snapshot" });
 
             assert.ok(snapshot.type === "snapshot", JSON.stringify(snapshot));
 
-            const account = snapshot.snapshot.agentAccounts.find((item) => item.harnessId === "pi");
+            const account = snapshot.snapshot.agentAccounts.find(
+              (item) => item.harnessId === "chef",
+            );
 
-            assert.ok(account, "a fresh daemon holds the Pi account");
+            assert.ok(account, "a fresh daemon holds the default account");
 
             const defaulted = yield* client.request({
               type: "set-agent-account-default",
               agentAccountId: account.id,
-              model: "held/slow",
+              model: "opencode/slow",
               effort: null,
             });
 
@@ -146,13 +124,6 @@ await Effect.runPromise(
         );
       }),
     (directory) => Effect.promise(() => rm(directory, { recursive: true, force: true })),
-  ).pipe(
-    Effect.ensuring(
-      Effect.promise(async () => {
-        server.closeAllConnections();
-        server.close();
-      }),
-    ),
   ),
 );
 

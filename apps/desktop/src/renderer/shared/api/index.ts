@@ -31,7 +31,7 @@ import {
   type DaemonSafeMode,
   type InstalledPlugin,
   type PluginUpdate,
-  type PiExtensionCatalog,
+  type PluginCatalog,
   type PullRequest,
   type Skill,
   type SkillCatalog,
@@ -52,7 +52,7 @@ import {
   Snapshot,
   type Command,
   type MarketplaceCommand,
-  type PiExtensionCommand,
+  type PluginPackageCommand,
   type CommandScope,
   type DaemonEnvironment,
   type Device,
@@ -328,12 +328,12 @@ function marketplaceReply(response: Reply): MarketplaceCatalog {
   return response.catalog;
 }
 
-async function piPackageCommand(
-  command: Exclude<PiExtensionCommand, { type: "pi-extension-catalog" }>,
-): Promise<PiExtensionCatalog> {
+async function pluginPackageCommand(
+  command: Exclude<PluginPackageCommand, { type: "plugin-catalog" }>,
+): Promise<PluginCatalog> {
   const response = await send(command);
 
-  if (response.type !== "pi-extension-catalog")
+  if (response.type !== "plugin-catalog")
     throw new Error("Unexpected response from the local service");
 
   return response.catalog;
@@ -941,16 +941,14 @@ export const desktop = {
 
     return response.content;
   },
-  piExtensionCatalog: async (): Promise<PiExtensionCatalog> => {
-    const response = await send({ type: "pi-extension-catalog" });
+  pluginCatalog: async (): Promise<PluginCatalog> => {
+    const response = await send({ type: "plugin-catalog" });
 
-    if (response.type !== "pi-extension-catalog")
+    if (response.type !== "plugin-catalog")
       throw new Error("Unexpected response from the local service");
 
     return response.catalog;
   },
-  setPiExtensionEnabled: (path: string, enabled: boolean): Promise<PiExtensionCatalog> =>
-    piPackageCommand({ type: "set-pi-extension-enabled", path, enabled }),
   interfacePlugins: () => window.chef.plugins(),
   pluginsReady: () => window.chef.pluginsReady(),
   setSafeMode: (on: boolean) => window.chef.setSafeMode(on),
@@ -1057,12 +1055,9 @@ export const desktop = {
 
     return send(command, serverId);
   },
-  changePiPackages: (
-    command: Exclude<
-      PiExtensionCommand,
-      { type: "pi-extension-catalog" | "set-pi-extension-enabled" }
-    >,
-  ): Promise<PiExtensionCatalog> => piPackageCommand(command),
+  changePluginPackages: (
+    command: Exclude<PluginPackageCommand, { type: "plugin-catalog" }>,
+  ): Promise<PluginCatalog> => pluginPackageCommand(command),
   rephrasePrompt: async (
     command: Omit<RephrasePromptCommand, "type">,
   ): Promise<{ prompt: string; mentions: ReadonlyArray<RephrasedMention> }> => {

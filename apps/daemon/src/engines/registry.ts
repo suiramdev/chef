@@ -1,20 +1,13 @@
 import type { HarnessId } from "@chef/domain";
 import { Effect } from "effect";
 
+import { adapterDriver } from "./adapter/driver";
 import { EngineUnavailable, type EngineDriver, type EngineKind } from "./engine";
-import { piDriver } from "./pi/driver";
 
-const engines: Readonly<Record<HarnessId, EngineKind>> = {
-  pi: "pi",
-};
-
-const drivers: Readonly<Record<EngineKind, EngineDriver>> = {
-  pi: piDriver,
-};
+const drivers: Readonly<Record<EngineKind, EngineDriver>> = { chef: adapterDriver };
 
 const driverOf = (harnessId: HarnessId): EngineDriver | null =>
-  // SAFETY: only own keys; an inherited key like `constructor` must not resolve to a driver.
-  Object.hasOwn(engines, harnessId) ? drivers[engines[harnessId]] : null;
+  Object.hasOwn(drivers, harnessId) ? drivers[harnessId] : null;
 
 export const EngineRegistry = {
   driver: (kind: EngineKind): EngineDriver => drivers[kind],

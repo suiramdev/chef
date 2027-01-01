@@ -116,7 +116,7 @@ function senderOf(author: Author): MessageSender {
   switch (author.type) {
     case "person":
       return { type: "user" };
-    case "pi":
+    case "assistant":
       return { type: "agent", agentId: null };
     case "bot":
       return { type: "agent", agentId: author.botId };

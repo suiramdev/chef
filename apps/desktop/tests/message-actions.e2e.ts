@@ -1,12 +1,12 @@
 import { expect, test } from "@playwright/test";
 
-import { choosePi, withPiDesktop } from "./pi-fixture";
-import { lastUserText, messageText } from "./pi-model-server";
+import { chooseModel, withModelDesktop } from "./model-fixture";
+import { lastUserText, messageText } from "./model-server";
 
 test("message actions copy, quote, time and rewind prompts and responses", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
-    const { window } = await pi.launch();
+  await withModelDesktop(async (desktop, fixture) => {
+    const { window } = await fixture.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     const project = await window.evaluate(() =>
@@ -21,9 +21,9 @@ test("message actions copy, quote, time and rewind prompts and responses", async
     await window.getByRole("link", { name: "New mission", exact: true }).click();
     const harness = window.getByRole("button", { name: /^Model: / });
 
-    await expect(harness).toHaveAccessibleName(/^Model: Fixture Lab/);
+    await expect(harness).toHaveAccessibleName(/^Model: OpenCode/);
 
-    await choosePi(window);
+    await chooseModel(window);
     await window.getByLabel("Prompt", { exact: true }).fill("Where is the flour?");
     await window.getByRole("button", { name: "Start mission", exact: true }).click();
     const complete = window.getByRole("status").filter({ hasText: /^Response complete$/ });
@@ -107,15 +107,15 @@ test("message actions copy, quote, time and rewind prompts and responses", async
     await expect(composer).toHaveText("And the sugar?");
     await expect(composer).toBeFocused();
 
-    const before = pi.server.conversationRequests().length;
+    const before = fixture.server.conversationRequests().length;
 
     await window.getByRole("button", { name: "Send message", exact: true }).click();
 
     await expect(responses).toHaveCount(2);
     await expect(complete).toBeVisible();
 
-    // SAFETY: the resent prompt continues the Pi session from the kept response, so the model sees the rewound prompt once, not twice.
-    const sugar = pi.server
+    // SAFETY: the resent prompt continues the agent session from the kept response, so the model sees the rewound prompt once, not twice.
+    const sugar = fixture.server
       .conversationRequests()
       .slice(before)[0]
       ?.messages.filter(
@@ -179,7 +179,7 @@ test("message actions copy, quote, time and rewind prompts and responses", async
     await expect(prompts.last()).toContainText("why ask?");
 
     const sentPrompts = () =>
-      pi.server.conversationRequests().map((request) => lastUserText(request));
+      fixture.server.conversationRequests().map((request) => lastUserText(request));
 
     await expect
       .poll(sentPrompts)

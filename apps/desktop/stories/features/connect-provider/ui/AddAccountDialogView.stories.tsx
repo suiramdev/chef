@@ -12,13 +12,13 @@ const meta = {
   component: AddAccountDialogView,
   args: {
     title: "Add an account",
-    description: "Add as many as you like, even from the same provider.",
+    description: "Add as many as you like, even for the same agent.",
     showForm: true,
-    providerIds: ["anthropic", "openai", "groq"],
+    providerIds: ["claude", "codex", "opencode"],
     providerId: null,
     providerName: null,
     providerLabel: (provider) =>
-      provider === "anthropic" ? "Anthropic" : provider === "openai" ? "OpenAI" : "Groq",
+      provider === "claude" ? "Claude Code" : provider === "codex" ? "Codex" : "OpenCode",
     existing: 0,
     name: "",
     fallbackName: "Account 1",
@@ -42,26 +42,39 @@ type Story = StoryObj<typeof meta>;
 export const ChoosingProvider: Story = {
   play: async ({ args }) => {
     await expect(await screen.findByRole("button", { name: "Continue" })).toBeDisabled();
-    await userEvent.type(screen.getByRole("combobox", { name: "Provider" }), "open");
-    await waitFor(() => expect(screen.getByRole("option", { name: /OpenAI/ })).toBeVisible());
-    await expect(screen.queryByRole("option", { name: /Groq/ })).toBeNull();
-    await userEvent.click(screen.getByRole("option", { name: /OpenAI/ }));
+    await userEvent.type(screen.getByRole("combobox", { name: "Agent" }), "codex");
+    await waitFor(() => expect(screen.getByRole("option", { name: /^Codex/ })).toBeVisible());
+    await expect(screen.queryByRole("option", { name: /OpenCode/ })).toBeNull();
+    await userEvent.click(screen.getByRole("option", { name: /^Codex/ }));
     await expect(args.onProviderChange).toHaveBeenCalled();
+  },
+};
+
+export const NothingInstalled: Story = {
+  args: { providerIds: [] },
+  play: async () => {
+    await userEvent.click(await screen.findByRole("combobox", { name: "Agent" }));
+    await waitFor(() =>
+      expect(screen.getByText("Install Claude Code, Codex or OpenCode first.")).toBeVisible(),
+    );
   },
 };
 
 export const SecondAccount: Story = {
   args: {
-    providerId: "anthropic",
-    providerName: "Anthropic",
+    providerId: "claude",
+    providerName: "Claude Code",
     existing: 1,
     fallbackName: "Account 2",
-    oauthLabel: "Claude Pro or Max",
+    oauthLabel: "Sign in with Claude Code",
   },
   play: async ({ args }) => {
     const apiKey = await screen.findByRole("radio", { name: /Use an API key/ });
 
-    await expect(apiKey).toHaveAccessibleDescription("Billed per use by Anthropic.");
+    await expect(apiKey).toHaveAccessibleDescription(
+      "Billed per use by the company that issued the key.",
+    );
+
     await userEvent.click(apiKey);
     await expect(args.onMethodChange).toHaveBeenCalledWith("api_key");
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));
@@ -70,23 +83,23 @@ export const SecondAccount: Story = {
 };
 
 export const Starting: Story = {
-  args: { providerId: "groq", providerName: "Groq", starting: true },
+  args: { providerId: "opencode", providerName: "OpenCode", starting: true },
 };
 
 export const Failed: Story = {
   args: {
-    providerId: "openai",
-    providerName: "OpenAI",
+    providerId: "codex",
+    providerName: "Codex",
     failure: "Sign-in didn't complete. Try again.",
   },
 };
 
 export const SigningIn: Story = {
   args: {
-    title: "Connect to Anthropic",
+    title: "Connect to Claude Code",
     showForm: false,
-    providerId: "anthropic",
-    providerName: "Anthropic",
+    providerId: "claude",
+    providerName: "Claude Code",
     existing: 1,
     switchAccounts: true,
     login: (
@@ -106,7 +119,7 @@ export const SigningIn: Story = {
   },
   play: async ({ args }) => {
     await waitFor(() =>
-      expect(screen.getByText(/still be signed in to another Anthropic/)).toBeVisible(),
+      expect(screen.getByText(/still be signed in to another Claude Code/)).toBeVisible(),
     );
 
     await expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();

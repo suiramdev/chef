@@ -5,8 +5,8 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 import { missionSidebar, openMissionTool } from "./mission-sidebar";
-import { choosePi, withPiDesktop } from "./pi-fixture";
-import { lastUserText } from "./pi-model-server";
+import { chooseModel, withModelDesktop } from "./model-fixture";
+import { lastUserText } from "./model-server";
 
 const request = async (window: Page, command: Parameters<Window["chef"]["request"]>[0]) =>
   window.evaluate((sent) => globalThis.window.chef.request(sent), command);
@@ -21,8 +21,8 @@ const badge =
 
 test("the file explorer browses a workspace, opens text in Monaco and shows images and other files outside it", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
-    pi.server.script(
+  await withModelDesktop(async (desktop, fixture) => {
+    fixture.server.script(
       (sent) => sent.kind === "conversation" && lastUserText(sent).includes("fixture:files"),
       () => ({ text: "Files ready." }),
     );
@@ -55,7 +55,7 @@ test("the file explorer browses a workspace, opens text in Monaco and shows imag
       "Pantry",
     );
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
 
@@ -68,7 +68,7 @@ test("the file explorer browses a workspace, opens text in Monaco and shows imag
     if (created.type !== "project-created") throw new Error("Expected a real Project");
 
     await window.getByRole("link", { name: "New mission", exact: true }).click();
-    await choosePi(window);
+    await chooseModel(window);
     await window.getByRole("combobox", { name: "Prompt", exact: true }).click();
     await window.keyboard.type("look at the files fixture:files");
     await window.getByRole("button", { name: "Start mission", exact: true }).click();

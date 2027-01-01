@@ -1,4 +1,4 @@
-import type { MarketplaceCatalog, PiExtensionCatalog, SkillCatalog } from "@chef/domain";
+import type { MarketplaceCatalog, PluginCatalog, SkillCatalog } from "@chef/domain";
 import type { MarketplaceCommand } from "@chef/protocol";
 import { create } from "zustand";
 
@@ -15,13 +15,13 @@ export type Resource<Value> =
 type Resources = {
   readonly catalog: MarketplaceCatalog;
   readonly skills: SkillCatalog;
-  readonly plugins: PiExtensionCatalog;
+  readonly plugins: PluginCatalog;
 };
 
 type MarketplaceState = {
   readonly catalog: Resource<MarketplaceCatalog>;
   readonly skills: Resource<SkillCatalog>;
-  readonly plugins: Resource<PiExtensionCatalog>;
+  readonly plugins: Resource<PluginCatalog>;
   readonly running: ReadonlySet<string>;
   readonly query: string;
   searched(query: string): void;
@@ -33,7 +33,7 @@ type MarketplaceState = {
     command: Exclude<MarketplaceCommand, { type: "marketplace" | "read-marketplace-file" }>,
   ): Promise<void>;
   changeSkills: ChangeSkills;
-  changePlugins(work: () => Promise<PiExtensionCatalog>): Promise<void>;
+  changePlugins(work: () => Promise<PluginCatalog>): Promise<void>;
   track(key: string, work: () => Promise<void>): Promise<void>;
 };
 
@@ -90,7 +90,7 @@ export const useMarketplaceStore = create<MarketplaceState>()((set, get) => {
       read("catalog", () => desktop.marketplace(true));
     },
     refreshSkills: () => read("skills", desktop.skillCatalog),
-    refreshPlugins: () => read("plugins", desktop.piExtensionCatalog),
+    refreshPlugins: () => read("plugins", desktop.pluginCatalog),
 
     async change(command) {
       try {

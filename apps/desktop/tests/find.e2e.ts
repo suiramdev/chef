@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { choosePi, withPiDesktop } from "./pi-fixture";
-import { lastUserText } from "./pi-model-server";
+import { chooseModel, withModelDesktop } from "./model-fixture";
+import { lastUserText } from "./model-server";
 
 const highlighted = (window: Page, name: "find-match" | "find-current") =>
   window.evaluate(
@@ -26,8 +26,8 @@ const filler = Array.from({ length: 60 }, (_, line) => `Shelf ${line + 1} holds 
 
 test("Ctrl+F finds text in the conversation, or in the composer when a draft is being written", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
-    pi.server.script(
+  await withModelDesktop(async (desktop, fixture) => {
+    fixture.server.script(
       (request) =>
         request.kind === "conversation" && lastUserText(request).includes("fixture:find"),
       () => ({
@@ -37,10 +37,10 @@ test("Ctrl+F finds text in the conversation, or in the composer when a draft is 
       }),
     );
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     await window.getByRole("link", { name: "New mission", exact: true }).click();
-    await choosePi(window);
+    await chooseModel(window);
     await window.getByRole("combobox", { name: "Prompt", exact: true }).click();
     await window.keyboard.type("list the pantry fixture:find");
     await window.getByRole("button", { name: "Start mission", exact: true }).click();

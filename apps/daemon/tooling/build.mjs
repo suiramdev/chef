@@ -9,10 +9,8 @@ export const externals = [
   "better-sqlite3",
   "node-pty",
   "@napi-rs/keyring",
-  "@earendil-works/pi-coding-agent",
-  "@earendil-works/pi-mcp",
-  "@earendil-works/pi-ai/providers/google-ai-ultra",
-  "@earendil-works/pi-ai/api/google-generative-ai.lazy",
+  "@agentclientprotocol/claude-agent-acp",
+  "@agentclientprotocol/codex-acp",
 ];
 
 const bundledPlugins = ["@chef/plugin-analytics"];
@@ -56,7 +54,6 @@ if (import.meta.main) {
     outdir: path.dirname(values.outfile),
     naming: path.basename(values.outfile),
     external: [...externals, ...values.external],
-    env: "CHEF_GOOGLE_*",
     plugins: [overridableDaemon],
   });
 

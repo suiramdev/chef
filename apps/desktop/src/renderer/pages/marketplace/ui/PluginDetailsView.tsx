@@ -33,12 +33,10 @@ export function UpdatePluginButton({
 }
 
 export function PluginInChef({
-  slug,
   name,
   status,
   children,
 }: {
-  slug: string;
   name: string;
   status: ReactNode;
   children: ReactNode;
@@ -47,7 +45,7 @@ export function PluginInChef({
     <EntrySection title="In Chef" layout="list">
       <EntryRow
         layout="list"
-        media={<EntryIcon icon={pluginIcon(slug)} />}
+        media={<EntryIcon icon={pluginIcon} />}
         name={name}
         description={status}
       >
@@ -57,37 +55,7 @@ export function PluginInChef({
   );
 }
 
-export function PluginExtensions({ children }: { children: ReactNode }) {
-  return (
-    <EntrySection title="Extensions in this plug-in" layout="list">
-      {children}
-    </EntrySection>
-  );
-}
-
-export function PluginExtensionRow({
-  name,
-  enabled,
-  children,
-}: {
-  name: string;
-  enabled: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <EntryRow
-      layout="list"
-      media={<EntryIcon icon={pluginIcon()} />}
-      name={name}
-      description={enabled ? "Loads in every new conversation" : "Off: conversations don’t load it"}
-    >
-      {children}
-    </EntryRow>
-  );
-}
-
 export function PluginDetailsView({
-  slug,
   name,
   example,
   summary,
@@ -100,7 +68,6 @@ export function PluginDetailsView({
   actions,
   children,
 }: {
-  slug: string;
   name: string;
   example: boolean;
   summary: string;
@@ -120,7 +87,7 @@ export function PluginDetailsView({
           <BackLabel>Plug-ins</BackLabel>
         </Link>
       }
-      media={<EntryIcon icon={pluginIcon(slug)} large />}
+      media={<EntryIcon icon={pluginIcon} large />}
       name={name}
       badges={example && <Badge variant="outline">Example</Badge>}
       summary={summary}

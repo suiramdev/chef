@@ -1,6 +1,6 @@
 import type { Bot, Project } from "@chef/domain";
 
-import { usePiAccountModels } from "../../../features/select-model";
+import { useChefAccountModels } from "../../../features/select-model";
 import { AgentDetailsView } from "./AgentDetailsView";
 
 const addedOn = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
@@ -35,13 +35,13 @@ export const approvalText = (agent: Bot) =>
 export const addedText = (agent: Bot) => addedOn.format(new Date(agent.createdAt));
 
 export function useAgentModelName(agent: Bot) {
-  const { catalog } = usePiAccountModels();
+  const { catalog } = useChefAccountModels();
 
   return agent.model
     ? (catalog.all.find((item) => item.id === agent.model)?.name ?? agent.model)
     : catalog.default.model
-      ? `Pi’s default, ${catalog.default.model.name}`
-      : "Pi’s default model";
+      ? `Default, ${catalog.default.model.name}`
+      : "Default model";
 }
 
 export function AgentDetails({

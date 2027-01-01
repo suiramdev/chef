@@ -26,7 +26,7 @@ const meta = {
     models: [
       <OrderedModelView
         key="opus"
-        provider="anthropic"
+        provider="claude"
         name="Claude Opus 4.5"
         detail="Work account"
         effort="Auto"
@@ -36,7 +36,7 @@ const meta = {
       />,
       <OrderedModelView
         key="gpt"
-        provider="openai"
+        provider="codex"
         name="GPT-5"
         detail="Used up until 18:00"
         effort="High"
@@ -48,25 +48,25 @@ const meta = {
     accounts: [
       <AccountRowView
         key="work"
-        provider="anthropic"
+        provider="claude"
         name="Work"
-        detail="Anthropic · Max plan"
+        detail="Claude Code · Max plan"
         used={62.4}
         onPress={fn()}
       />,
       <AccountRowView
         key="personal"
-        provider="openai"
+        provider="codex"
         name="Personal"
-        detail="OpenAI · Plus plan"
+        detail="Codex · Plus plan"
         state="used-up"
         used={100}
         onPress={fn()}
       />,
       <AccountRowView
         key="environment"
-        provider="google"
-        name="Google"
+        provider="antigravity"
+        name="Antigravity"
         detail="Set outside Chef. An account you add here is used instead."
       />,
     ],
@@ -121,6 +121,20 @@ export const NothingSetUp: Story = {
   args: { models: undefined, accounts: undefined, firstModel: true, effortLimit: undefined },
 };
 
+export const NoAgentInstalled: Story = {
+  args: {
+    models: undefined,
+    accounts: undefined,
+    firstModel: true,
+    noAgent: true,
+    effortLimit: undefined,
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(/found no coding agent on this server/)).toBeVisible();
+    await expect(canvas.queryByRole("button", { name: "Add an account" })).toBeNull();
+  },
+};
+
 export const LoadingAccounts: Story = { args: { loading: true } };
 
 export const AccountsFailed: Story = {
@@ -132,7 +146,7 @@ export const ReadOnly: Story = {
     editable: false,
     onAddModel: undefined,
     models: (
-      <OrderedModelView provider="anthropic" name="Claude Opus 4.5" effort="Auto" inUse usable />
+      <OrderedModelView provider="claude" name="Claude Opus 4.5" effort="Auto" inUse usable />
     ),
   },
 };

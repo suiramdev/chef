@@ -30,19 +30,18 @@ const types = [
   "update-skills",
   "remove-skill",
   "set-skill-enabled",
-  "pi-extension-catalog",
-  "set-pi-extension-enabled",
-  "install-pi-package",
-  "remove-pi-package",
-  "update-pi-packages",
-  "check-pi-package-updates",
+  "plugin-catalog",
+  "install-plugin-package",
+  "remove-plugin-package",
+  "update-plugin-packages",
+  "check-plugin-updates",
   "list-skills",
 ] as const;
 
 export const isSkillCommand = commandsOf(types);
 
 export const skillCommand: Handler<CommandOf<(typeof types)[number]>> = (
-  { dataDir, store, piExtensions, refreshSessions, shutdown },
+  { dataDir, store, pluginPackages, refreshSessions, shutdown },
   { id, send },
   command,
 ) =>
@@ -123,33 +122,32 @@ export const skillCommand: Handler<CommandOf<(typeof types)[number]>> = (
     }
 
     if (command.type !== "list-skills") {
-      const changes =
-        command.type !== "pi-extension-catalog" && command.type !== "check-pi-package-updates";
+      const changes = command.type !== "plugin-catalog" && command.type !== "check-plugin-updates";
 
       const catalog = yield* attempt(() =>
         Match.value(command).pipe(
-          Match.when({ type: "pi-extension-catalog" }, () => piExtensions.catalog()),
-          Match.when({ type: "check-pi-package-updates" }, () => piExtensions.checkForUpdates()),
-          Match.when({ type: "set-pi-extension-enabled" }, ({ path, enabled }) =>
-            piExtensions.setEnabled(path, enabled),
+          Match.when({ type: "plugin-catalog" }, () => pluginPackages.catalog()),
+          Match.when({ type: "check-plugin-updates" }, () => pluginPackages.checkForUpdates()),
+          Match.when({ type: "install-plugin-package" }, ({ source }) =>
+            pluginPackages.install(source),
           ),
-          Match.when({ type: "install-pi-package" }, ({ source }) => piExtensions.install(source)),
-          Match.when({ type: "remove-pi-package" }, ({ source, deleteData }) =>
-            piExtensions.remove(source, deleteData),
+          Match.when({ type: "remove-plugin-package" }, ({ source, deleteData }) =>
+            pluginPackages.remove(source, deleteData),
           ),
-          Match.when({ type: "update-pi-packages" }, ({ sources }) => piExtensions.update(sources)),
+          Match.when({ type: "update-plugin-packages" }, ({ sources }) =>
+            pluginPackages.update(sources),
+          ),
           Match.exhaustive,
         ),
       ).pipe(
-        Effect.onExit((exit) =>
+        Effect.onExit(() =>
           Effect.sync(() => {
-            if (changes && (command.type !== "set-pi-extension-enabled" || Exit.isSuccess(exit)))
-              refreshSessions();
+            if (changes) refreshSessions();
           }),
         ),
       );
 
-      send({ id, type: "pi-extension-catalog", catalog });
+      send({ id, type: "plugin-catalog", catalog });
 
       return sent;
     }

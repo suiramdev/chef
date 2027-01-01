@@ -1,8 +1,8 @@
 import type { Command, Reply } from "@chef/protocol";
 import { expect, test, type Page } from "@playwright/test";
 
-import { type PiFixture, withPiDesktop } from "./pi-fixture";
-import { lastUserText, messageText, steps } from "./pi-model-server";
+import { type ModelFixture, withModelDesktop } from "./model-fixture";
+import { lastUserText, messageText, steps } from "./model-server";
 import { openAgentWork, typingBubble } from "./thinking";
 
 function request(window: Page, command: Command): Promise<Reply> {
@@ -26,8 +26,8 @@ async function completedRuns(window: Page, missionId: string) {
   }
 }
 
-async function openCompletedMission(pi: PiFixture) {
-  const { window } = await pi.launch();
+async function openCompletedMission(fixture: ModelFixture) {
+  const { window } = await fixture.launch();
   await window.emulateMedia({ reducedMotion: "reduce" });
   const project = await request(window, { type: "create-project", name: "Steering", sources: [] });
 
@@ -38,9 +38,9 @@ async function openCompletedMission(pi: PiFixture) {
     generativeUi: "when-asked",
   });
 
-  const account = project.snapshot.agentAccounts.find((item) => item.harnessId === "pi");
+  const account = project.snapshot.agentAccounts.find((item) => item.harnessId === "chef");
 
-  if (!account) throw new Error("Expected the seeded Pi account");
+  if (!account) throw new Error("Expected the seeded Chef account");
   const started = await request(window, {
     type: "start-mission",
     projectId: project.projectId,
@@ -67,19 +67,19 @@ async function openCompletedMission(pi: PiFixture) {
 
 test("A message sent while the agent works steers its running turn, with no queue and no Queue/Steer setting", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
-    pi.server.script("fixture:steer", () => ({
+  await withModelDesktop(async (desktop, fixture) => {
+    fixture.server.script("fixture:steer", () => ({
       chunks: ["Working ", { hold: "steer" }, "on it."],
     }));
 
-    const { window, missionId } = await openCompletedMission(pi);
+    const { window, missionId } = await openCompletedMission(fixture);
     const chat = window.getByRole("form", { name: "Send message", exact: true });
     const message = chat.getByLabel("Message", { exact: true });
     const stop = chat.getByRole("button", { name: "Stop agent", exact: true });
 
     await message.fill("fixture:steer Keep going");
     await message.press("Enter");
-    await pi.server.waiting("steer");
+    await fixture.server.waiting("steer");
 
     await expect(stop).toBeEnabled();
     await expect(message).toBeEditable();
@@ -102,10 +102,12 @@ test("A message sent while the agent works steers its running turn, with no queu
     await expect(stop).toBeEnabled();
 
     await desktop.screenshot(test.info().outputPath("steered-message.png"));
-    pi.server.release("steer");
+    fixture.server.release("steer");
 
     await expect
-      .poll(() => pi.server.conversationRequests().map((request) => lastUserText(request).trim()))
+      .poll(() =>
+        fixture.server.conversationRequests().map((request) => lastUserText(request).trim()),
+      )
       .toContain("Use pnpm instead");
 
     await expect.poll(() => completedRuns(window, missionId), { timeout: 20_000 }).toBe(2);
@@ -124,8 +126,8 @@ test("A message sent while the agent works steers its running turn, with no queu
 
 test("steering a working agent closes the thinking it interrupts, each stretch of thinking gets its own entry in the sidebar, and only the bubbles stay in the chat, and the agent goes on in the same session", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
-    pi.server.script(
+  await withModelDesktop(async (desktop, fixture) => {
+    fixture.server.script(
       "fixture:steer-cot",
       steps(
         {
@@ -139,21 +141,22 @@ test("steering a working agent closes the thinking it interrupts, each stretch o
       ),
     );
 
-    const after = pi.server.script(
+    const after = fixture.server.script(
       "Use pnpm instead",
       steps(
         {
+          chunks: [{ hold: "npm" }],
           toolCall: {
             name: "send_message",
             arguments: { text: "Switching to pnpm now." },
           },
         },
         { toolCall: { name: "bash", arguments: { command: "echo pnpm" } } },
-        { text: "Switched to pnpm." },
+        { chunks: [{ hold: "pnpm" }, "Switched to pnpm."] },
       ),
     );
 
-    const { window, missionId } = await openCompletedMission(pi);
+    const { window, missionId } = await openCompletedMission(fixture);
     const chat = window.getByRole("form", { name: "Send message", exact: true });
     const message = chat.getByLabel("Message", { exact: true });
     const log = window.getByRole("log", { name: "Messages", exact: true });
@@ -165,7 +168,7 @@ test("steering a working agent closes the thinking it interrupts, each stretch o
 
     await message.fill("Install the dependencies fixture:steer-cot");
     await message.press("Enter");
-    await pi.server.waiting("mid");
+    await fixture.server.waiting("mid");
 
     await expect(line(0, "Thinking")).toHaveAttribute("aria-expanded", "true");
     await expect(traces.last()).toContainText("Installing with npm.");
@@ -181,7 +184,15 @@ test("steering a working agent closes the thinking it interrupts, each stretch o
     await expect(typingBubble(log)).toBeVisible();
 
     await desktop.screenshot(test.info().outputPath("steered-live.png"));
-    pi.server.release("mid");
+    fixture.server.release("mid");
+
+    for (const [index, held] of ["npm", "pnpm"].entries()) {
+      await fixture.server.waiting(held);
+
+      await expect(line(index + 1, "Thinking")).toHaveAttribute("aria-expanded", "true");
+
+      fixture.server.release(held);
+    }
 
     await expect(
       window.getByRole("article", { name: "Agent message", exact: true }).last(),

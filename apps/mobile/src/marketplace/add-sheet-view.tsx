@@ -147,12 +147,12 @@ export function PluginSheetView({
     >
       <View style={styles.form}>
         <Field
-          label="Pi package"
+          label="Package"
           mono
           {...plain}
           value={source}
           onChangeText={onSource}
-          placeholder="npm:my-pi-package"
+          placeholder="npm:chef-plugin-name"
           help={
             startsAtOnce
               ? "From npm, Git or a folder on the server. Plug-ins run with full access there and start at once, so add only ones you trust."

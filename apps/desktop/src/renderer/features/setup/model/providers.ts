@@ -24,8 +24,7 @@ export function useSetupProviders() {
     agentAccountId,
     providers,
     error: load?.error,
-    connected:
-      providers?.filter(({ configured, accounts }) => configured || (accounts?.length ?? 0) > 0) ??
-      [],
+    loading: load?.loading ?? false,
+    connected: providers?.filter(({ configured }) => configured) ?? [],
   };
 }

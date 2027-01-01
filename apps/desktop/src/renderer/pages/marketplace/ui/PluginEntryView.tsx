@@ -20,7 +20,7 @@ export function PluginEntryView({
 }) {
   return (
     <EntryRow
-      media={<EntryIcon icon={pluginIcon(slug)} />}
+      media={<EntryIcon icon={pluginIcon} />}
       name={name}
       badges={example && <Badge variant="outline">Example</Badge>}
       description={summary}

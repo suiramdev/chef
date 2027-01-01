@@ -82,7 +82,7 @@ const exercise = (filename: string) =>
     accounts
       .prepare(
         `INSERT INTO missions (id, name, mode, harness_id, approval_mode, last_activity_at, created_by)
-        VALUES (?, 'Shelves', 'checkout', 'pi', 'auto', '2026-12-01T09:00:00.000Z', ?)`,
+        VALUES (?, 'Shelves', 'checkout', 'chef', 'auto', '2026-12-01T09:00:00.000Z', ?)`,
       )
       .run(missionId, userId);
 

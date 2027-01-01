@@ -1,11 +1,11 @@
 import { expect, test } from "@playwright/test";
 
 import { missionTitle } from "./mission-sidebar";
-import { choosePi, createTeam, withPiDesktop } from "./pi-fixture";
-import { lastUserText, messageText, type PiModelRequest } from "./pi-model-server";
+import { chooseModel, createTeam, withModelDesktop } from "./model-fixture";
+import { lastUserText, messageText, type ModelRequest } from "./model-server";
 import { openAgentWork } from "./thinking";
 
-const systemOf = (request: PiModelRequest) =>
+const systemOf = (request: ModelRequest) =>
   request.messages
     .filter((message) => message.role === "system" || message.role === "developer")
     .map(messageText)
@@ -15,16 +15,16 @@ const persona = /You are (Lead|Dev|Reviewer|Recruiter), /;
 
 test("the composers never pick an agent, so a mission from the home composer has no agent; right-clicking the mission and choosing Hand off gives it to an agent who answers from then on, and shows the change in the mission and the agent's chat; a mission without an owner never reads No agent", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
-    pi.server.script(
+  await withModelDesktop(async (desktop, fixture) => {
+    fixture.server.script(
       (request) =>
         request.kind === "conversation" &&
         !persona.test(systemOf(request)) &&
         lastUserText(request).includes("fixture:hand-off"),
-      () => ({ text: "Pi stocked the larder." }),
+      () => ({ text: "Chef stocked the larder." }),
     );
 
-    pi.server.script(
+    fixture.server.script(
       (request) =>
         request.kind === "conversation" &&
         systemOf(request).includes("You are Reviewer, ") &&
@@ -32,15 +32,15 @@ test("the composers never pick an agent, so a mission from the home composer has
       () => ({ reasoning: "Counting the bottles on each rack.", text: "The cellar is dry." }),
     );
 
-    pi.server.script(
+    fixture.server.script(
       (request) =>
         request.kind === "conversation" &&
         !persona.test(systemOf(request)) &&
         lastUserText(request).includes("Back to you"),
-      () => ({ text: "Pi is back." }),
+      () => ({ text: "Chef is back." }),
     );
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     await createTeam(window);
 
@@ -52,7 +52,7 @@ test("the composers never pick an agent, so a mission from the home composer has
 
     if (created.type !== "project-created") throw new Error("Expected a real Project");
     await window.getByRole("link", { name: "New mission", exact: true }).click();
-    await choosePi(window);
+    await chooseModel(window);
 
     const agentControls = window.locator(
       '[role="button"][aria-label^="Agent: "], button[aria-label^="Agent: "], a[aria-label^="Agent: "], [role="img"][aria-label^="Agent: "]',
@@ -66,7 +66,7 @@ test("the composers never pick an agent, so a mission from the home composer has
     await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
     await expect(window.getByRole("article", { name: "Agent message", exact: true })).toContainText(
-      "Pi stocked the larder.",
+      "Chef stocked the larder.",
       { timeout: 30_000 },
     );
 
@@ -191,10 +191,10 @@ test("the composers never pick an agent, so a mission from the home composer has
 
     await expect(
       window.getByRole("article", { name: "Agent message", exact: true }).last(),
-    ).toContainText("Pi is back.", { timeout: 30_000 });
+    ).toContainText("Chef is back.", { timeout: 30_000 });
 
     expect(
-      pi.server
+      fixture.server
         .conversationRequests()
         .filter((request) => lastUserText(request).includes("And the cellar?"))
         .every((request) => systemOf(request).includes("You are Reviewer, ")),

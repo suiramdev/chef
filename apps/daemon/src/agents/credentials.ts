@@ -60,7 +60,7 @@ const contextOf = ({ holderId, name }: Pick<StoredCredential, "holderId" | "name
 const mentions = (command: string, name: string) =>
   new RegExp(`(?<![A-Za-z0-9_])${name}(?![A-Za-z0-9_])`).test(command);
 
-export const holderOf = (botId: string | null): CredentialHolder => botId ?? "pi";
+export const holderOf = (botId: string | null): CredentialHolder => botId ?? "assistant";
 
 export class CredentialVault {
   private readonly opened = new Map<string, { readonly sealed: string; readonly value: string }>();

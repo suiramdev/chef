@@ -84,7 +84,7 @@ export function installSkills(
 ): Promise<void> {
   return runSkillsCli(
     location,
-    ["add", source, "--agent", "pi", "--yes"],
+    ["add", source, "--agent", "codex", "--yes"],
     `install skills from ${source}`,
     signal,
   ).catch((cause: unknown) => {
@@ -131,7 +131,7 @@ export async function removeSkill(
 
   await runSkillsCli(
     location,
-    ["remove", folder!, "--agent", "pi", "--yes"],
+    ["remove", folder!, "--agent", "codex", "--yes"],
     `remove ${name}`,
     signal,
   );

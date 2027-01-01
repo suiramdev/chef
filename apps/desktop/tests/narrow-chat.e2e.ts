@@ -2,8 +2,8 @@ import { expect, test } from "@playwright/test";
 
 import { expectNoPaneScrollAbove } from "./desktop-fixture";
 import { closeMissionSidebar } from "./mission-sidebar";
-import { choosePi, withPiDesktop } from "./pi-fixture";
-import { lastUserText } from "./pi-model-server";
+import { chooseModel, withModelDesktop } from "./model-fixture";
+import { lastUserText } from "./model-server";
 
 const recipe = Array.from(
   { length: 40 },
@@ -12,18 +12,18 @@ const recipe = Array.from(
 
 test("at phone width, the chat fills its pane and scrolls from its padding", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
-    pi.server.script(
+  await withModelDesktop(async (desktop, fixture) => {
+    fixture.server.script(
       (request) =>
         request.kind === "conversation" && lastUserText(request).includes("Write the recipe"),
       () => ({ chunks: [recipe] }),
     );
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     await window.getByRole("link", { name: "New mission", exact: true }).click();
-    await choosePi(window);
+    await chooseModel(window);
     await window.getByLabel("Prompt", { exact: true }).fill("Write the recipe");
     await window.getByRole("button", { name: "Start mission", exact: true }).click();
 

@@ -4,10 +4,9 @@ import {
   type DaemonSafeMode,
   type InstalledPlugin,
   type MarketplacePlugin,
-  type PackagePart,
-  type PiExtensionCatalog,
-  type PiExtensionEntry,
-  type PiPackage,
+  type PluginCatalog,
+  type PluginPackage,
+  type PluginPart,
 } from "@chef/domain";
 
 type Pill = { readonly label: string; readonly tone: "neutral" | "warn" | "bad" };
@@ -15,17 +14,17 @@ type Pill = { readonly label: string; readonly tone: "neutral" | "warn" | "bad" 
 export type PluginRow = {
   readonly id: string;
   readonly plugin: InstalledPlugin | null;
-  readonly pkg: PiPackage | null;
+  readonly pkg: PluginPackage | null;
 };
 
 export const pluginOf = (
-  catalog: PiExtensionCatalog | undefined,
-  pkg: PiPackage | null,
+  catalog: PluginCatalog | undefined,
+  pkg: PluginPackage | null,
 ): InstalledPlugin | null =>
   (pkg && catalog?.plugins?.find((plugin) => plugin.source === pkg.source)) ?? null;
 
 export function unlistedPlugins(
-  catalog: PiExtensionCatalog | undefined,
+  catalog: PluginCatalog | undefined,
   listed: ReadonlyArray<MarketplacePlugin>,
 ): ReadonlyArray<PluginRow> {
   const shown = new Set(listed.map((entry) => pluginState(entry, catalog).pkg));
@@ -70,21 +69,18 @@ export function pluginPill(
   return { label: plugin?.bundled ? "Built-in" : "Added", tone: "neutral" };
 }
 
-export const partNames: Record<PackagePart, string> = {
+export const partNames: Record<PluginPart, string> = {
   daemon: "Local service",
-  pi: "Pi extension",
   app: "Interface",
 };
 
 export function partsOf(
   plugin: InstalledPlugin | null,
-  extensions: ReadonlyArray<PiExtensionEntry>,
-  listed: ReadonlyArray<PackagePart> = [],
-): ReadonlyArray<PackagePart> {
+  listed: ReadonlyArray<PluginPart> = [],
+): ReadonlyArray<PluginPart> {
   const unread = plugin !== null && plugin.problem !== null;
-  const has: Record<PackagePart, boolean> = {
+  const has: Record<PluginPart, boolean> = {
     daemon: plugin?.daemon !== undefined || (unread && listed.includes("daemon")),
-    pi: extensions.length > 0,
     app:
       plugin !== null &&
       (plugin.digest !== null ||
@@ -92,25 +88,23 @@ export function partsOf(
         (unread && listed.includes("app"))),
   };
 
-  return (["daemon", "pi", "app"] as const).filter((part) => has[part]);
+  return (["daemon", "app"] as const).filter((part) => has[part]);
 }
 
 export type PartRow = {
-  readonly part: PackagePart;
+  readonly part: PluginPart;
   readonly value: string;
   readonly detail: string;
 };
 
 export function partRow(
-  part: PackagePart,
+  part: PluginPart,
   {
     plugin,
-    extensions,
     allOff,
     server,
   }: {
     readonly plugin: InstalledPlugin | null;
-    readonly extensions: ReadonlyArray<PiExtensionEntry>;
     readonly allOff: boolean;
     readonly server: string;
   },
@@ -121,15 +115,6 @@ export function partRow(
       value: "Desktop only",
       detail: "Its pages, tabs and buttons show in the desktop app, not on this phone.",
     };
-
-  if (part === "pi")
-    return extensions.length > 0 && extensions.every((extension) => !extension.enabled)
-      ? { part, value: "Off", detail: "Agents don’t load it." }
-      : {
-          part,
-          value: "Works here",
-          detail: `Agents on ${server} use it, also when you write from this phone.`,
-        };
 
   const problem = plugin && daemonPartProblem(plugin, { allOff });
 
@@ -164,31 +149,25 @@ export function newPartText({ newParts = [] }: InstalledPlugin): string {
     .join(" ");
 }
 
-export function accessNote(parts: ReadonlyArray<PackagePart>): string {
+export function accessNote(parts: ReadonlyArray<PluginPart>): string {
   const unknown = parts.length === 0;
 
   return [
     "Plug-ins run with full access on the server.",
-    unknown
-      ? "A local service part starts as soon as it’s on, and new conversations load a Pi extension."
-      : null,
+    unknown ? "A local service part starts as soon as it’s on." : null,
     parts.includes("daemon") ? "This one’s local service part starts as soon as it’s on." : null,
-    parts.includes("pi") ? "New conversations load its Pi extension." : null,
   ]
     .filter(Boolean)
     .join(" ");
 }
 
-export function removalText(
-  plugin: InstalledPlugin | null,
-  extensions: ReadonlyArray<PiExtensionEntry>,
-): string {
-  const parts = partsOf(plugin, extensions);
+export function removalText(plugin: InstalledPlugin | null): string {
+  const parts = partsOf(plugin);
 
   return [
     parts.includes("daemon") ? "Its local service part stops at once." : null,
     parts.includes("app") ? "Its interface goes away from the desktop app." : null,
-    parts.includes("pi") || parts.length === 0 ? "New conversations won’t load it." : null,
+    parts.length === 0 ? "Chef won’t load it anymore." : null,
     plugin?.hasData
       ? "The server keeps the data it saved; to delete it too, remove it from the desktop app."
       : null,

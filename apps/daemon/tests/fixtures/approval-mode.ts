@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { openDatabase } from "@chef/database";
-import { fauxToolCall } from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 
 import { attempt, runPromise } from "../../src/shared/errors";
@@ -14,11 +13,12 @@ import {
   Threads,
   createPantry,
   isolate,
-  piAccounts,
+  agentAccounts,
   reply,
-  scriptedPi,
+  scriptedAgent,
   write,
-} from "../controlled-pi";
+} from "../controlled-agent";
+import { toolCall } from "../fake-agent/model";
 
 const question = "Which shelf should hold the flour?";
 
@@ -41,18 +41,23 @@ await runPromise(
         await runPromise(
           attempt(async () => {
             const projectId = await database.createProject("Pantry", [repository]);
-            const pi = scriptedPi();
-            const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
+            const agent = scriptedAgent();
+            const { accounts, agentAccountId } = await agentAccounts(
+              database,
+              dataDirectory,
+              agent,
+            );
+
             const threads = new Threads(database, dataDirectory, accounts, {
               answered: new Set(["auto-question", "ask-bash", "after-ask", "stored-auto"]),
             });
 
             await mkdir(build);
-            pi.script(
+            agent.script(
               act(bash("auto-bash", "rm -rf build && git status")),
               act(write("auto-write", notes, "Pantry notes")),
               act(
-                fauxToolCall(
+                toolCall(
                   "ask_user_question",
                   {
                     questions: [
@@ -98,7 +103,7 @@ await runPromise(
             );
 
             await mkdir(build);
-            pi.script(act(bash("ask-bash", "rm -rf build && git status")), reply("Cleaned."));
+            agent.script(act(bash("ask-bash", "rm -rf build && git status")), reply("Cleaned."));
 
             const ask = await threads.start(projectId, agentAccountId, "ask", "Clean up.");
             const bashApproval = await threads.approval("ask-bash");
@@ -124,7 +129,7 @@ await runPromise(
 
             await database.setThreadSettings({ approvalMode: "yolo" });
             await access(notes);
-            pi.script(
+            agent.script(
               act(bash("yolo-reset", "git add -A && git reset --hard")),
               act(write("yolo-write", npmrc, "save-exact=true")),
               act(bash("yolo-push", "git push --force origin main || true")),
@@ -149,7 +154,7 @@ await runPromise(
             );
 
             await database.setThreadSettings({ approvalMode: "auto" });
-            pi.script(
+            agent.script(
               act(bash("before-ask", "echo before")),
               async () => {
                 await database.setThreadSettings({ approvalMode: "ask" });
@@ -170,7 +175,7 @@ await runPromise(
               "choosing Ask holds back a turn that started in auto",
             );
 
-            pi.script(act(bash("stored-auto", "echo woken")), reply("Woken."));
+            agent.script(act(bash("stored-auto", "echo woken")), reply("Woken."));
 
             const stale = await threads.start(projectId, agentAccountId, "auto", "Wake up.");
             const woken = await threads.approval("stored-auto");
@@ -183,12 +188,13 @@ await runPromise(
               "a turn started with a mission's stored auto mode still asks under Ask",
             );
 
-            assert.equal(pi.unanswered(), 0);
+            assert.equal(agent.unanswered(), 0);
+            await threads.manager.close();
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
         );
 
         process.stdout.write(
-          "Auto mode ran Pi's bash and write without approval; ask mode and questions still asked; YOLO ran a hard reset, a sensitive edit and a force push without asking.\n",
+          "Auto mode ran Chef's bash and write without approval; ask mode and questions still asked; YOLO ran a hard reset, a sensitive edit and a force push without asking.\n",
         );
       }),
     (directory) =>

@@ -21,7 +21,7 @@ import {
   memoryNames,
   readLearned,
 } from "../agents/learning";
-import type { McpScope } from "../engines/pi/mcp";
+import type { McpScope } from "../engines/adapter/mcp";
 import { attempt, runPromise } from "../shared/errors";
 import type { LocatedSkill } from "../skills/locate";
 import {
@@ -190,7 +190,7 @@ export async function executeChatRun(
       await host.runTurn(
         {
           harnessId: account.account.harnessId,
-          pi: account.pi,
+          runtime: account.runtime,
           environment: account.environment,
           model,
           effort,

@@ -1,14 +1,14 @@
 import { expect, test } from "@playwright/test";
 
-import { withPiDesktop } from "./pi-fixture";
-import { failAfterPartial } from "./pi-model-server";
+import { withModelDesktop } from "./model-fixture";
+import { failAfterPartial } from "./model-server";
 
 test("a lost model connection shows a toast above the composer that can't be closed, resumes the work with Continue, and leaves once the model answers", async () => {
   test.setTimeout(180_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     let connected = false;
 
-    pi.server.script(
+    fixture.server.script(
       ({ kind }) => kind === "conversation",
       () =>
         connected
@@ -16,7 +16,7 @@ test("a lost model connection shows a toast above the composer that can't be clo
           : failAfterPartial([], "Connection error.").turn,
     );
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     await window.evaluate(() =>
@@ -25,7 +25,7 @@ test("a lost model connection shows a toast above the composer that can't be clo
 
     await window.getByRole("link", { name: "New mission", exact: true }).click();
 
-    await expect(window.getByRole("button", { name: /^Model: Fixture Lab/ })).toBeVisible();
+    await expect(window.getByRole("button", { name: /^Model: OpenCode/ })).toBeVisible();
 
     await window.getByLabel("Prompt", { exact: true }).fill("Tidy the pantry.");
     await window.getByRole("button", { name: "Start mission", exact: true }).click();
@@ -50,7 +50,7 @@ test("a lost model connection shows a toast above the composer that can't be clo
 
     connected = true;
     await resume.click();
-    await pi.server.waiting("answer");
+    await fixture.server.waiting("answer");
 
     await expect(toast).toContainText("Reconnecting to the model provider…");
     await expect(toast.getByRole("button")).toHaveCount(0);
@@ -58,7 +58,7 @@ test("a lost model connection shows a toast above the composer that can't be clo
 
     await desktop.screenshot(test.info().outputPath("reconnecting.png"));
 
-    pi.server.release("answer");
+    fixture.server.release("answer");
 
     await expect(window.getByText("Picked the work up again.")).toBeVisible();
     await expect(toast).toHaveCount(0);

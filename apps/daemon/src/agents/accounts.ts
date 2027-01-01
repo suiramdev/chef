@@ -17,11 +17,11 @@ import type { SnapshotAgentAccount } from "@chef/protocol";
 import { Effect, Option, Schema } from "effect";
 import { log } from "evlog";
 
+import { cliAgent } from "../engines/adapter/agents";
+import { noAgentMessage } from "../engines/adapter/driver";
+import { agentProviders } from "../engines/adapter/providers";
+import { type AccountRuntime, AdapterRuntime } from "../engines/adapter/runtime";
 import type { DetectedEngine, EngineDriver } from "../engines/engine";
-import type { PiAccountRuntime } from "../engines/pi/account-runtime";
-import { withProviderAccount } from "../engines/pi/provider-accounts";
-import { piProviders } from "../engines/pi/providers";
-import { PiRuntime } from "../engines/pi/runtime";
 import { EngineRegistry } from "../engines/registry";
 import { attempt, noneOnErrorCode, runPromise } from "../shared/errors";
 import { withoutGitEnvironment } from "../shared/processes";
@@ -78,7 +78,7 @@ export function removeClaudeProfileDirectories(dataDirectory: string): Promise<v
 
 export interface ResolvedAgentAccount {
   account: AgentAccount;
-  pi: PiAccountRuntime;
+  runtime: AccountRuntime;
   environment: Readonly<Record<string, string | undefined>>;
   defaultModel: string | null;
   defaultEffort: EffortLevel | null;
@@ -93,7 +93,7 @@ export class AgentAccountManager {
     private readonly database: Database,
     dataDirectory: string,
     // SAFETY: the daemon passes its own runtime with the configured secret store; the default keeps standalone managers on a 0600 key file.
-    private readonly pi: PiRuntime = new PiRuntime({
+    private readonly adapter: AdapterRuntime = new AdapterRuntime({
       dataDirectory,
       database,
       secrets: new SecretStore({
@@ -137,7 +137,7 @@ export class AgentAccountManager {
     if (!(await this.database.setAgentAccountFallbacks(id, fallbacks)))
       throw new AgentAccountError("This agent account no longer exists.");
 
-    this.pi.providerAccounts(id).touch();
+    this.adapter.account(id).providerAccounts.touch();
   }
 
   async setModels(id: string, models: AgentAccountSettings["models"]): Promise<void> {
@@ -178,9 +178,11 @@ export class AgentAccountManager {
     if (!harness.available)
       throw new AgentAccountError(harness.message ?? "This agent account is unavailable.");
 
+    if ((await this.adapter.installed()).length === 0) throw new AgentAccountError(noAgentMessage);
+
     return {
       account,
-      pi: this.pi.account(account.id),
+      runtime: this.adapter.account(account.id),
       environment: withoutGitEnvironment({ ...process.env }),
       defaultModel: settings.defaultModel,
       defaultEffort: settings.defaultEffort,
@@ -217,7 +219,7 @@ export class AgentAccountManager {
           return unavailable(harness.message ?? `${driver.displayName} is unavailable.`);
 
         const reported = await driver.accounts.models({
-          pi: this.pi.account(account.id),
+          runtime: this.adapter.account(account.id),
           signal,
         });
 
@@ -251,24 +253,29 @@ export class AgentAccountManager {
   }
 
   private inspect(account: AgentAccount, harness: DetectedEngine): Promise<AgentAccountStatus> {
-    return this.driver(account).accounts.authStatus(account, harness, this.pi.account(account.id));
+    return this.driver(account).accounts.authStatus(
+      account,
+      harness,
+      this.adapter.account(account.id),
+    );
   }
 
-  async piAccount(id: string): Promise<PiAccountRuntime> {
+  async accountRuntime(id: string): Promise<AccountRuntime> {
     const account = await this.account(id);
     const harness = await this.driver(account).accounts.detect();
 
-    if (!harness.available) throw new AgentAccountError(harness.message ?? "Pi is unavailable.");
+    if (!harness.available)
+      throw new AgentAccountError(harness.message ?? "Chef found no agent to run.");
 
-    return this.pi.account(account.id);
+    return this.adapter.account(account.id);
   }
 
   async providers(id: string): Promise<AgentAccountProviders> {
-    return { agentAccountId: id, providers: await piProviders(await this.piAccount(id)) };
+    return { agentAccountId: id, providers: await agentProviders(await this.accountRuntime(id)) };
   }
 
   async refreshUsage(id: string): Promise<AgentAccountProviders> {
-    await (await this.piAccount(id)).refreshUsage();
+    await (await this.accountRuntime(id)).refreshUsage();
 
     return this.providers(id);
   }
@@ -278,14 +285,14 @@ export class AgentAccountManager {
     accountId: string,
     change: { readonly name?: string; readonly paused?: boolean },
   ): Promise<AgentAccountProviders> {
-    const { pi, account } = await this.providerAccount(id, accountId);
+    const { runtime } = await this.providerAccount(id, accountId);
 
     await this.database.updateProviderAccount(id, accountId, {
       ...change,
       ...(change.name === undefined ? undefined : { name: change.name.trim() }),
     });
 
-    await pi.syncProvider(account.providerId);
+    runtime.providerAccounts.touch();
 
     return this.providers(id);
   }
@@ -295,12 +302,12 @@ export class AgentAccountManager {
     providerId: string,
     accountIds: ReadonlyArray<string>,
   ): Promise<AgentAccountProviders> {
-    const pi = await this.piAccount(id);
+    const runtime = await this.accountRuntime(id);
 
     if (!(await this.database.orderProviderAccounts(id, providerId, accountIds)))
       throw new AgentAccountError("These accounts have changed. Check the list and try again.");
 
-    await pi.syncProvider(providerId);
+    runtime.providerAccounts.touch();
 
     return this.providers(id);
   }
@@ -310,33 +317,27 @@ export class AgentAccountManager {
     providerId: string,
     accountId?: string,
   ): Promise<AgentAccountProviders> {
-    const pi = await this.piAccount(id);
+    const runtime = await this.accountRuntime(id);
+    const { providerAccounts } = runtime;
     const target =
-      accountId ?? pi.providerAccounts.preferred(await pi.providerAccounts.of(providerId))?.id;
+      accountId ?? providerAccounts.preferred(await providerAccounts.of(providerId))?.id;
 
-    if (target !== undefined) {
-      const runtime = await pi.models();
+    const agent = cliAgent(providerId);
 
-      await withProviderAccount({ providerId, accountId: target }, () =>
-        runtime.logout(providerId),
-      );
-
-      await pi.syncProvider(providerId);
+    if (agent && target !== undefined) {
+      await runtime.signOut(agent, target);
+      providerAccounts.touch();
     }
 
     return this.providers(id);
   }
 
   async providerAccount(id: string, accountId: string) {
-    const pi = await this.piAccount(id);
-    const account = (await pi.providerAccounts.all()).find((item) => item.id === accountId);
+    const runtime = await this.accountRuntime(id);
+    const account = (await runtime.providerAccounts.all()).find((item) => item.id === accountId);
 
     if (!account) throw new AgentAccountError("This account was removed. Refresh the list.");
 
-    return { pi, account };
-  }
-
-  async deviceId(): Promise<string> {
-    return (await this.database.snapshot()).machine.id;
+    return { runtime, account };
   }
 }
