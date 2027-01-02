@@ -11,6 +11,7 @@ import { Switch } from "@chef/ui/components/switch";
 import { Textarea } from "@chef/ui/components/textarea";
 import { IconAddImage } from "@pixilui/icons/react/add-image";
 import { IconEnhance } from "@pixilui/icons/react/enhance";
+import { IconSendTo } from "@pixilui/icons/react/send-to";
 import type { ReactNode } from "react";
 
 import { SettingsPage, SettingsRow, SettingsSection, SettingsCard } from "./SettingsLayout";
@@ -32,6 +33,7 @@ export function RephraseSettingsView({ children }: { children: ReactNode }) {
 export function RephraseFormView({
   id,
   enabled,
+  automatic,
   includeImages,
   modelSelector,
   levels,
@@ -41,6 +43,7 @@ export function RephraseFormView({
   saving,
   error,
   onEnabledChange,
+  onAutomaticChange,
   onIncludeImagesChange,
   onEffortChange,
   onInstructionsChange,
@@ -49,6 +52,7 @@ export function RephraseFormView({
 }: {
   id: string;
   enabled: boolean;
+  automatic: boolean;
   includeImages: boolean;
   modelSelector: ReactNode;
   levels: ReadonlyArray<EffortLevel>;
@@ -58,6 +62,7 @@ export function RephraseFormView({
   saving: boolean;
   error: string | undefined;
   onEnabledChange(enabled: boolean): void;
+  onAutomaticChange(automatic: boolean): void;
   onIncludeImagesChange(includeImages: boolean): void;
   onEffortChange(effort: EffortLevel | null): void;
   onInstructionsChange(instructions: string): void;
@@ -83,6 +88,18 @@ export function RephraseFormView({
               checked={enabled}
               disabled={saving}
               onCheckedChange={(enabled) => onEnabledChange(enabled)}
+            />
+          </SettingsRow>
+          <SettingsRow
+            icon={<IconSendTo />}
+            title="Rephrase when you send"
+            description="Rewrites each message when you press Send, then sends the new version. Press Esc while it works to keep your own words."
+          >
+            <Switch
+              aria-label="Rephrase when you send"
+              checked={automatic}
+              disabled={saving || !enabled}
+              onCheckedChange={(automatic) => onAutomaticChange(automatic)}
             />
           </SettingsRow>
           <SettingsRow

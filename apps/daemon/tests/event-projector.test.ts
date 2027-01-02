@@ -85,6 +85,46 @@ const project = (input: ReadonlyArray<EngineEvent>, options: Partial<ProjectorOp
   );
 
 describe("EventProjector", () => {
+  test("a message streams as it is written and ends once, with what the finished one adds", async () => {
+    const { writes } = await project([
+      { type: "message.drafted", callId: "a", text: "I fixed " },
+      { type: "message.drafted", callId: "a", text: "the test." },
+      { type: "message.sent", callId: "a", text: "I fixed the test. Done.", workDone: true },
+      { type: "message.sent", callId: "b", text: "Bye." },
+    ]);
+
+    const events = writes.flat();
+    const texts = Map.groupBy(
+      events.filter((event) => event.type === "message-delta"),
+      (event) => event.messageId,
+    );
+
+    expect([...texts.values()].map((parts) => parts.map(({ text }) => text).join(""))).toEqual([
+      "I fixed the test. Done.",
+      "Bye.",
+    ]);
+
+    expect(events.filter((event) => event.type === "message-end")).toMatchObject([
+      { workDone: true },
+      {},
+    ]);
+
+    expect(events.filter((event) => event.type === "message-start")).toHaveLength(2);
+  });
+
+  test("a message cut off while it was written still ends", async () => {
+    const { writes } = await project([
+      { type: "message.drafted", callId: "a", text: "I fixed" },
+      { type: "turn.completed", structuredOutput: undefined },
+    ]);
+
+    expect(writes.flat().map(({ type }) => type)).toEqual([
+      "message-start",
+      "message-delta",
+      "message-end",
+    ]);
+  });
+
   test("merges consecutive text deltas into one write and flushes it before the next event", async () => {
     const { writes } = await project([
       message("Checking "),

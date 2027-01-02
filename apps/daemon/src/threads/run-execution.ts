@@ -378,6 +378,7 @@ export async function executeRun(
           prompt:
             `${chatSection(chat, !session)}${collaborators.length ? `\n\n${mentionedAgentsLine(collaborators.map((bot) => bot.name))}` : ""}${attached.section}${setupReport}\n\n${heading}\n${prompt}`.trimStart(),
           userPrompt: prompt,
+          spoken: request.spoken !== undefined,
           images: attached.images,
         },
         (session) => {

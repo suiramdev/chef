@@ -418,7 +418,7 @@ export class RunService {
       run.mission ?? { id: run.threadId, workspaces: [] },
       project,
       prompt,
-      { mentions: requested.mentions, attachments },
+      messageContext(requested, attachments),
       skills,
     );
 
@@ -429,6 +429,7 @@ export class RunService {
         steer({
           prompt: `${heading === userHeading ? "" : `${heading}\n`}${prompt}${attached.section}`,
           userPrompt: prompt,
+          spoken: requested.spoken !== undefined,
           images: attached.images,
         }).pipe(
           Effect.as(true),

@@ -36,6 +36,7 @@ import {
   ProjectSettings,
   ProjectsSettings,
   RephraseSettings,
+  VoiceSettings,
   SourceControlSettings,
 } from "../pages/settings";
 import { serverOf, useDesktopState, type DesktopView, type ServerView } from "../shared/api";
@@ -136,6 +137,8 @@ export function renderPage(match: PageMatch) {
       return <AvailableModelsSettings />;
     case "/settings/rephrase":
       return <RephraseSettings />;
+    case "/settings/voice":
+      return <VoiceSettings />;
     case "/settings/projects":
       return <ProjectsSettings />;
     case "/settings/projects/$projectId":

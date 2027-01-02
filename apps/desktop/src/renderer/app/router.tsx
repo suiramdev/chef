@@ -257,6 +257,7 @@ const legacyModelConnectionsRoute = createRoute({
 });
 
 const rephraseRoute = settingsPage("rephrase");
+const voiceRoute = settingsPage("voice");
 
 const legacySkillsRoute = createRoute({
   getParentRoute: () => settingsRoute,
@@ -362,6 +363,7 @@ const routeTree = rootRoute.addChildren([
     availableModelsRoute,
     legacyModelConnectionsRoute,
     rephraseRoute,
+    voiceRoute,
     projectsRoute,
     projectRoute,
     sourceControlRoute,

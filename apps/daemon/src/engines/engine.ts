@@ -74,7 +74,13 @@ export type EngineEvent =
     }
   | { readonly type: "turn.started" }
   | { readonly type: "message.delta"; readonly text: string }
-  | { readonly type: "message.sent"; readonly text: string; readonly workDone?: boolean }
+  | { readonly type: "message.drafted"; readonly callId: string; readonly text: string }
+  | {
+      readonly type: "message.sent";
+      readonly text: string;
+      readonly workDone?: boolean;
+      readonly callId?: string;
+    }
   | { readonly type: "reasoning.delta"; readonly text: string }
   | {
       readonly type: "interface.started";
@@ -187,6 +193,7 @@ export interface TurnInput {
   readonly userPrompt?: string;
   readonly images?: ReadonlyArray<AgentImage>;
   readonly silent?: () => boolean;
+  readonly spoken?: boolean;
 }
 
 export interface EngineRunOptions {

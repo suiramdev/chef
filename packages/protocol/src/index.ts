@@ -114,6 +114,11 @@ import {
   PullRequestMergeMethod,
   PullRequestWatch,
   RephraseSettings,
+  HuggingFaceModelId,
+  ListeningModelId,
+  SpeakingModelId,
+  SpeechLanguage,
+  SpeechSettings,
   ThreadSettings,
   HeldMessage,
   WorkspacePullRequest,
@@ -492,6 +497,7 @@ export const PromptContext = Schema.Struct({
   mentions: MessageContext.fields.mentions,
   attachmentIds: Schema.Array(UUID).check(Schema.isMaxLength(attachmentCountLimit)),
   reaction: MessageContext.fields.reaction,
+  spoken: MessageContext.fields.spoken,
 });
 
 export type PromptContext = typeof PromptContext.Type;
@@ -618,6 +624,103 @@ export const ThreadCommand = Schema.Union([
 ]);
 
 export type ThreadCommand = typeof ThreadCommand.Type;
+
+export const speechSampleRate = 16_000;
+
+export const speechAudioLimit = 30 * speechSampleRate * 2;
+
+export const spokenTextLimit = 1000;
+
+export const SpeechModelId = Schema.Union([ListeningModelId, SpeakingModelId]);
+
+export type SpeechModelId = typeof SpeechModelId.Type;
+
+export const SpeechModelKind = Schema.Literals(["listening", "speaking"]);
+
+export type SpeechModelKind = typeof SpeechModelKind.Type;
+
+export const SpeechModel = Schema.Struct({
+  id: SpeechModelId,
+  kind: SpeechModelKind,
+  name: Schema.String,
+  summary: Schema.String,
+  languages: Schema.Array(SpeechLanguage),
+  voices: Schema.Int,
+  size: Schema.Int,
+  received: Schema.Int,
+  added: Schema.Boolean,
+  state: Schema.Literals(["missing", "downloading", "checking", "ready"]),
+  problem: Schema.NullOr(Schema.String),
+});
+
+export type SpeechModel = typeof SpeechModel.Type;
+
+export const FoundSpeechModel = Schema.Struct({
+  id: HuggingFaceModelId,
+  size: Schema.Int,
+  downloads: Schema.Int,
+  license: Schema.NullOr(Schema.String),
+  languages: Schema.Array(SpeechLanguage),
+  problem: Schema.NullOr(Schema.String),
+});
+
+export type FoundSpeechModel = typeof FoundSpeechModel.Type;
+
+export const SpeechStatus = Schema.Struct({
+  settings: SpeechSettings,
+  hasApiKey: Schema.Boolean,
+  ready: Schema.Boolean,
+  models: Schema.Array(SpeechModel),
+});
+
+export type SpeechStatus = typeof SpeechStatus.Type;
+
+export const Heard = Schema.Struct({
+  text: Schema.String,
+  speaking: Schema.Boolean,
+  spokenMs: Schema.Int,
+  noise: Schema.Boolean,
+  ended: Schema.Boolean,
+});
+
+export type Heard = typeof Heard.Type;
+
+export const SpeechCommand = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("speech-status") }),
+  Schema.Struct({
+    type: Schema.Literal("set-speech-settings"),
+    settings: SpeechSettings,
+    apiKey: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(4096)))),
+  }),
+  Schema.Struct({ type: Schema.Literal("download-speech-model"), model: SpeechModelId }),
+  Schema.Struct({ type: Schema.Literal("cancel-speech-download"), model: SpeechModelId }),
+  Schema.Struct({ type: Schema.Literal("remove-speech-model"), model: SpeechModelId }),
+  Schema.Struct({
+    type: Schema.Literal("search-speech-models"),
+    kind: SpeechModelKind,
+    query: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(200)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("add-speech-model"),
+    kind: SpeechModelKind,
+    model: HuggingFaceModelId,
+  }),
+  Schema.Struct({ type: Schema.Literal("speech-server-models") }),
+  Schema.Struct({ type: Schema.Literal("prepare-speech"), speaking: Schema.Boolean }),
+  Schema.Struct({
+    type: Schema.Literal("listen"),
+    listeningId: UUID,
+    audio: Schema.String.check(Schema.isMaxLength(Math.ceil(speechAudioLimit / 3) * 4)),
+    finish: Schema.Boolean,
+  }),
+  Schema.Struct({ type: Schema.Literal("stop-listening"), listeningId: UUID }),
+  Schema.Struct({
+    type: Schema.Literal("speak"),
+    text: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(spokenTextLimit)),
+  }),
+]);
+
+export type SpeechCommand = typeof SpeechCommand.Type;
 
 export const RephrasePromptCommand = Schema.Struct({
   type: Schema.Literal("rephrase-prompt"),
@@ -1282,6 +1385,7 @@ export const Command = Schema.Union([
     query: Schema.String.check(Schema.isMaxLength(256)),
   }),
   Schema.Struct({ type: Schema.Literal("list-skills"), scope: Schema.optional(SkillListScope) }),
+  SpeechCommand,
   RephrasePromptCommand,
   Schema.Struct({ type: Schema.Literal("cancel-rephrase"), rephraseId: UUID }),
   SuggestPromptCommand,
@@ -1470,6 +1574,11 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "create-draft": "operate",
   "update-draft": "operate",
   "delete-draft": "operate",
+  "speech-status": "read",
+  listen: "operate",
+  "prepare-speech": "operate",
+  "stop-listening": "operate",
+  speak: "operate",
   "rephrase-prompt": "operate",
   "cancel-rephrase": "operate",
   "suggest-prompt": "operate",
@@ -1548,6 +1657,13 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "set-agent-account-auto-effort-ceiling": "admin",
   "set-agent-account-fallbacks": "admin",
   "set-rephrase-settings": "admin",
+  "set-speech-settings": "admin",
+  "download-speech-model": "admin",
+  "cancel-speech-download": "admin",
+  "remove-speech-model": "admin",
+  "search-speech-models": "admin",
+  "add-speech-model": "admin",
+  "speech-server-models": "admin",
   "set-thread-settings": "admin",
   "start-agent-account-login": "admin",
   "answer-agent-account-login-prompt": "admin",
@@ -1927,6 +2043,19 @@ export const Response = Schema.Union([
     mentions: Schema.Array(RephrasedMention),
   }),
   Schema.Struct({ id: Schema.String, type: Schema.Literal("rephrase-cancelled") }),
+  Schema.Struct({ id: Schema.String, type: Schema.Literal("speech-status"), status: SpeechStatus }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("speech-models-found"),
+    models: Schema.Array(FoundSpeechModel),
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("speech-server-models"),
+    models: Schema.Array(Schema.String),
+  }),
+  Schema.Struct({ id: Schema.String, type: Schema.Literal("heard"), heard: Heard }),
+  Schema.Struct({ id: Schema.String, type: Schema.Literal("spoken"), audio: Schema.String }),
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("prompt-suggested"),

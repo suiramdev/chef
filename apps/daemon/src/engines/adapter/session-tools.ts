@@ -39,7 +39,7 @@ export interface SessionToolHost {
   readonly bridge: ChefBridge;
   readonly messaging: boolean;
   readonly cwd: string;
-  readonly send: (text: string, workDone?: boolean) => string | undefined;
+  readonly send: (text: string, callId: string, workDone?: boolean) => string | undefined;
   readonly updateTasks: (tasks: ReadonlyArray<AgentTask>) => string | undefined;
   readonly silent: () => boolean;
   readonly emit: (event: EngineEvent) => void;

@@ -11,16 +11,24 @@ import {
   ComposerMenuPopover,
   ComposerSubmit,
   ComposerUsage,
+  ComposerVoiceEnd,
+  ComposerVoiceStatus,
+  ComposerVoiceText,
+  ComposerVoiceWave,
   ComposerWave,
   type ComposerSubmitProps,
+  type ComposerVoiceSpeaker,
   type ComposerWaveProps,
 } from "@chef/ui/components/composer";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { IconAi } from "@pixilui/icons/react/ai";
 import { IconAttach } from "@pixilui/icons/react/attach";
+import { IconDictate } from "@pixilui/icons/react/dictate";
 import { IconEnhance } from "@pixilui/icons/react/enhance";
 import { IconFolders } from "@pixilui/icons/react/folders";
+import { IconMute } from "@pixilui/icons/react/mute";
 import { IconStop } from "@pixilui/icons/react/stop";
+import { IconVoiceMode } from "@pixilui/icons/react/voice-mode";
 import type { ChangeEvent, ComponentProps, FormEvent, ReactNode, Ref } from "react";
 
 export function ProjectMentionIconView({ image }: { image?: string | null }) {
@@ -95,6 +103,75 @@ export function RephrasedNoteView({ onUndo }: { onUndo(): void }) {
         Undo
       </Button>
     </span>
+  );
+}
+
+export function DictateButtonView({
+  id,
+  dictating,
+  disabled,
+  onDictate,
+  onFinish,
+}: {
+  id?: string;
+  dictating: boolean;
+  disabled: boolean;
+  onDictate(): void;
+  onFinish(): void;
+}) {
+  return (
+    <ComposerButtonView
+      id={id}
+      label={dictating ? "Stop dictating" : "Dictate"}
+      hint={dictating ? "Stop dictating (Esc)" : "Dictate"}
+      icon={<IconDictate />}
+      engaged={dictating}
+      disabled={disabled}
+      onClick={() => (dictating ? onFinish() : onDictate())}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && dictating) {
+          event.preventDefault();
+          onFinish();
+        }
+      }}
+    />
+  );
+}
+
+export function StartConversationButtonView({
+  disabled,
+  onStart,
+}: {
+  disabled: boolean;
+  onStart(): void;
+}) {
+  return (
+    <ComposerButtonView
+      label="Start voice conversation"
+      icon={<IconVoiceMode />}
+      disabled={disabled}
+      onClick={onStart}
+    />
+  );
+}
+
+export function MuteButtonView({ muted, onToggle }: { muted: boolean; onToggle(): void }) {
+  return (
+    <ComposerControl icon={<IconMute />} aria-pressed={muted} onClick={onToggle}>
+      Mute
+    </ComposerControl>
+  );
+}
+
+export function VoiceStatusView({ children }: { children?: ReactNode }) {
+  return <ComposerVoiceStatus>{children}</ComposerVoiceStatus>;
+}
+
+export function EndConversationButtonView({ id, onEnd }: { id?: string; onEnd(): void }) {
+  return (
+    <ComposerVoiceEnd id={id} type="button" onClick={onEnd}>
+      End
+    </ComposerVoiceEnd>
   );
 }
 
@@ -175,6 +252,10 @@ export function PromptComposerView({
   actions,
   end,
   wave,
+  voice = "none",
+  voiceLevel,
+  conversation,
+  conversationMuted = false,
   dragging,
   pickerRef,
   onPick,
@@ -195,6 +276,10 @@ export function PromptComposerView({
   actions: ReactNode;
   end: ReactNode;
   wave: ComposerWaveProps["state"];
+  voice?: ComposerVoiceSpeaker;
+  voiceLevel?(): number;
+  conversation?: string;
+  conversationMuted?: boolean;
   dragging: boolean;
   pickerRef?: Ref<HTMLInputElement>;
   onPick(event: ChangeEvent<HTMLInputElement>): void;
@@ -209,6 +294,7 @@ export function PromptComposerView({
   return (
     <form ref={ref} aria-label={formLabel} className="w-full" onSubmit={onSubmit}>
       <Composer
+        data-voice={voice === "none" ? undefined : voice}
         onKeyDown={onKeyDown}
         onDragEnter={onDragEnter}
         onDragOver={onDragOver}
@@ -218,7 +304,10 @@ export function PromptComposerView({
         {find && <div className="px-2 pt-2">{find}</div>}
         {header}
         {menu}
-        {editor}
+        <div hidden={conversation !== undefined}>{editor}</div>
+        {conversation !== undefined && (
+          <ComposerVoiceText muted={conversationMuted}>{conversation}</ComposerVoiceText>
+        )}
         {issue && (
           <p id={`${id}-error`} role="alert" className="px-4 pb-1 text-body text-destructive">
             {issue}
@@ -228,6 +317,7 @@ export function PromptComposerView({
           <ComposerFooterStart>{actions}</ComposerFooterStart>
           <ComposerFooterEnd>{end}</ComposerFooterEnd>
         </ComposerFooter>
+        <ComposerVoiceWave speaker={voice} level={voiceLevel} />
         <ComposerWave state={wave} />
         <ComposerDropOverlay visible={dragging} />
       </Composer>

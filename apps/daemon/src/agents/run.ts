@@ -37,6 +37,7 @@ function dispatch(
       "session.checkpoint": () => Effect.void,
       "turn.started": () => Effect.void,
       "message.delta": ({ text }) => notify(() => request.onText?.(text)),
+      "message.drafted": () => Effect.void,
       "message.sent": ({ text }) => notify(() => request.onText?.(text)),
       "reasoning.delta": ({ text }) => notify(() => request.onThinking?.(text)),
       "tool.updated": ({ activity }) => notify(() => request.onToolActivity?.(activity)),
@@ -170,6 +171,7 @@ export function runEngineTurn<A, E>(
           userPrompt: request.userPrompt,
           images: request.images,
           silent: request.silent,
+          spoken: request.spoken,
         });
 
         return yield* consume(session);

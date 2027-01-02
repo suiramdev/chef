@@ -315,6 +315,10 @@ export function MissionChat({
               sending={pending === "send"}
               disabled={!connected || thread.loading || thread.error !== null}
               onSend={() => void submit()}
+              onSendAway={async (written, original) => {
+                if (await deliver(trimmed(written), "send")) return;
+                if (!drafts.get(mission.id)?.text.trim()) setPrompt(original);
+              }}
             />
           </ChatFooterView>
         ) : (

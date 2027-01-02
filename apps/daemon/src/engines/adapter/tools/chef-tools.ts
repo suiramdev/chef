@@ -353,7 +353,7 @@ export const tasksTool = (
 });
 
 export interface ChefMessenger {
-  readonly send: (text: string, workDone?: boolean) => string | undefined;
+  readonly send: (text: string, callId: string, workDone?: boolean) => string | undefined;
 }
 
 const SentMessage = Schema.Struct({
@@ -394,7 +394,7 @@ export const messageTool = (messenger: ChefMessenger): ChefTool => ({
       },
     },
   },
-  execute: (_toolCallId, params) =>
+  execute: (toolCallId, params) =>
     runPromise(
       Effect.gen(function* () {
         const { text: message, final, workDone } = yield* decodeSentMessage(params);
@@ -404,7 +404,7 @@ export const messageTool = (messenger: ChefMessenger): ChefTool => ({
           ? "The message is empty, so nothing was sent. Write the message in text."
           : trimmed.length > sentMessageLimit
             ? `The message is longer than ${sentMessageLimit} characters, so nothing was sent. Split it into several ${messageToolName} calls, one topic each.`
-            : messenger.send(trimmed, workDone);
+            : messenger.send(trimmed, toolCallId, workDone);
 
         return refusal === undefined
           ? { content: text("Delivered."), details: final ? { endsTurn: true } : undefined }

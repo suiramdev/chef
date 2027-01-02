@@ -35,9 +35,11 @@ import {
   Project,
   ProjectId,
   RephraseSettings,
+  SpeechSettings,
   ThreadSettings,
   RunUsage,
   defaultRephraseSettings,
+  defaultSpeechSettings,
   defaultThreadSettings,
   Repository,
   RepositoryLocation,
@@ -487,6 +489,11 @@ export type ForgeItemMissionLink = {
   readonly number: number;
 };
 
+export interface StoredSpeechSettings {
+  readonly settings: SpeechSettings;
+  readonly sealedApiKey: string | null;
+}
+
 export interface Database {
   machine(): Promise<Machine>;
   renameMachine(name: string): Promise<void>;
@@ -510,6 +517,8 @@ export interface Database {
     pullRequestWatches: ReadonlyArray<PullRequestWatch>;
   }>;
   setRephraseSettings(settings: RephraseSettings): Promise<void>;
+  speechSettings(): Promise<StoredSpeechSettings>;
+  setSpeechSettings(stored: StoredSpeechSettings): Promise<void>;
   setThreadSettings(settings: ThreadSettings): Promise<void>;
   threadSettings(): Promise<ThreadSettings>;
   agentAccountSettings(agentAccountId: string): Promise<AgentAccountSettings>;
@@ -1715,6 +1724,12 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`CREATE TABLE IF NOT EXISTS rephrase_settings (
           singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
           settings TEXT NOT NULL
+        )`;
+
+              yield* sql`CREATE TABLE IF NOT EXISTS speech_settings (
+          singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+          settings TEXT NOT NULL,
+          api_key_sealed TEXT
         )`;
 
               if (!renamed) {
@@ -3374,7 +3389,8 @@ export async function openDatabase(filename: string): Promise<Database> {
         context.attachments.length ||
         context.reports ||
         context.pullRequests ||
-        context.reaction
+        context.reaction ||
+        context.spoken
           ? { type: "message-start" as const, messageId, role: "user" as const, context }
           : { type: "message-start" as const, messageId, role: "user" as const },
         { type: "message-delta" as const, messageId, text: prompt },
@@ -3832,6 +3848,35 @@ export async function openDatabase(filename: string): Promise<Database> {
             ON CONFLICT(singleton) DO UPDATE SET settings = excluded.settings`;
         }),
       ),
+    speechSettings: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const [row] = yield* sql<{
+            settings: string;
+            sealed: string | null;
+          }>`SELECT settings, api_key_sealed AS sealed FROM speech_settings WHERE singleton = 1`;
+
+          return {
+            settings: Schema.decodeUnknownOption(Schema.fromJsonString(SpeechSettings))(
+              row?.settings,
+            ).pipe(Option.getOrElse(() => defaultSpeechSettings)),
+            sealedApiKey: row?.sealed ?? null,
+          };
+        }),
+      ),
+    setSpeechSettings: ({ settings, sealedApiKey }) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const encoded = Schema.encodeSync(Schema.fromJsonString(SpeechSettings))(settings);
+
+          yield* sql`INSERT INTO speech_settings (singleton, settings, api_key_sealed)
+            VALUES (1, ${encoded}, ${sealedApiKey})
+            ON CONFLICT(singleton) DO UPDATE
+            SET settings = excluded.settings, api_key_sealed = excluded.api_key_sealed`;
+        }),
+      ),
     threadSettings: () => runtime.runPromise(readThreadSettings),
     setThreadSettings: (input) =>
       runtime.runPromise(
@@ -4175,6 +4220,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             UNION ALL SELECT 1 FROM mcp_servers WHERE secrets_sealed IS NOT NULL
             UNION ALL SELECT 1 FROM mcp_oauth_credentials
             UNION ALL SELECT 1 FROM plugin_data WHERE kind = 'secret'
+            UNION ALL SELECT 1 FROM speech_settings WHERE api_key_sealed IS NOT NULL
             UNION ALL SELECT 1 FROM agent_credentials LIMIT 1`;
 
           return row !== undefined;

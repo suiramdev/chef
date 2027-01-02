@@ -241,6 +241,7 @@ export async function executeChatRun(
           prompt:
             `${chatSection(chat, true)}${attached.section}\n\n${outcomes ? `${outcomes}\n\n` : ""}${heading}\n${prompt}`.trimStart(),
           userPrompt: prompt,
+          spoken: request.spoken !== undefined,
           images: attached.images,
         },
         (engine) => {

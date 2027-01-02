@@ -19,6 +19,8 @@ The app's data holds your conversations, your settings, the worktrees of your mi
 
 - Agents send what they work on to the model provider you choose.
 - Connectors and plug-ins exchange data with the services they are made for.
+- If you choose a [speech server](./missions.mdx#talk-instead-of-typing), your voice and the text of spoken answers go to it. With the voice models on your computer, they stay there. Chef keeps no recordings.
+- Voice models come from Hugging Face and GitHub. When you [search for one](./missions.mdx#use-a-model-from-hugging-face), Chef sends your search to Hugging Face.
 - Chef checks GitHub for updates, and downloads the Marketplace from the internet.
 
 Chef keeps your API keys and the [secrets you give agents](./agents.mdx#give-an-agent-a-password-or-an-api-key) encrypted in its own database. When you sign in to Claude Code or Codex, the CLI keeps the sign-in itself. For GitHub and the other forges, it uses the sign-in of their command line tools and doesn't store a token.

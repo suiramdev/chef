@@ -23,6 +23,7 @@ import type { Plugins } from "../plugins/plugins";
 import type { KeepAwake } from "../power/keep-awake";
 import type { AiReviews } from "../reviews/ai-reviews";
 import type { ReadingGuides } from "../reviews/reading-guides";
+import type { Speech } from "../speech/speech";
 import type { TerminalManager } from "../terminals/terminal-manager";
 import type { ThreadManager } from "../threads/thread-manager";
 import type { RemoteEndpoint } from "./remote-endpoint";
@@ -52,6 +53,7 @@ export interface Services {
   readonly commitMessages: CommitMessageWriter;
   readonly pullRequestTexts: PullRequestWriter;
   readonly cookAssistant: CookAssistant;
+  readonly speech: Speech;
   readonly aiReviews: AiReviews;
   readonly readingGuides: ReadingGuides;
   readonly remote: RemoteEndpoint;

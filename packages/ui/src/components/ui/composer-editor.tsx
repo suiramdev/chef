@@ -86,6 +86,13 @@ interface ComposerEditorHandle {
   setValue(value: ComposerEditorValue): void
   insertMention(mention: ComposerMentionData): void
   removeTrigger(): void
+  /** Writes spoken words where the cursor is. The words that can still change are muted. */
+  dictate(): ComposerDictation
+}
+
+interface ComposerDictation {
+  write(text: string, changing: string): void
+  finish(text: string): void
 }
 
 type SerializedComposerMentionNode = Spread<
@@ -322,6 +329,71 @@ function $selectEndPlain(paragraph: ParagraphNode) {
   selection.setStyle("")
 }
 
+function $dictatedNode(key: NodeKey | null): TextNode | null {
+  const node = key === null ? null : $getNodeByKey(key)
+  return $isTextNode(node) && node.isAttached() ? node : null
+}
+
+function createDictation(editor: LexicalEditor): ComposerDictation {
+  let settledKey: NodeKey | null = null
+  let changingKey: NodeKey | null = null
+  let lead = ""
+  let trail = ""
+
+  const $insert = () => {
+    const settled = $createTextNode("").toggleUnmergeable()
+    const changing = $createTextNode("").toggleUnmergeable()
+    changing.setStyle("color: var(--muted-foreground)")
+    const current = $getSelection()
+    const selection = $isRangeSelection(current) ? current : $getRoot().selectEnd()
+    selection.insertNodes([settled, changing])
+    const before = settled.getPreviousSibling()
+    const after = changing.getNextSibling()
+    lead =
+      !before || $isLineBreakNode(before) || /[\s([{"“«]$/.test(before.getTextContent()) ? "" : " "
+    trail = !after || $isLineBreakNode(after) || /^[\s\p{P}]/u.test(after.getTextContent()) ? "" : " "
+    settledKey = settled.getKey()
+    changingKey = changing.getKey()
+    return { settled, changing }
+  }
+
+  const write = (text: string, changing: string) =>
+    editor.update(
+      () => {
+        if (text === "" && changing === "" && settledKey === null) return
+        const settled = $dictatedNode(settledKey)
+        const pending = $dictatedNode(changingKey)
+        const nodes = settled && pending ? { settled, changing: pending } : $insert()
+        const spoken = [text, changing].filter(Boolean).join(" ")
+        nodes.settled.setTextContent(
+          spoken && lead + text + (text && changing ? " " : "")
+        )
+        nodes.changing.setTextContent(spoken && changing + trail)
+        nodes.changing.selectEnd()
+      },
+      { tag: isFocused(editor) ? undefined : SKIP_DOM_SELECTION_TAG }
+    )
+
+  return {
+    write,
+    finish: (text) => {
+      write(text, "")
+      editor.update(
+        () => {
+          const settled = $dictatedNode(settledKey)
+          const pending = $dictatedNode(changingKey)
+          if (settled === null) return
+          const plain = $createTextNode(settled.getTextContent() + (pending?.getTextContent() ?? ""))
+          pending?.remove()
+          settled.replace(plain)
+          plain.selectEnd()
+        },
+        { tag: isFocused(editor) ? undefined : SKIP_DOM_SELECTION_TAG }
+      )
+    },
+  }
+}
+
 type ActiveTrigger = {
   character: "@" | "/" | "#" | "!"
   query: string
@@ -525,6 +597,7 @@ function ComposerEditorBridge({
             $setSelection(selection)
             selection.removeText()
           }),
+        dictate: () => createDictation(editor),
       }
     },
     [editor]
@@ -846,6 +919,7 @@ function ComposerEditor({
 
 export { ComposerEditor }
 export type {
+  ComposerDictation,
   ComposerEditorHandle,
   ComposerEditorMention,
   ComposerEditorProps,

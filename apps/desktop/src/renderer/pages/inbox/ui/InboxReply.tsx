@@ -86,6 +86,10 @@ export function InboxReply({
       agentAccountId={agentAccountId}
       repositories={repositories}
       onSubmit={() => void send()}
+      background={{
+        send: (value, files) => onSend(value.text, promptContext(value, files)),
+        onValueChange: setPrompt,
+      }}
       formLabel={name === null ? "Reply" : `Reply to ${name}`}
       label="Message"
       placeholder={

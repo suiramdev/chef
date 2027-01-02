@@ -27,7 +27,9 @@ import {
   nativeTheme,
   Notification,
   safeStorage,
+  session,
   shell,
+  systemPreferences,
 } from "electron";
 import WebSocket from "ws";
 
@@ -904,7 +906,20 @@ async function installWindowsShortcut(): Promise<void> {
   if (!written) throw new Error("Windows refused the shortcut");
 }
 
+async function microphoneAllowed(): Promise<boolean> {
+  return process.platform !== "darwin" || (await systemPreferences.askForMediaAccess("microphone"));
+}
+
+function answerPermissionRequests(): void {
+  session.defaultSession.setPermissionRequestHandler((_contents, permission, answer) => {
+    if (permission === "media") void microphoneAllowed().then(answer, () => answer(false));
+    else answer(true);
+  });
+}
+
 void app.whenReady().then(async () => {
+  answerPermissionRequests();
+
   if (!app.isPackaged) app.dock?.setIcon(appIcon);
 
   if (process.platform === "linux") {

@@ -12,7 +12,7 @@ import type { FlatList } from "react-native";
 import { useAttachments } from "../../../../../model/attachments";
 import { environments } from "../../../../../model/environments";
 import { effortText, modelLabel, useModels } from "../../../../../model/models";
-import { takeAgentPrompt } from "../../../../../model/new-mission";
+import { seedAgentPrompt, takeAgentPrompt } from "../../../../../model/new-mission";
 import { emptyPrompt, trimmed, withMention } from "../../../../../model/prompt";
 import { useSend } from "../../../../../model/remote";
 import { useAgentChat } from "../../../../../model/use-agent-chat";
@@ -250,6 +250,12 @@ export default function AgentChatScreen() {
             sending={busy}
             disabled={!connected || busy}
             onSend={() => void submit()}
+            onSendAway={async (value, original) => {
+              const written = trimmed(value);
+
+              if (await deliver(written.text, attachments.contextOf(written.mentions))) return;
+              seedAgentPrompt(bot.id, original);
+            }}
           />
         </>
       ) : (

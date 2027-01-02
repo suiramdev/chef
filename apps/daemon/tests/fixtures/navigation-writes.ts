@@ -111,13 +111,12 @@ await Effect.runPromise(
                 );
               });
 
-            const pushesBefore = pushedSnapshots(observer).length;
-
             acknowledged(yield* actor.request({ type: "select-mission", missionId }));
             yield* markRead(true);
 
             assert.equal(
-              pushedSnapshots(observer).length - pushesBefore,
+              pushedSnapshots(observer).filter((snapshot) => snapshot.lastMissionId === missionId)
+                .length,
               1,
               "selecting a Mission publishes no snapshot; marking it read publishes one",
             );

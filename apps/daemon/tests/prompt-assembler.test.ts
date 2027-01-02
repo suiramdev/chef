@@ -512,3 +512,28 @@ test("attached context quotes each replied message under its chip text", async (
     ].join("\n"),
   );
 });
+
+test("a spoken message tells the agent how to answer, and what the user heard before interrupting", async () => {
+  const assembler = new PromptAssembler(fakeDatabase(new Map(), []), "/nowhere");
+  const sectionFor = async (spoken: { heard: string | null } | undefined) => {
+    const { section } = await assembler.attachedContext(
+      { id: "chat", workspaces: [] },
+      null,
+      "Wait",
+      { mentions: [], attachments: [], spoken },
+      [],
+    );
+
+    return section;
+  };
+
+  expect(await sectionFor(undefined)).toBe("");
+
+  const spoken = await sectionFor({ heard: null });
+
+  expect(spoken).toContain("The user said this out loud");
+  expect(spoken).not.toContain("interrupted");
+  expect(await sectionFor({ heard: "I fixed the" })).toContain(
+    'The last words they heard were "I fixed the"',
+  );
+});

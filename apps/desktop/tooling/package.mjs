@@ -143,6 +143,10 @@ try {
     appVersion: desktopManifest.version,
     electronVersion,
     win32metadata: { CompanyName: "Chef" },
+    extendInfo: {
+      NSMicrophoneUsageDescription:
+        "Chef listens while you dictate a message or talk with an agent.",
+    },
     icon:
       process.platform === "darwin"
         ? [

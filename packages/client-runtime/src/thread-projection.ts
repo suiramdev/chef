@@ -911,6 +911,8 @@ export function projectThread(events: ReadonlyArray<ThreadEvent>): ThreadProject
         break;
       }
       case "message-end": {
+        if (event.workDone) workDoneMessageId = event.messageId;
+
         for (const segment of segments.get(event.messageId) ?? []) {
           segment.complete = true;
           segment.images = event.images ?? [];

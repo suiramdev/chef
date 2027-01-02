@@ -14,6 +14,7 @@ import {
   type Mission,
   type Project,
   type Recipient,
+  type SpokenMessage,
   type ThreadEvent,
   withoutRewoundRuns,
 } from "@chef/domain";
@@ -197,6 +198,23 @@ export function chatContext(
     .join("\n\n");
 
   return kept(body, chatCharacterLimit);
+}
+
+const voiceGuidance = `The user said this out loud, and Chef reads your messages to them. Talk the way people do:
+- Answer in the first sentence, then stop. One to three short sentences are enough, unless they ask for more.
+- When you need tools first, say so in one short message before you use them.
+- Leave out code, tables, lists, links and file paths. Say what they mean, and offer to write the details down.
+- Speech recognition mishears names and technical words: go by what they most likely meant.`;
+
+function spokenReminder({ heard }: SpokenMessage): string {
+  const cut =
+    heard === null
+      ? ""
+      : heard
+        ? `\nThey interrupted you. The last words they heard were ${JSON.stringify(heard)}; they didn't hear the rest. Don't start over: answer what they say now, and bring back what they missed only if it still matters.`
+        : "\nThey spoke before hearing your last message. Bring it back only if it still matters.";
+
+  return `\n\n<system_reminder>${voiceGuidance}${cut}</system_reminder>`;
 }
 
 export class PromptAssembler {
@@ -485,10 +503,12 @@ export class PromptAssembler {
         : []),
     ];
 
+    const context = lines.length
+      ? `\n\nContext the user attached to this message (read the files when relevant):\n${lines.join("\n")}`
+      : "";
+
     return {
-      section: lines.length
-        ? `\n\nContext the user attached to this message (read the files when relevant):\n${lines.join("\n")}`
-        : "",
+      section: `${context}${request.spoken ? spokenReminder(request.spoken) : ""}`,
       images: await Promise.all(images),
     };
   }

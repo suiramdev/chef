@@ -12,6 +12,10 @@ import {
   ComposerMenuItem,
   ComposerMenuNote,
   ComposerMenuPopover,
+  ComposerVoiceEnd,
+  ComposerVoiceStatus,
+  ComposerVoiceText,
+  ComposerVoiceWave,
   ComposerWave,
   ComposerFooter,
   ComposerFooterEnd,
@@ -679,5 +683,28 @@ export const DropTarget: Story = {
   ),
   play: async ({ canvas }) => {
     await waitFor(() => expect(canvas.getByText("Drop files to attach")).toBeVisible());
+  },
+};
+
+const endVoice = fn();
+
+export const VoiceConversation: Story = {
+  render: () => (
+    <Composer className="isolate max-w-2xl">
+      <ComposerVoiceText>Can you also check it on Windows?</ComposerVoiceText>
+      <ComposerFooter>
+        <ComposerFooterStart />
+        <ComposerFooterEnd>
+          <ComposerVoiceStatus>Listening</ComposerVoiceStatus>
+          <ComposerVoiceEnd onClick={endVoice}>End</ComposerVoiceEnd>
+        </ComposerFooterEnd>
+      </ComposerFooter>
+      <ComposerVoiceWave speaker="you" level={() => 0.6} />
+    </Composer>
+  ),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole("status")).toHaveTextContent("Listening");
+    await userEvent.click(canvas.getByRole("button", { name: "End" }));
+    await expect(endVoice).toHaveBeenCalledOnce();
   },
 };

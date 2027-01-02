@@ -9,9 +9,63 @@ export const externals = [
   "better-sqlite3",
   "node-pty",
   "@napi-rs/keyring",
+  "sherpa-onnx-node",
   "@agentclientprotocol/claude-agent-acp",
   "@agentclientprotocol/codex-acp",
 ];
+
+const wasmRuntime = fileURLToPath(
+  import.meta.resolve("onnxruntime-web/wasm").replace(/[^/]+$/, "ort.node.min.mjs"),
+);
+
+const transformersChanges = [
+  [/\brequireFromHere\d*\("onnxruntime-node"\)/, "wasmRuntime"],
+  [/const return_path = apis\.IS_NODE_ENV;/, "const return_path = false;"],
+];
+
+const transformersRuntime = {
+  name: "transformers-runtime",
+  setup(build) {
+    build.onResolve({ filter: /^onnxruntime-(?:node|web(?:\/(?:webgpu|wasm))?)$/ }, () => ({
+      path: wasmRuntime,
+    }));
+
+    build.onLoad({ filter: /\/transformers\.node\.mjs$/ }, async ({ path: file }) => {
+      const source = await Bun.file(file).text();
+
+      if (!transformersChanges.every(([found]) => found.test(source)))
+        throw new Error(
+          "Transformers.js changed the code Chef replaces to run without native files.",
+        );
+
+      const changed = transformersChanges.reduce(
+        (code, [found, replacement]) => code.replace(found, replacement),
+        source,
+      );
+
+      return {
+        contents: `import * as wasmRuntime from "onnxruntime-web/wasm";\n${changed}`,
+        loader: "js",
+      };
+    });
+
+    build.onResolve({ filter: /^sharp$/ }, () => ({ path: "sharp", namespace: "left-out" }));
+    build.onLoad({ filter: /^sharp$/, namespace: "left-out" }, () => ({
+      contents: "export default {}",
+      loader: "js",
+    }));
+  },
+};
+
+const separateTransformers = {
+  name: "separate-transformers",
+  setup(build) {
+    build.onResolve({ filter: /^\.\/transformers-engine$/ }, () => ({
+      path: "./speech-transformers.js",
+      external: true,
+    }));
+  },
+};
 
 const bundledPlugins = ["@chef/plugin-analytics"];
 
@@ -56,6 +110,40 @@ if (import.meta.main) {
     external: [...externals, ...values.external],
     plugins: [overridableDaemon],
   });
+
+  await Bun.build({
+    entrypoints: [path.join(import.meta.dirname, "../src/speech/worker.ts")],
+    target: "node",
+    outdir: path.dirname(values.outfile),
+    naming: "speech-worker.js",
+    external: externals,
+    plugins: [separateTransformers],
+  });
+
+  await Bun.build({
+    entrypoints: [path.join(import.meta.dirname, "../src/speech/transformers-engine.ts")],
+    target: "node",
+    outdir: path.dirname(values.outfile),
+    naming: "speech-transformers.js",
+    plugins: [transformersRuntime],
+  });
+
+  await Bun.build({
+    entrypoints: [path.join(import.meta.dirname, "../src/speech/turn-thread.ts")],
+    target: "node",
+    outdir: path.dirname(values.outfile),
+    naming: "speech-turns.js",
+  });
+
+  await cp(
+    fileURLToPath(import.meta.resolve("onnxruntime-web/ort-wasm-simd-threaded.wasm")),
+    path.join(path.dirname(values.outfile), "speech-turns.wasm"),
+  );
+
+  await cp(
+    fileURLToPath(import.meta.resolve("onnxruntime-web/ort-wasm-simd-threaded.mjs")),
+    path.join(path.dirname(values.outfile), "speech-threads.mjs"),
+  );
 
   const menuBar = path.join(path.dirname(values.outfile), "menu-bar");
 

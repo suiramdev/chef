@@ -1,4 +1,4 @@
-import { Match, Schema, Struct } from "effect";
+import { Effect, Match, Schema, Struct } from "effect";
 
 export const UUID = Schema.String.check(Schema.isGUID());
 
@@ -393,10 +393,153 @@ export type AgentAccountSettings = typeof AgentAccountSettings.Type;
 
 export const rephraseInstructionsLimit = 4000;
 
+export const SpeechLanguage = Schema.Literals([
+  "af",
+  "am",
+  "ar",
+  "as",
+  "az",
+  "ba",
+  "be",
+  "bg",
+  "bn",
+  "bs",
+  "cs",
+  "da",
+  "de",
+  "el",
+  "en",
+  "es",
+  "et",
+  "fa",
+  "fi",
+  "fil",
+  "fr",
+  "gu",
+  "he",
+  "hi",
+  "hr",
+  "hu",
+  "hy",
+  "id",
+  "is",
+  "it",
+  "ja",
+  "ka",
+  "kk",
+  "km",
+  "kn",
+  "ko",
+  "ku",
+  "ky",
+  "lo",
+  "lt",
+  "lv",
+  "mk",
+  "ml",
+  "mn",
+  "mr",
+  "ms",
+  "mt",
+  "my",
+  "nl",
+  "no",
+  "or",
+  "pa",
+  "pl",
+  "pt",
+  "ro",
+  "ru",
+  "si",
+  "sk",
+  "sl",
+  "sq",
+  "sr",
+  "sv",
+  "ta",
+  "te",
+  "tg",
+  "th",
+  "tk",
+  "tr",
+  "tt",
+  "uk",
+  "ur",
+  "uz",
+  "vi",
+  "yue",
+  "zh",
+]);
+
+export type SpeechLanguage = typeof SpeechLanguage.Type;
+
+export const HuggingFaceModelId = Schema.TemplateLiteral([
+  "hf:",
+  Schema.String,
+  "/",
+  Schema.String,
+]).check(Schema.isPattern(/^hf:[\w-][\w.-]{0,95}\/[\w-][\w.-]{0,95}$/));
+
+export type HuggingFaceModelId = typeof HuggingFaceModelId.Type;
+
+export const ListeningModelId = Schema.Union([
+  Schema.Literals(["tinyasr", "parakeet-tdt-v3", "nemotron-streaming", "sense-voice", "qwen3-asr"]),
+  HuggingFaceModelId,
+]);
+
+export type ListeningModelId = typeof ListeningModelId.Type;
+
+export const SpeakingModelId = Schema.Union([
+  Schema.Literals(["supertonic-3", "melo-zh-en"]),
+  HuggingFaceModelId,
+]);
+
+export type SpeakingModelId = typeof SpeakingModelId.Type;
+
+export const localVoiceLimit = 1000;
+
+const SpeechServerField = Schema.String.check(Schema.isMaxLength(200));
+
+export const SpeechSettings = Schema.Struct({
+  engine: Schema.Literals(["local", "server"]),
+  language: Schema.NullOr(SpeechLanguage),
+  spokenLanguages: Schema.Array(SpeechLanguage).check(Schema.isMinLength(1)),
+  listeningModel: ListeningModelId,
+  speakingModel: SpeakingModelId,
+  voice: Schema.Int.check(
+    Schema.isGreaterThanOrEqualTo(0),
+    Schema.isLessThanOrEqualTo(localVoiceLimit - 1),
+  ),
+  server: Schema.Struct({
+    url: Schema.String.check(Schema.isMaxLength(2048)),
+    transcriptionModel: SpeechServerField,
+    speechModel: SpeechServerField,
+    voice: SpeechServerField,
+  }),
+});
+
+export type SpeechSettings = typeof SpeechSettings.Type;
+
+export const defaultSpeechSettings: SpeechSettings = {
+  engine: "local",
+  language: null,
+  spokenLanguages: ["en"],
+  listeningModel: "tinyasr",
+  speakingModel: "supertonic-3",
+  voice: 0,
+  server: {
+    url: "",
+    transcriptionModel: "gpt-4o-mini-transcribe",
+    speechModel: "gpt-4o-mini-tts",
+    voice: "alloy",
+  },
+};
+
 export const RephraseSettings = Schema.Struct({
   enabled: Schema.Boolean,
   model: Schema.NullOr(ModelId),
   effort: Schema.NullOr(EffortLevel),
+  automatic: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   includeImages: Schema.Boolean,
   instructions: Schema.String.check(Schema.isMaxLength(rephraseInstructionsLimit)),
 });
@@ -407,6 +550,7 @@ export const defaultRephraseSettings: RephraseSettings = {
   enabled: true,
   model: null,
   effort: null,
+  automatic: false,
   includeImages: true,
   instructions: "",
 };
@@ -2225,6 +2369,14 @@ export const MessageReaction = Schema.Struct({ messageId: UUID, emoji: ReactionE
 
 export type MessageReaction = typeof MessageReaction.Type;
 
+export const heardTextLimit = 600;
+
+export const SpokenMessage = Schema.Struct({
+  heard: Schema.NullOr(Schema.String.check(Schema.isMaxLength(heardTextLimit))),
+});
+
+export type SpokenMessage = typeof SpokenMessage.Type;
+
 export const MessageContext = Schema.Struct({
   mentions: Schema.Array(PromptMention).check(Schema.isMaxLength(mentionCountLimit)),
   attachments: Schema.Array(MessageAttachment).check(Schema.isMaxLength(attachmentCountLimit)),
@@ -2235,23 +2387,25 @@ export const MessageContext = Schema.Struct({
     Schema.Array(PullRequestWakeUp).check(Schema.isMaxLength(pullRequestWakeUpBatch)),
   ),
   reaction: Schema.optional(MessageReaction),
+  spoken: Schema.optional(SpokenMessage),
 });
 
 export type MessageContext = typeof MessageContext.Type;
 
 export function messageContext(
-  requested: Pick<MessageContext, "mentions" | "reports" | "pullRequests" | "reaction">,
+  requested: Omit<MessageContext, "attachments">,
   attachments: MessageContext["attachments"],
 ): MessageContext {
-  const context = requested.reaction
-    ? { mentions: requested.mentions, attachments, reaction: requested.reaction }
-    : { mentions: requested.mentions, attachments };
+  const { mentions, reports, pullRequests, reaction, spoken } = requested;
 
-  const reported = requested.reports?.length ? { ...context, reports: requested.reports } : context;
-
-  return requested.pullRequests?.length
-    ? { ...reported, pullRequests: requested.pullRequests }
-    : reported;
+  return {
+    mentions,
+    attachments,
+    ...(reaction ? { reaction } : undefined),
+    ...(spoken ? { spoken } : undefined),
+    ...(reports?.length ? { reports } : undefined),
+    ...(pullRequests?.length ? { pullRequests } : undefined),
+  };
 }
 
 export const HeldMessage = Schema.Struct({
@@ -2698,6 +2852,7 @@ export const ThreadEvent = Schema.Union([
     ...ThreadIdentity,
     type: Schema.Literal("message-end"),
     messageId: UUID,
+    workDone: Schema.optional(Schema.Boolean),
     images: Schema.optional(
       Schema.Array(MessageImage).check(Schema.isMaxLength(attachmentCountLimit)),
     ),

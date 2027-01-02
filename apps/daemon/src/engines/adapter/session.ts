@@ -304,13 +304,13 @@ export const openAdapterSession = (
     const tools: readonly ChefTool[] = sessionTools(input, {
       bridge,
       messaging,
-      send: (text, workDone) => {
+      send: (text, callId, workDone) => {
         if (turnEnded()) return "This turn has ended, so the message was not delivered.";
         if (turn?.silent()) return silentTurnRefusal;
         if (openQuestions > 0)
           return "This turn is waiting on the user's answer, so this message was not delivered. Wait for their answer, then say this afterwards.";
 
-        offer({ type: "message.sent", text, workDone });
+        offer({ type: "message.sent", text, workDone, callId });
 
         return undefined;
       },

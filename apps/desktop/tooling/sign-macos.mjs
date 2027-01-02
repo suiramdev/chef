@@ -27,7 +27,13 @@ const isJitExecutable = (file) =>
 const teamlessEntitlements = adHoc ? ["com.apple.security.cs.disable-library-validation"] : [];
 
 const entitlementsFor = (file) =>
-  isJitExecutable(file) ? ["com.apple.security.cs.allow-jit", ...teamlessEntitlements] : [];
+  isJitExecutable(file)
+    ? [
+        "com.apple.security.cs.allow-jit",
+        "com.apple.security.device.audio-input",
+        ...teamlessEntitlements,
+      ]
+    : [];
 
 await sign({
   app,

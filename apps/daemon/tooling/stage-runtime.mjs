@@ -95,6 +95,18 @@ export async function stageDaemonRuntime(resourcesDir, manifest = { type: "modul
     await cp(sourceDir, path.join(modulesDir, name), { recursive: true, dereference: true });
   }
 
+  const speech = path.dirname(daemonRequire.resolve("sherpa-onnx-node"));
+  const speechBinding = `sherpa-onnx-${process.platform === "win32" ? "win" : process.platform}-${process.arch}`;
+
+  for (const [name, directory] of [
+    ["sherpa-onnx-node", speech],
+    [
+      speechBinding,
+      path.dirname(createRequire(path.join(speech, "package.json")).resolve(speechBinding)),
+    ],
+  ])
+    await cp(directory, path.join(modulesDir, name), { recursive: true, dereference: true });
+
   let adapterPackages = 0;
 
   for (const name of ["@agentclientprotocol/claude-agent-acp", "@agentclientprotocol/codex-acp"])

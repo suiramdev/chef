@@ -66,6 +66,7 @@ function RephraseForm({ settings }: { settings: Settings }) {
     <RephraseFormView
       id={id}
       enabled={settings.enabled}
+      automatic={settings.automatic}
       includeImages={settings.includeImages}
       modelSelector={
         <ModelSelector
@@ -95,6 +96,7 @@ function RephraseForm({ settings }: { settings: Settings }) {
       saving={saving}
       error={error}
       onEnabledChange={(enabled) => void persist({ enabled })}
+      onAutomaticChange={(automatic) => void persist({ automatic })}
       onIncludeImagesChange={(includeImages) => void persist({ includeImages })}
       onEffortChange={(effort) => {
         if (effort !== settings.effort) void persist({ effort });

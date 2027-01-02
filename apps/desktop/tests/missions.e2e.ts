@@ -3931,6 +3931,16 @@ test("New Mission onboarding and restored empty Mission offer real recovery dest
 
     await window.keyboard.press("Tab");
 
+    await expect(thread.getByRole("button", { name: "Dictate", exact: true })).toBeFocused();
+
+    await window.keyboard.press("Tab");
+
+    await expect(
+      thread.getByRole("button", { name: "Start voice conversation", exact: true }),
+    ).toBeFocused();
+
+    await window.keyboard.press("Tab");
+
     await expect(followup).toBeFocused();
     await expect(tooltip).toBeVisible();
 

@@ -193,6 +193,7 @@ export interface AgentRequest {
   effortControl?: AgentEffortControl;
   messaging?: boolean;
   silent?: () => boolean;
+  spoken?: boolean;
   mcp?: McpScope;
   skills?: BotSkills;
   agentManager?: AgentManager;

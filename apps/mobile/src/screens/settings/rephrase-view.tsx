@@ -8,6 +8,7 @@ import { Group, Row } from "../../ui/list";
 
 export function RephraseView({
   enabled,
+  automatic,
   images,
   model,
   editable,
@@ -15,6 +16,7 @@ export function RephraseView({
   changed,
   saving = false,
   onEnabled,
+  onAutomatic,
   onImages,
   onModel,
   onInstructions,
@@ -22,6 +24,7 @@ export function RephraseView({
   sheet,
 }: {
   readonly enabled: boolean;
+  readonly automatic: boolean;
   readonly images: boolean;
   readonly model: string;
   readonly editable: boolean;
@@ -29,6 +32,7 @@ export function RephraseView({
   readonly changed: boolean;
   readonly saving?: boolean;
   readonly onEnabled: (enabled: boolean) => Promise<boolean>;
+  readonly onAutomatic: (automatic: boolean) => Promise<boolean>;
   readonly onImages: (images: boolean) => Promise<boolean>;
   readonly onModel: () => void;
   readonly onInstructions: (instructions: string) => void;
@@ -45,6 +49,13 @@ export function RephraseView({
           value={enabled}
           disabled={!editable}
           onChange={onEnabled}
+        />
+        <SwitchRow
+          title="Rephrase when you send"
+          detail="Rewrites each message, then sends the new version"
+          value={automatic}
+          disabled={!editable || !enabled}
+          onChange={onAutomatic}
         />
         <SwitchRow
           title="Include attached images"

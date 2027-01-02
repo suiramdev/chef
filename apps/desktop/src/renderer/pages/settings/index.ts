@@ -14,5 +14,6 @@ export { NotificationsSettings } from "./ui/NotificationsSettings";
 export { PluginSettings } from "./ui/PluginSettings";
 export { ProjectSettings } from "./ui/ProjectSettings";
 export { ProjectsSettings } from "./ui/ProjectsSettings";
+export { VoiceSettings } from "./ui/VoiceSettings";
 export { RephraseSettings } from "./ui/RephraseSettings";
 export { SettingsNavigation } from "./ui/SettingsNavigation";
