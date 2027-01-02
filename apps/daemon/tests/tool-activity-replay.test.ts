@@ -134,23 +134,14 @@ describe("durable tool activity at the database and protocol boundary", () => {
 
     expect(activities).toHaveLength(516);
 
-    for (let index = 0; index < 171; index++) {
-      expect(activities.slice(index * 3, index * 3 + 3).map(activityLifecycle)).toEqual([
+    for (let index = 0; index < 257; index++) {
+      expect(activities.slice(index * 2, index * 2 + 2).map(activityLifecycle)).toEqual([
         {
           missionId: mission.id,
           runId: parentRunId,
           type: "tool-activity",
           callId: `durable-${index}`,
-          toolName: "bash",
-          status: "pending",
-          operation: {},
-        },
-        {
-          missionId: mission.id,
-          runId: parentRunId,
-          type: "tool-activity",
-          callId: `durable-${index}`,
-          toolName: "bash",
+          toolName: "Bash",
           status: "running",
           operation: { command: `printf tool-${index}` },
         },
@@ -159,41 +150,23 @@ describe("durable tool activity at the database and protocol boundary", () => {
           runId: parentRunId,
           type: "tool-activity",
           callId: `durable-${index}`,
-          toolName: "bash",
+          toolName: "Bash",
           status: "completed",
           operation: { command: `printf tool-${index}` },
         },
       ]);
     }
 
-    expect(pages[0]?.at(-1)).toMatchObject({
-      type: "tool-activity",
-      callId: "durable-167",
-      status: "pending",
-      sequence: 512,
-    });
+    expect(pages[0]?.at(-1)).toMatchObject({ callId: "durable-250", sequence: 512 });
+    expect(pages[1]?.[0]).toMatchObject({ type: "tool-activity", sequence: 513 });
 
-    expect(pages[1]?.slice(0, 2)).toMatchObject([
-      { callId: "durable-167", status: "running", sequence: 513 },
-      { callId: "durable-167", status: "completed", sequence: 514 },
-    ]);
-
-    expect(activities.slice(-3).map(activityLifecycle)).toEqual([
+    expect(activities.slice(-2).map(activityLifecycle)).toEqual([
       {
         missionId: mission.id,
         runId: childRunId,
         type: "tool-activity",
         callId: "child-read",
-        toolName: "read",
-        status: "pending",
-        operation: {},
-      },
-      {
-        missionId: mission.id,
-        runId: childRunId,
-        type: "tool-activity",
-        callId: "child-read",
-        toolName: "read",
+        toolName: "Read",
         status: "running",
         operation: { path: "/workspace/child.ts" },
       },
@@ -202,7 +175,7 @@ describe("durable tool activity at the database and protocol boundary", () => {
         runId: childRunId,
         type: "tool-activity",
         callId: "child-read",
-        toolName: "read",
+        toolName: "Read",
         status: "failed",
         operation: { path: "/workspace/child.ts" },
       },

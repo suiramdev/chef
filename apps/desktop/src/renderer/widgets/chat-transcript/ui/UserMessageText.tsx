@@ -41,7 +41,7 @@ export function mentionedText({
           name={chip}
           inline
         />
-      ) : target.type === "bot" || target.type === "pi" ? (
+      ) : target.type === "bot" || target.type === "assistant" ? (
         <AgentMention key={start} target={target} text={chip} />
       ) : (
         <SentMention key={start} mention={sentMention(target, chip, repositories)} />

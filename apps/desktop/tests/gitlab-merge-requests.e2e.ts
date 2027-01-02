@@ -9,7 +9,7 @@ import type { Page } from "playwright";
 
 import { runEffect } from "./effect-runner";
 import { missionSidebar, openMissionTool } from "./mission-sidebar";
-import { withPiDesktop } from "./pi-fixture";
+import { withModelDesktop } from "./model-fixture";
 
 const host = "gitlab.example.org";
 
@@ -221,7 +221,7 @@ test("GitLab merge requests show beside GitHub pull requests with their own badg
   await runEffect(
     Effect.tryPromise({
       try: () =>
-        withPiDesktop(async (desktop, pi) => {
+        withModelDesktop(async (desktop, fixture) => {
           const forgeBin = path.join(desktop.directory, "forge-bin");
           await mkdir(forgeBin, { recursive: true });
 
@@ -250,7 +250,7 @@ test("GitLab merge requests show beside GitHub pull requests with their own badg
           );
 
           await repository(web, "https://git.example.test/ada/web.git");
-          const { window, account } = await pi.launch({
+          const { window, account } = await fixture.launch({
             PATH: [forgeBin, process.env.PATH].join(path.delimiter),
           });
 

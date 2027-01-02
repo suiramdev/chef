@@ -51,7 +51,8 @@ export function describe(target: MentionTarget): string {
 
   if (target.type === "message") return "an earlier message being replied to";
   if (target.type === "attachment") return "an attached file";
-  if (target.type === "bot" || target.type === "pi") return "an agent the message is addressed to";
+  if (target.type === "bot" || target.type === "assistant")
+    return "an agent the message is addressed to";
 
   return "a repository";
 }

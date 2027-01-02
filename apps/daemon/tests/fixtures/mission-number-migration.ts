@@ -24,7 +24,7 @@ function insert(database: Sqlite.Database, id: string, name: string, at: string)
   database
     .prepare(
       `INSERT INTO missions (id, name, mode, harness_id, approval_mode, last_activity_at)
-        VALUES (?, ?, 'checkout', 'pi', 'auto', ?)`,
+        VALUES (?, ?, 'checkout', 'chef', 'auto', ?)`,
     )
     .run(id, name, at);
 }

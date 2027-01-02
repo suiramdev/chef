@@ -42,7 +42,7 @@ export function PluginOfferView({
     <>
       <EntryRow
         layout="list"
-        media={<EntryIcon icon={pluginIcon()} />}
+        media={<EntryIcon icon={pluginIcon} />}
         name={name}
         description={[`On ${servers}. Install it here too to see its interface`, source, version]
           .filter(Boolean)

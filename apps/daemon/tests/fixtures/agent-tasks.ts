@@ -5,29 +5,24 @@ import path from "node:path";
 
 import { openDatabase } from "@chef/database";
 import type { ThreadEvent } from "@chef/domain";
-import {
-  contentText,
-  fauxToolCall,
-  type Context,
-  type FauxResponseStep,
-} from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 
 import { attempt, runPromise } from "../../src/shared/errors";
 import {
   act,
   createPantry,
-  fauxModel,
+  fakeModel,
   isolate,
-  piAccounts,
+  agentAccounts,
   reply,
-  scriptedPi,
+  scriptedAgent,
   Threads,
-} from "../controlled-pi";
+} from "../controlled-agent";
+import { contentText, toolCall, type ModelContext, type ModelStep } from "../fake-agent/model";
 
 type TasksUpdated = Extract<ThreadEvent, { type: "tasks-updated" }>;
 
-const results = (context: Context) =>
+const results = (context: ModelContext) =>
   context.messages.flatMap((message) =>
     message.role === "toolResult"
       ? [{ id: message.toolCallId, text: contentText(message.content), isError: message.isError }]
@@ -55,22 +50,27 @@ await runPromise(
         await runPromise(
           attempt(async () => {
             const projectId = await database.createProject("Pantry", [repository]);
-            const pi = scriptedPi();
-            const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
+            const agent = scriptedAgent();
+            const { accounts, agentAccountId } = await agentAccounts(
+              database,
+              dataDirectory,
+              agent,
+            );
+
             const threads = new Threads(database, dataDirectory, accounts, {
               answered: new Set(),
             });
 
             let seen: ReturnType<typeof results> = [];
-            const route: FauxResponseStep = (context) => {
+            const route: ModelStep = (context) => {
               seen = results(context);
 
               if (seen.length === 0)
-                return act(fauxToolCall("update_tasks", { tasks: plan }, { id: "plan" }));
+                return act(toolCall("update_tasks", { tasks: plan }, { id: "plan" }));
 
               if (seen.length === 1)
                 return act(
-                  fauxToolCall(
+                  toolCall(
                     "update_tasks",
                     { tasks: [{ title: "Fix the hinge", status: "started" }] },
                     { id: "invalid" },
@@ -78,18 +78,18 @@ await runPromise(
                 );
 
               if (seen.length === 2)
-                return act(fauxToolCall("update_tasks", { tasks: [] }, { id: "cleared" }));
+                return act(toolCall("update_tasks", { tasks: [] }, { id: "cleared" }));
 
               return reply("Done.");
             };
 
-            pi.script(route, route, route, route);
+            agent.script(route, route, route, route);
 
             const mission = await threads.manager.start({
               type: "start-mission",
               projectId,
               agentAccountId,
-              model: fauxModel,
+              model: fakeModel,
               effort: "low",
               effortAuto: false,
               approvalMode: "ask",

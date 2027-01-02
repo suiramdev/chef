@@ -129,6 +129,10 @@ export const withDaemon = <A, E>(
       return spawn(process.execPath, [daemonEntry], {
         stdio: "ignore",
         env: {
+          CHEF_CLAUDE_PATH: "/nonexistent/claude",
+          CHEF_CODEX_PATH: "/nonexistent/codex",
+          CHEF_OPENCODE_PATH: "/nonexistent/opencode",
+          CHEF_ANTIGRAVITY_PATH: "/nonexistent/agy",
           CHEF_CONNECTOR_CATALOG_URL: "http://127.0.0.1:9/catalog.json",
           CHEF_MARKETPLACE_URL: "http://127.0.0.1:9/marketplace.json",
           ...environment,

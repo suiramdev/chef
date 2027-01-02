@@ -1,4 +1,4 @@
-import { isPiPackageSource, skillDescriptionLimit } from "@chef/domain";
+import { isPluginPackageSource, skillDescriptionLimit } from "@chef/domain";
 import { useState } from "react";
 
 import {
@@ -94,14 +94,14 @@ export function PluginSheet({
       source={source}
       startsAtOnce={market.chefPlugins}
       busy={market.pending === "add"}
-      disabled={!isPiPackageSource(value)}
+      disabled={!isPluginPackageSource(value)}
       onSource={setSource}
       onAdd={() =>
         void market
           .run(
             "add",
-            { type: "install-pi-package", source: value },
-            "pi-extension-catalog",
+            { type: "install-plugin-package", source: value },
+            "plugin-catalog",
             "Plug-in added",
           )
           .then((done) => done && onClose())

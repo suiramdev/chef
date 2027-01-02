@@ -12,7 +12,7 @@ import type { Page } from "playwright";
 
 import { runEffect } from "./effect-runner";
 import { missionSidebar, openMissionTool } from "./mission-sidebar";
-import { withPiDesktop } from "./pi-fixture";
+import { withModelDesktop } from "./model-fixture";
 
 const Variables = Schema.Struct({
   owner: Schema.optional(Schema.String),
@@ -190,7 +190,7 @@ test("a Mission shows the GitHub pull request of its published branch and all it
   await runEffect(
     Effect.tryPromise({
       try: () =>
-        withPiDesktop(async (desktop, pi) => {
+        withModelDesktop(async (desktop, fixture) => {
           const engine = path.join(desktop.directory, "engine");
           const web = path.join(desktop.directory, "web");
           await repository(engine, "git@github.com:ada/engine.git");
@@ -203,7 +203,7 @@ test("a Mission shows the GitHub pull request of its published branch and all it
             "github.com:\n  users:\n    ada:\n      oauth_token: gho_fixture\n  oauth_token: gho_fixture\n  user: ada\n";
 
           await writeFile(hosts, signIn);
-          const launched = await pi.launch();
+          const launched = await fixture.launch();
           const { account } = launched;
           let { window } = launched;
 
@@ -775,7 +775,7 @@ test("a Mission shows the GitHub pull request of its published branch and all it
             await symlink(executable, path.join(withoutGh, command));
           }
 
-          ({ window } = await pi.launch({
+          ({ window } = await fixture.launch({
             PATH: withoutGh,
             CHEF_NODE_EXECUTABLE: process.execPath,
           }));

@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
 import { withDesktop } from "./desktop-fixture";
-import { lastUserText, startPiModelServer } from "./pi-model-server";
+import { lastUserText, startModelServer } from "./model-server";
 
 async function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
@@ -11,7 +11,7 @@ async function request(window: Page, command: Command): Promise<Reply> {
 
 const engines = [
   {
-    name: "Pi",
+    name: "Chef",
     models: ["Local One", "Local Two"],
     chosen: "Local Two",
     chosenId: "local-two",
@@ -21,18 +21,13 @@ const engines = [
 
 test("Every self-managed engine lists its own models in Model settings and the picker, and runs on the chosen one", async () => {
   test.setTimeout(240_000);
-  const server = await startPiModelServer();
+  const server = await startModelServer();
 
   await withDesktop(async (desktop) => {
-    await server.writeModelsJson(desktop.dataDirectory, {
-      provider: "local",
-      name: "Local Lab",
-      apiKey: "sk-local-models-json",
-      models: [
-        { id: "local-one", name: "Local One" },
-        { id: "local-two", name: "Local Two" },
-      ],
-    });
+    await server.installAgent(desktop.dataDirectory, [
+      { id: "local-one", name: "Local One" },
+      { id: "local-two", name: "Local Two" },
+    ]);
 
     const window = await desktop.launch();
 
@@ -46,7 +41,7 @@ test("Every self-managed engine lists its own models in Model settings and the p
       await expect(
         window
           .getByRole("region", { name: "Accounts", exact: true })
-          .getByRole("region", { name: "Local Lab", exact: true }),
+          .getByRole("region", { name: "OpenCode", exact: true }),
       ).toBeVisible({ timeout: 20_000 });
 
       await expect(window.getByRole("button", { name: /^Title model / })).toBeVisible();

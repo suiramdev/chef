@@ -8,12 +8,20 @@ import { promisify } from "node:util";
 
 import { openDatabase } from "@chef/database";
 import { type Mission, type ThreadEvent, worktreeSetupToolName } from "@chef/domain";
-import { type FauxResponseStep } from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 
 import { inspectRepository } from "../../src/projects/repositories";
 import { attempt, runPromise } from "../../src/shared/errors";
-import { Threads, fauxModel, isolate, piAccounts, reply, said, scriptedPi } from "../controlled-pi";
+import {
+  Threads,
+  fakeModel,
+  isolate,
+  agentAccounts,
+  reply,
+  said,
+  scriptedAgent,
+} from "../controlled-agent";
+import { type ModelStep } from "../fake-agent/model";
 
 const execute = promisify(execFile);
 
@@ -92,12 +100,17 @@ await runPromise(
               "the settings survive a restart",
             );
 
-            const pi = scriptedPi();
-            const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
+            const agent = scriptedAgent();
+            const { accounts, agentAccountId } = await agentAccounts(
+              database,
+              dataDirectory,
+              agent,
+            );
+
             const threads = new Threads(database, dataDirectory, accounts);
             const prompts: string[] = [];
 
-            const answer: FauxResponseStep = async (context) => {
+            const answer: ModelStep = async (context) => {
               prompts.push(said(context.messages.findLast((message) => message.role === "user")));
 
               return reply("Done.");
@@ -122,12 +135,12 @@ await runPromise(
               mentioned: ReadonlyArray<string>,
               options: { mode?: "checkout"; existing?: string } = {},
             ) => {
-              pi.script(answer);
+              agent.script(answer);
               const mission = await threads.manager.start({
                 type: "start-mission",
                 projectId,
                 agentAccountId,
-                model: fauxModel,
+                model: fakeModel,
                 effort: null,
                 approvalMode: "auto",
                 mode: options.mode ?? "worktree",
@@ -159,12 +172,12 @@ await runPromise(
             ) => {
               const after = threads.events.length;
 
-              pi.script(answer);
+              agent.script(answer);
               await threads.manager.send({
                 type: "send-message",
                 missionId: mission.id,
                 prompt,
-                model: fauxModel,
+                model: fakeModel,
                 effort: null,
                 approvalMode: "auto",
                 context: context(mentioned),

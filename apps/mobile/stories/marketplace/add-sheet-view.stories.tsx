@@ -70,7 +70,7 @@ export const EditSkill: Story = {
 export const Plugin: Story = {
   render: () => (
     <PluginSheetView
-      source="npm:pi-web-search"
+      source="npm:chef-web-search"
       startsAtOnce
       onSource={fn()}
       onAdd={addPlugin}
@@ -85,7 +85,13 @@ export const Plugin: Story = {
 
 export const AddingPlugin: Story = {
   render: () => (
-    <PluginSheetView source="npm:pi-web-search" busy onSource={fn()} onAdd={fn()} onClose={fn()} />
+    <PluginSheetView
+      source="npm:chef-web-search"
+      busy
+      onSource={fn()}
+      onAdd={fn()}
+      onClose={fn()}
+    />
   ),
 };
 

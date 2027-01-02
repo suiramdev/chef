@@ -6,7 +6,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
 import type { DesktopFixture } from "./desktop-fixture";
-import { piAccount, piFixtureModelId } from "./pi-fixture";
+import { chefAccount, fixtureModelId } from "./model-fixture";
 
 export async function writePlugin(
   directory: string,
@@ -48,7 +48,7 @@ export const request = (window: Page, command: Command): Promise<Reply> =>
   window.evaluate((value) => globalThis.window.chef.request(value), command);
 
 export async function startMission(window: Page, name: string): Promise<string> {
-  const { id } = await piAccount(window);
+  const { id } = await chefAccount(window);
   const started = await request(window, {
     type: "start-mission",
     projectId: null,
@@ -56,7 +56,7 @@ export async function startMission(window: Page, name: string): Promise<string> 
     mode: "worktree",
     prompt: `Cook: ${name}`,
     context: { mentions: [], attachmentIds: [] },
-    model: piFixtureModelId,
+    model: fixtureModelId,
     effort: null,
     approvalMode: "auto",
   });

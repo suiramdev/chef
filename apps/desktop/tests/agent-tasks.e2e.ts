@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
-import { choosePi, withPiDesktop } from "./pi-fixture";
-import { submit } from "./pi-model-server";
+import { chooseModel, withModelDesktop } from "./model-fixture";
+import { submit } from "./model-server";
 import { openAgentWork } from "./thinking";
 
 const working = [
@@ -14,14 +14,14 @@ const finished = working.map((task) => ({ ...task, status: "done" }));
 
 test("an agent's update_tasks list shows as one checklist in the sidebar's Activity tab, replaced as the agent checks tasks off", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (_desktop, pi) => {
+  await withModelDesktop(async (_desktop, fixture) => {
     const prompt = "fixture:task-list";
 
-    pi.server.generate("title", () =>
+    fixture.server.generate("title", () =>
       submit({ title: "Pantry steps", type: "fix", branch: "pantry-steps" }),
     );
 
-    pi.server.script(prompt, (_sent, step) =>
+    fixture.server.script(prompt, (_sent, step) =>
       step === 0
         ? { toolCall: { name: "update_tasks", arguments: { tasks: working } } }
         : step === 1
@@ -34,19 +34,19 @@ test("an agent's update_tasks list shows as one checklist in the sidebar's Activ
           : { text: "The pantry is fixed." },
     );
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     await window.getByRole("link", { name: "New mission", exact: true }).click();
     const form = window.getByRole("form", { name: "New mission", exact: true });
 
-    await choosePi(window, form);
+    await chooseModel(window, form);
     await form.getByLabel("Prompt", { exact: true }).fill(prompt);
     await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
     const transcript = window.getByRole("log", { name: "Messages", exact: true });
 
-    await pi.server.waiting("checked");
+    await fixture.server.waiting("checked");
 
     const work = await openAgentWork(window);
     const tasks = work.getByRole("region", { name: /^Tasks · / });
@@ -63,7 +63,7 @@ test("an agent's update_tasks list shows as one checklist in the sidebar's Activ
 
     await window.screenshot({ path: test.info().outputPath("task-list.png") });
 
-    pi.server.release("checked");
+    fixture.server.release("checked");
 
     await expect(
       window.getByRole("article", { name: "Agent message", exact: true }).last(),

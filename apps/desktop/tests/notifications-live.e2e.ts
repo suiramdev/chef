@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
 import { setApprovalMode, openFooterLink } from "./desktop-fixture";
-import { choosePi, withPiDesktop, type PiFixture } from "./pi-fixture";
+import { chooseModel, withModelDesktop, type ModelFixture } from "./model-fixture";
 
 type RecordedNotification = { title?: string; body?: string };
 
@@ -48,10 +48,10 @@ async function enableNotifications(window: Page): Promise<void> {
   });
 }
 
-async function startApprovalMission(window: Page, pi: PiFixture): Promise<void> {
+async function startApprovalMission(window: Page, fixture: ModelFixture): Promise<void> {
   const prompt = "fixture:needs-approval";
 
-  pi.server.script(prompt, (_sent, step) =>
+  fixture.server.script(prompt, (_sent, step) =>
     step === 0
       ? {
           chunks: [
@@ -79,7 +79,7 @@ async function startApprovalMission(window: Page, pi: PiFixture): Promise<void> 
   await window.getByRole("link", { name: "New mission", exact: true }).click();
   const form = window.getByRole("form", { name: "New mission", exact: true });
 
-  await choosePi(window, form);
+  await chooseModel(window, form);
   await setApprovalMode(window, "ask");
   await form.getByLabel("Prompt", { exact: true }).fill(prompt);
   await form.getByRole("button", { name: "Start mission", exact: true }).click();
@@ -96,12 +96,12 @@ async function approvalArrived(window: Page): Promise<void> {
 test("fires a native notification when a mission needs approval and the user is on another page", async () => {
   test.setTimeout(120_000);
 
-  await withPiDesktop(async (desktop, pi) => {
-    const { window } = await pi.launch();
+  await withModelDesktop(async (desktop, fixture) => {
+    const { window } = await fixture.launch();
 
     await recordShownNotifications(desktop.application());
     await enableNotifications(window);
-    await startApprovalMission(window, pi);
+    await startApprovalMission(window, fixture);
 
     await openFooterLink(window, "Settings");
 
@@ -129,12 +129,12 @@ test("fires a native notification when a mission needs approval and the user is 
 test("stays silent while the user is watching the thread that needs approval", async () => {
   test.setTimeout(120_000);
 
-  await withPiDesktop(async (desktop, pi) => {
-    const { window } = await pi.launch();
+  await withModelDesktop(async (desktop, fixture) => {
+    const { window } = await fixture.launch();
 
     await recordShownNotifications(desktop.application());
     await enableNotifications(window);
-    await startApprovalMission(window, pi);
+    await startApprovalMission(window, fixture);
 
     await expect(window.getByRole("region", { name: "Agent approval", exact: true })).toBeVisible({
       timeout: 30_000,
@@ -155,11 +155,11 @@ test("stays silent while the user is watching the thread that needs approval", a
 test("stays silent when the opt-in is off, even when the user is elsewhere", async () => {
   test.setTimeout(120_000);
 
-  await withPiDesktop(async (desktop, pi) => {
-    const { window } = await pi.launch();
+  await withModelDesktop(async (desktop, fixture) => {
+    const { window } = await fixture.launch();
 
     await recordShownNotifications(desktop.application());
-    await startApprovalMission(window, pi);
+    await startApprovalMission(window, fixture);
 
     await openFooterLink(window, "Settings");
 

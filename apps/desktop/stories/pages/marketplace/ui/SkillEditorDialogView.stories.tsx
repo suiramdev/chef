@@ -117,7 +117,7 @@ export const InvalidName: Story = {
 };
 
 export const MissingDescription: Story = {
-  args: { name: "review-pr", descriptionProblem: "Describe when Pi should use this skill." },
+  args: { name: "review-pr", descriptionProblem: "Describe when agents should use this skill." },
 };
 
 export const Creating: Story = {

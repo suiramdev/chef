@@ -166,12 +166,12 @@ export function NewMissionComposer({
             "This provider is unavailable. Refresh providers to try again.")
           : selectedStatus?.authentication === "required"
             ? (selectedStatus.message ??
-              `Sign in to a model provider ${providerPlace}, then refresh providers.`)
+              `Sign in to Claude Code, Codex or another agent ${providerPlace}, then refresh providers.`)
             : selectedStatus?.authentication === "unknown"
               ? (selectedStatus.message ??
                 "Sign-in is unverified. Check this account's connection before starting.")
               : !selectedAccount && !accountsLoading
-                ? `Choose an available provider. Connect one ${providerPlace}, then refresh providers.`
+                ? `Connect Claude Code, Codex, OpenCode or Antigravity ${providerPlace}, then refresh providers.`
                 : undefined));
 
   const catalog = useAccountModels(selectedAccount?.id ?? null);
@@ -325,7 +325,7 @@ export function NewMissionComposer({
       return {
         message:
           selectedStatus.message ??
-          `Sign in to a model provider ${providerPlace}, then refresh providers.`,
+          `Sign in to Claude Code, Codex or another agent ${providerPlace}, then refresh providers.`,
         field: "account",
       };
 

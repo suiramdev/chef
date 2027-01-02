@@ -13,7 +13,7 @@ import { Effect } from "effect";
 import { attempt, runPromise } from "../src/shared/errors";
 import { externalFlags } from "./node-externals";
 
-test("a thread keeps one Pi session across its messages and closes it on a model change, rewind, deletion, idle timeout, Stop while opening and shutdown", async () => {
+test("a thread keeps one Chef session across its messages and closes it on a model change, rewind, deletion, idle timeout, Stop while opening and shutdown", async () => {
   const execute = promisify(execFile);
 
   await runPromise(

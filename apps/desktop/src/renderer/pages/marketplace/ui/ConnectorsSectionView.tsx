@@ -333,7 +333,7 @@ export function RemoveConnectorDialogView({
           </AlertDialogMedia>
           <AlertDialogTitle>Remove “{name}”?</AlertDialogTitle>
           <AlertDialogDescription>
-            Pi can no longer use its tools. Its saved values and sign-in are deleted.
+            Agents can no longer use its tools. Its saved values and sign-in are deleted.
           </AlertDialogDescription>
         </AlertDialogHeader>
         {error && <CommandError message={error} />}

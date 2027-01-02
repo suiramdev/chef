@@ -1,12 +1,12 @@
 import { expect, test } from "@playwright/test";
 
 import { openFooterLink } from "./desktop-fixture";
-import { withPiDesktop } from "./pi-fixture";
+import { withModelDesktop } from "./model-fixture";
 
 test("page tabs keep the New mission and follow-up drafts while switching to Settings and back", async () => {
   test.setTimeout(90_000);
-  await withPiDesktop(async (_desktop, pi) => {
-    const { window } = await pi.launch();
+  await withModelDesktop(async (_desktop, fixture) => {
+    const { window } = await fixture.launch();
 
     const created = await window.evaluate(() =>
       globalThis.window.chef.request({ type: "create-project", name: "Tabs", sources: [] }),
@@ -137,8 +137,8 @@ test("page tabs keep the New mission and follow-up drafts while switching to Set
 
 test("only the conversations shown last stay loaded, and one left behind comes back with its draft", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (_desktop, pi) => {
-    const { window, account } = await pi.launch();
+  await withModelDesktop(async (_desktop, fixture) => {
+    const { window, account } = await fixture.launch();
 
     const start = (prompt: string) =>
       window.evaluate(

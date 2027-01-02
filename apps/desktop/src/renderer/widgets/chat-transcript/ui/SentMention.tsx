@@ -19,12 +19,12 @@ export function SentMention({ mention }: { mention: ComposerMentionData }) {
   );
 }
 
-type AgentTarget = Extract<MentionTarget, { type: "bot" } | { type: "pi" }>;
+type AgentTarget = Extract<MentionTarget, { type: "bot" } | { type: "assistant" }>;
 
 export function AgentMention({ target, text }: { target: AgentTarget; text: string }) {
   const { view } = useDesktopState();
 
-  if (target.type === "pi") return <AgentMentionView name={unnamedAgent} />;
+  if (target.type === "assistant") return <AgentMentionView name={unnamedAgent} />;
 
   const bots = view.status === "ready" ? view.snapshot.bots : [];
   const bot = bots.find((item) => item.id === target.botId);

@@ -3,7 +3,7 @@ import type { AgentHarnessId } from "@chef/domain";
 import type { AgentAccountStatusLoad } from "../../../shared/model";
 
 const harnessNames: Readonly<Record<AgentHarnessId, string>> = {
-  pi: "Pi",
+  chef: "Chef",
 };
 
 export function harnessName(harnessId: AgentHarnessId) {

@@ -6,11 +6,11 @@ import type { SkillListScope } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 
 import { openInstalled } from "./desktop-fixture";
-import { withPiDesktop } from "./pi-fixture";
+import { withModelDesktop } from "./model-fixture";
 
 test("Marketplace > Skills lists project skills to turn off, and creates, edits and deletes a skill the composer can mention", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX executable PATH");
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const binDirectory = path.join(desktop.directory, "bin");
     await mkdir(binDirectory);
     await symlink(process.execPath, path.join(binDirectory, "node"));
@@ -25,7 +25,7 @@ test("Marketplace > Skills lists project skills to turn off, and creates, edits 
       "---\nname: mise-en-place\ndescription: Set every station before service\n---\nLay out the knives.\n",
     );
 
-    const { window } = await pi.launch({
+    const { window } = await fixture.launch({
       PATH: binDirectory,
       CHEF_NODE_EXECUTABLE: process.execPath,
     });
@@ -161,7 +161,7 @@ test("Marketplace > Skills lists project skills to turn off, and creates, edits 
     const form = window.getByRole("form", { name: "New mission", exact: true });
     const prompt = form.getByLabel("Prompt", { exact: true });
 
-    await expect(form.getByRole("button", { name: /^Model: Fixture Lab/ })).toBeVisible();
+    await expect(form.getByRole("button", { name: /^Model: OpenCode/ })).toBeVisible();
 
     await prompt.pressSequentially("/plate");
 

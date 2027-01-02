@@ -13,38 +13,38 @@ import {
   type MissionReportKind,
   type ThreadEvent,
 } from "@chef/domain";
-import {
-  contentText,
-  fauxAssistantMessage,
-  fauxToolCall,
-  type Context,
-  type FauxResponseStep,
-} from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 
 import { attempt, runPromise } from "../../src/shared/errors";
 import {
   act,
-  fauxModel,
+  fakeModel,
   held,
   isolate,
-  piAccounts,
+  agentAccounts,
   reply,
   said,
-  scriptedPi,
+  scriptedAgent,
   terminal,
   Threads,
   type RunStatus,
-} from "../controlled-pi";
+} from "../controlled-agent";
+import {
+  contentText,
+  assistantMessage,
+  toolCall,
+  type ModelContext,
+  type ModelStep,
+} from "../fake-agent/model";
 
 type MessageStart = Extract<ThreadEvent, { type: "message-start" }>;
 
-const lastUser = (context: Context) =>
+const lastUser = (context: ModelContext) =>
   said(context.messages.findLast((message) => message.role === "user"));
 
 const lastSection = (prompt: string) => prompt.slice(prompt.lastIndexOf("From Chef,"));
 
-const afterTool = (context: Context) => context.messages.at(-1)?.role === "toolResult";
+const afterTool = (context: ModelContext) => context.messages.at(-1)?.role === "toolResult";
 
 await runPromise(
   Effect.acquireUseRelease(
@@ -59,10 +59,14 @@ await runPromise(
 
         await runPromise(
           attempt(async () => {
-            const pi = scriptedPi();
-            const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
+            const agent = scriptedAgent();
+            const { accounts, agentAccountId } = await agentAccounts(
+              database,
+              dataDirectory,
+              agent,
+            );
 
-            const agent = (name: string) =>
+            const hire = (name: string) =>
               database.createBot({
                 id: randomUUID(),
                 name,
@@ -71,7 +75,7 @@ await runPromise(
                 instructions: "",
                 image: null,
                 avatar: null,
-                harnessId: "pi",
+                harnessId: "chef",
                 agentAccountId,
                 model: null,
                 effort: null,
@@ -83,16 +87,16 @@ await runPromise(
                 archivedAt: null,
               });
 
-            const sous = await agent("Sous");
-            const chief = await agent("Chief");
-            const pastry = await agent("Pastry");
+            const sous = await hire("Sous");
+            const chief = await hire("Chief");
+            const pastry = await hire("Pastry");
             const busyGate = path.join(directory, "busy-gate");
             const seen: string[] = [];
             const refusals: string[] = [];
             const stopped = held();
-            const say = (text: string) => act(fauxToolCall("send_message", { text, final: true }));
+            const say = (text: string) => act(toolCall("send_message", { text, final: true }));
 
-            const tellUser = (context: Context, text: string) => {
+            const tellUser = (context: ModelContext, text: string) => {
               if (!afterTool(context)) return say(text);
               const result = context.messages.at(-1);
 
@@ -102,7 +106,7 @@ await runPromise(
               return reply("Nothing else to do.");
             };
 
-            const route: FauxResponseStep = (context, ...rest) => {
+            const route: ModelStep = (context, ...rest) => {
               const last = lastUser(context);
 
               if (last.includes("Chef reports on")) {
@@ -110,7 +114,7 @@ await runPromise(
 
                 if (last.includes("The bread is ready.") && !afterTool(context))
                   return act(
-                    fauxToolCall("message_agent", {
+                    toolCall("message_agent", {
                       agent: "Sous",
                       message: "Is the bread good? fixture:crust",
                       ask: true,
@@ -141,7 +145,7 @@ await runPromise(
                 return afterTool(context)
                   ? reply("Waiting for Sous.")
                   : act(
-                      fauxToolCall("message_agent", {
+                      toolCall("message_agent", {
                         agent: "Sous",
                         message: "Is the salt in? fixture:salt",
                         ask: true,
@@ -150,7 +154,7 @@ await runPromise(
 
               if (last.includes("fixture:glaze"))
                 return act(
-                  fauxToolCall("hand_off_mission", {
+                  toolCall("hand_off_mission", {
                     agent: "Pastry",
                     note: "Glazed; check it. fixture:cake",
                   }),
@@ -160,13 +164,13 @@ await runPromise(
                 return afterTool(context)
                   ? say("Back from the pass.")
                   : act(
-                      fauxToolCall("bash", {
+                      toolCall("bash", {
                         command: `while [ ! -e '${busyGate}' ]; do sleep 0.02; done`,
                       }),
                     );
 
               if (last.includes("fixture:stove"))
-                return fauxAssistantMessage([], {
+                return assistantMessage([], {
                   stopReason: "error",
                   errorMessage: "The stove broke.",
                 });
@@ -174,16 +178,16 @@ await runPromise(
               if (last.includes("fixture:knife"))
                 return afterTool(context)
                   ? reply("Knife sharpened.")
-                  : act(fauxToolCall("bash", { command: "printf sharp" }, { id: "sharpen" }));
+                  : act(toolCall("bash", { command: "printf sharp" }, { id: "sharpen" }));
 
               const dish = /fixture:(\w+)/.exec(last)?.[1];
 
-              assert.ok(dish, `Pi answered a scripted turn: ${last.slice(-200)}`);
+              assert.ok(dish, `Chef answered a scripted turn: ${last.slice(-200)}`);
 
               return reply(`The ${dish} is ready.`);
             };
 
-            pi.script(...Array.from({ length: 200 }, () => route));
+            agent.script(...Array.from({ length: 200 }, () => route));
 
             const timing = { groupingMs: 400, waitingMs: 300 };
             const fromChief: MissionOrigin = { type: "agent-chat", botId: chief.id };
@@ -203,7 +207,7 @@ await runPromise(
                   type: "start-mission",
                   projectId: null,
                   agentAccountId,
-                  model: fauxModel,
+                  model: fakeModel,
                   effort: null,
                   approvalMode: options.approvalMode ?? "auto",
                   mode: "checkout",

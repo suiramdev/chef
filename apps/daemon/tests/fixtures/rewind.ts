@@ -5,7 +5,6 @@ import path from "node:path";
 
 import { openDatabase } from "@chef/database";
 import { withoutRewoundRuns, type Mission } from "@chef/domain";
-import type { FauxResponseStep, Message } from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 
 import { attempt, runPromise } from "../../src/shared/errors";
@@ -13,13 +12,14 @@ import { ThreadError } from "../../src/threads/errors";
 import {
   Threads,
   createPantry,
-  fauxModel,
+  fakeModel,
   isolate,
-  piAccounts,
+  agentAccounts,
   reply,
   said,
-  scriptedPi,
-} from "../controlled-pi";
+  scriptedAgent,
+} from "../controlled-agent";
+import type { ModelStep, Message } from "../fake-agent/model";
 
 const prompts = ["Taste one.", "Taste two.", "Taste three.", "Taste four."] as const;
 
@@ -39,14 +39,19 @@ await runPromise(
         await runPromise(
           attempt(async () => {
             const projectId = await database.createProject("Pantry", [repository]);
-            const pi = scriptedPi();
-            const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
+            const agent = scriptedAgent();
+            const { accounts, agentAccountId } = await agentAccounts(
+              database,
+              dataDirectory,
+              agent,
+            );
+
             const threads = new Threads(database, dataDirectory, accounts);
             const seen: string[][] = [];
 
             // SAFETY: each answer records which of the test's prompts the model saw, so a rewound turn that still reached the model shows up here.
             const answer =
-              (text: string): FauxResponseStep =>
+              (text: string): ModelStep =>
               (context) => {
                 seen.push(
                   prompts.filter((prompt) =>
@@ -60,12 +65,12 @@ await runPromise(
             const run = async (mission: Pick<Mission, "id">, prompt: string, text: string) => {
               const after = threads.events.length;
 
-              pi.script(answer(text));
+              agent.script(answer(text));
               await threads.manager.send({
                 type: "send-message",
                 missionId: mission.id,
                 prompt,
-                model: fauxModel,
+                model: fakeModel,
                 effort: null,
                 approvalMode: "auto",
                 context: { mentions: [], attachmentIds: [] },
@@ -77,7 +82,7 @@ await runPromise(
               return status.runId;
             };
 
-            pi.script(answer("One."));
+            agent.script(answer("One."));
             const mission = await threads.start(projectId, agentAccountId, "auto", prompts[0]);
             const firstStatus = await threads.ended(mission.id);
             assert.equal(firstStatus.status, "completed", firstStatus.message ?? undefined);
@@ -161,7 +166,7 @@ await runPromise(
 
             const forked = await run(mission, prompts[3], "Four.");
             const resumed = await database.threadSession(mission.id);
-            assert.notEqual(resumed?.sessionId, original.sessionId, "Pi branched the session");
+            assert.notEqual(resumed?.sessionId, original.sessionId, "Chef branched the session");
             assert.equal(resumed?.resumeAt, null);
             assert.equal((await messages()).length, 6);
             assert.deepEqual(
@@ -198,13 +203,13 @@ await runPromise(
             const rewound = threads.events.filter((event) => event.type === "thread-rewound");
             assert.equal(rewound.length, 2);
             assert.deepEqual(threads.failures, []);
-            assert.equal(pi.unanswered(), 0);
+            assert.equal(agent.unanswered(), 0);
 
             await threads.manager.close();
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
         );
 
-        process.stdout.write("Rewind truncated the thread and branched the Pi session.\n");
+        process.stdout.write("Rewind truncated the thread and branched the Chef session.\n");
       }),
     (directory) =>
       attempt(() => rm(directory, { recursive: true, force: true })).pipe(Effect.orDie),

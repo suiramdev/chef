@@ -4,7 +4,7 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 
 import { startMcpOAuthServer } from "./mcp-oauth-server";
-import { withPiDesktop } from "./pi-fixture";
+import { withModelDesktop } from "./model-fixture";
 
 async function pointConnectorsAt(directory: string, urls: ReadonlyMap<string, string>) {
   const name = `Chef-${process.platform}-${process.arch}`;
@@ -30,7 +30,7 @@ test("Marketplace > Connectors connects a listed service with and without a sign
   test.setTimeout(150_000);
   const mcp = await startMcpOAuthServer();
 
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     await pointConnectorsAt(
       desktop.directory,
       new Map([
@@ -40,7 +40,7 @@ test("Marketplace > Connectors connects a listed service with and without a sign
       ]),
     );
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
     const shot = (name: string) => desktop.screenshot(test.info().outputPath(`${name}.png`));
 
     await window.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });

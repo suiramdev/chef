@@ -61,7 +61,6 @@ const allowed = {
     "@chef/database",
     "@usechef/plugin-sdk/bun",
     "@usechef/plugin-sdk/daemon",
-    "@usechef/plugin-sdk/pi",
     "@usechef/plugin-sdk/scan",
     "@usechef/plugin-sdk/seams",
     "@usechef/plugin-sdk/stable",
@@ -94,7 +93,7 @@ const allowed = {
 };
 
 const stableTypes = new Set(
-  ["calls", "daemon", "data", "pi"].map((name) => `packages/plugin-sdk/src/${name}.ts`),
+  ["calls", "daemon", "data"].map((name) => `packages/plugin-sdk/src/${name}.ts`),
 );
 
 const own = /^@(?:use)?chef\//;

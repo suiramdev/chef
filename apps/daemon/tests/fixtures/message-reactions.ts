@@ -5,13 +5,21 @@ import path from "node:path";
 
 import { openDatabase } from "@chef/database";
 import type { ThreadEvent } from "@chef/domain";
-import type { FauxResponseStep } from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 
 import { Bots } from "../../src/agents/bots";
 import { LiveSessions } from "../../src/agents/live-sessions";
 import { attempt, runPromise } from "../../src/shared/errors";
-import { held, isolate, piAccounts, reply, said, scriptedPi, Threads } from "../controlled-pi";
+import {
+  held,
+  isolate,
+  agentAccounts,
+  reply,
+  said,
+  scriptedAgent,
+  Threads,
+} from "../controlled-agent";
+import type { ModelStep } from "../fake-agent/model";
 import { starterAgents } from "./starter-agents";
 
 type MessageStart = Extract<ThreadEvent, { type: "message-start" }>;
@@ -44,15 +52,15 @@ await runPromise(
         const dataDirectory = path.join(directory, "data");
         await mkdir(dataDirectory, { mode: 0o700 });
         const database = await openDatabase(path.join(directory, "chef.sqlite"));
-        const pi = scriptedPi();
-        const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
+        const agent = scriptedAgent();
+        const { accounts, agentAccountId } = await agentAccounts(database, dataDirectory, agent);
         const threads = new Threads(database, dataDirectory, accounts, {
           sessions: new SteerlessSessions(),
         });
 
         const seen: string[] = [];
         const observed =
-          (text: string): FauxResponseStep =>
+          (text: string): ModelStep =>
           (context) => {
             seen.push(said(context.messages.findLast((entry) => entry.role === "user")));
 
@@ -61,7 +69,7 @@ await runPromise(
 
         await new Bots(database).seed(starterAgents());
 
-        pi.script(reply("Shall I open the pull request?"));
+        agent.script(reply("Shall I open the pull request?"));
         const mission = await threads.start(null, agentAccountId, "auto", "Add a dark mode.");
 
         await threads.completed(mission);
@@ -76,7 +84,7 @@ await runPromise(
           messageId: question.messageId,
         };
 
-        pi.script(observed("Opening it."));
+        agent.script(observed("Opening it."));
         assert.equal(
           await threads.manager.react({ type: "react-to-message", ...on, emoji: "👍" }),
           "started",
@@ -98,7 +106,7 @@ await runPromise(
 
         const working = held();
 
-        pi.script(working.step);
+        agent.script(working.step);
         await threads.manager.react({ type: "react-to-message", ...on, emoji: "👀" });
         await working.reached;
 
@@ -113,7 +121,7 @@ await runPromise(
         await threads.manager.removeReaction({ type: "remove-reaction", ...on, emoji: "👎" });
         assert.equal((await threads.held(mission.id)).length, 1, "a waiting reaction is withdrawn");
 
-        pi.script(observed("Glad you like it."));
+        agent.script(observed("Glad you like it."));
         await threads.manager.cancel(mission.id);
         await threads.until(() => threads.outcomes(mission.id).length === 4);
         assert.match(seen[1] ?? "", /I reacted with 🎉/);
@@ -126,7 +134,7 @@ await runPromise(
         assert.ok(removed?.type === "reaction-removed" && removed.emoji === "👍");
         assert.equal(threads.outcomes(mission.id).length, 4, "taking one back starts nothing");
 
-        pi.script(observed("On it again."));
+        agent.script(observed("On it again."));
         assert.equal(
           await threads.manager.react({ type: "react-to-message", ...on, emoji: "👍" }),
           "started",
@@ -148,7 +156,7 @@ await runPromise(
         const dev = (await database.bots()).find((bot) => bot.name === "Dev");
 
         assert.ok(dev);
-        pi.script(reply("Hi, Dev here."), observed("Thanks!"));
+        agent.script(reply("Hi, Dev here."), observed("Thanks!"));
 
         const chat = await threads.manager.sendToAgent({
           type: "send-agent-message",

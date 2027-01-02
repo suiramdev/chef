@@ -5,14 +5,14 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 
 import { openMissionTool } from "./mission-sidebar";
-import { withPiDesktop } from "./pi-fixture";
-import { lastToolResult } from "./pi-model-server";
+import { withModelDesktop } from "./model-fixture";
+import { lastToolResult } from "./model-server";
 
 test.skip(process.platform !== "win32", "Covers named pipes, Git Bash and cmd.exe");
 
 test("on Windows, an agent works in a worktree, its terminal opens there, and both survive the daemon being ended", async () => {
   test.setTimeout(180_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const repository = path.join(desktop.directory, "kitchen");
     const git = (...args: string[]) =>
       execFileSync("git", ["-C", repository, ...args], { encoding: "utf8" });
@@ -22,13 +22,13 @@ test("on Windows, an agent works in a worktree, its terminal opens there, and bo
     git("add", "recipe.txt");
     git("-c", "user.name=Chef", "-c", "user.email=chef@example.invalid", "commit", "-m", "Fixture");
 
-    pi.server.script("fixture:windows", (request, step) =>
+    fixture.server.script("fixture:windows", (request, step) =>
       step === 0
         ? { toolCall: { name: "bash", arguments: { command: "cat recipe.txt > served.txt; pwd" } } }
         : { text: `Served from ${lastToolResult(request)}` },
     );
 
-    let { window, account } = await pi.launch();
+    let { window, account } = await fixture.launch();
 
     const project = await window.evaluate(
       (source) =>
@@ -95,7 +95,7 @@ test("on Windows, an agent works in a worktree, its terminal opens there, and bo
 
     await desktop.close();
     await desktop.stopDaemon();
-    ({ window, account } = await pi.launch());
+    ({ window, account } = await fixture.launch());
     await open();
 
     await expect(answer()).toContainText("Served from");

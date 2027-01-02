@@ -1,3 +1,4 @@
+import { isInstalled } from "@chef/client-runtime/provider-setup";
 import type { AgentAccountProvider, ModelProviderLoginMethod, ProviderAccount } from "@chef/domain";
 import { useEffect, useState } from "react";
 
@@ -23,7 +24,7 @@ export function AddAccountDialog({
   const loginLoad = useEnvironmentStore((state) => state.accountLogins[agentAccountId]);
   const startProviderLogin = useEnvironmentStore((state) => state.startProviderLogin);
   const cancelLogin = useEnvironmentStore((state) => state.cancelLogin);
-  const connectable = providers.filter((item) => item.oauth || item.apiKey);
+  const connectable = providers.filter((item) => isInstalled(item) && (item.oauth || item.apiKey));
   const [provider, setProvider] = useState<AgentAccountProvider | null>(() =>
     target.kind === "sign-in"
       ? target.provider
@@ -96,7 +97,7 @@ export function AddAccountDialog({
       description={
         target.kind === "sign-in"
           ? `${target.provider.name}. Its name and place in the order stay the same.`
-          : "Add as many as you like, even from the same provider."
+          : "Add as many as you like, even for the same agent."
       }
       showForm={showForm}
       providerIds={connectable.map((item) => item.id)}

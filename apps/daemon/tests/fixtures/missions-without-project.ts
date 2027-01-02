@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { openDatabase } from "@chef/database";
-import { getSystemMessageText, type FauxResponseStep } from "@earendil-works/pi-ai";
 import Sqlite from "better-sqlite3";
 import { Effect, Schema } from "effect";
 
@@ -12,14 +11,16 @@ import { attempt, runPromise } from "../../src/shared/errors";
 import { ThreadError } from "../../src/threads/errors";
 import {
   createPantry,
-  fauxModel,
+  fakeModel,
   isolate,
-  piAccounts,
+  agentAccounts,
   reply,
   said,
-  scriptedPi,
+  scriptedAgent,
   Threads,
-} from "../controlled-pi";
+} from "../controlled-agent";
+import { getSystemMessageText, type ModelStep } from "../fake-agent/model";
+import { restoreVersion31 } from "./version-31";
 
 const TableSql = Schema.decodeUnknownSync(Schema.Struct({ sql: Schema.String }));
 
@@ -42,6 +43,7 @@ function rewindToVersion17(filename: string) {
     .replace(/^CREATE TABLE (IF NOT EXISTS )?("?)missions\2/, "CREATE TABLE missions_old");
 
   assert.notEqual(strict, sql, "Version 18 stores a nullable project_id.");
+  restoreVersion31(db);
   db.exec(`PRAGMA foreign_keys = OFF;
     ${strict};
     INSERT INTO missions_old SELECT * FROM missions;
@@ -68,7 +70,7 @@ interface Seen {
   readonly prompt: string;
 }
 
-const observed: (seen: Seen[]) => FauxResponseStep = (seen) => (context) => {
+const observed: (seen: Seen[]) => ModelStep = (seen) => (context) => {
   seen.push({
     system: context.messages
       .flatMap((message) => (message.role === "system" ? [getSystemMessageText(message)] : []))
@@ -97,12 +99,12 @@ await runPromise(
 
         {
           const database = await openDatabase(filename);
-          const pi = scriptedPi();
-          const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
+          const agent = scriptedAgent();
+          const { accounts, agentAccountId } = await agentAccounts(database, dataDirectory, agent);
           const threads = new Threads(database, dataDirectory, accounts);
           const projectId = await database.createProject("Pantry", [repository]);
 
-          pi.script(reply("Stocked."));
+          agent.script(reply("Stocked."));
           const mission = await threads.start(projectId, agentAccountId, "auto", "Stock up.");
           await threads.completed(mission);
           projectMissionId = mission.id;
@@ -126,8 +128,13 @@ await runPromise(
             assert.ok(before?.projectId, "Missions in a Project keep it across the migration.");
             assert.equal(before.workspaces.length, 1);
 
-            const pi = scriptedPi();
-            const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
+            const agent = scriptedAgent();
+            const { accounts, agentAccountId } = await agentAccounts(
+              database,
+              dataDirectory,
+              agent,
+            );
+
             const threads = new Threads(database, dataDirectory, accounts);
             const seen: Seen[] = [];
 
@@ -136,7 +143,7 @@ await runPromise(
                 type: "start-mission",
                 projectId: null,
                 agentAccountId,
-                model: fauxModel,
+                model: fakeModel,
                 effort: null,
                 approvalMode: "auto",
                 mode: "worktree",
@@ -158,7 +165,7 @@ await runPromise(
               (cause: unknown) => cause instanceof ThreadError && cause.field === "context",
             );
 
-            pi.script(observed(seen), observed(seen));
+            agent.script(observed(seen), observed(seen));
             const unassigned = await threads.start(null, agentAccountId, "auto", "Suggest a soup.");
 
             assert.equal(unassigned.projectId, null);
@@ -170,7 +177,7 @@ await runPromise(
               type: "send-message",
               missionId: unassigned.id,
               prompt: "Make it vegetarian.",
-              model: fauxModel,
+              model: fakeModel,
               effort: null,
               approvalMode: "auto",
               context: { mentions: [], attachmentIds: [] },
@@ -211,7 +218,7 @@ await runPromise(
               "Deleting a Project leaves Missions outside it.",
             );
 
-            assert.equal(pi.unanswered(), 0);
+            assert.equal(agent.unanswered(), 0);
             await threads.manager.close();
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
         );

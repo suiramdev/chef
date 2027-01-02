@@ -162,7 +162,12 @@ const wakeUpPromptLimit = 48_000;
 
 function handOffPrompt(owner: Bot, { author, from, note }: PendingHandOff): string {
   const took = author.type === "bot" && author.botId === owner.id;
-  const handedBy = author.type === "bot" ? author.name : author.type === "pi" ? "Pi" : "The user";
+  const handedBy =
+    author.type === "bot"
+      ? author.name
+      : author.type === "assistant"
+        ? defaultAgentName
+        : "The user";
 
   return [
     `${took ? `You took over this mission${from ? ` from ${from.name}` : ""}, as the user asked.` : `${handedBy} handed this mission to you.`} You own it now: you answer in its conversation and carry on its work in the same workspaces.`,
@@ -516,7 +521,7 @@ export class ThreadManager {
     if (request.type === "take-over") {
       if (!self)
         throw new ThreadError(
-          "Only an agent can take over a mission, and you answer here as plain Pi.",
+          "Only an agent can take over a mission, and you answer here as the default agent.",
         );
 
       if (owner?.id === self.id) throw new ThreadError("You already own this mission.");
@@ -540,7 +545,7 @@ export class ThreadManager {
       throw new ThreadError(
         owner
           ? `Only ${owner.name}, who owns this mission, can hand it off.`
-          : "This mission has no agent, so only Pi answering in it can hand it off. If the user asked you to take it over, use take_over_mission.",
+          : "This mission has no agent, so only the default agent answering in it can hand it off. If the user asked you to take it over, use take_over_mission.",
       );
 
     const target = this.namedOwner(snapshot.bots, request.agent);
@@ -563,7 +568,7 @@ export class ThreadManager {
     await this.changeOwner(
       mission,
       available,
-      self ? authorOf(botReference(self)) : { type: "pi" },
+      self ? authorOf(botReference(self)) : { type: "assistant" },
       request.note,
       settings,
     );

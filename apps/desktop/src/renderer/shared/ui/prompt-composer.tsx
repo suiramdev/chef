@@ -195,7 +195,7 @@ export function projectIndependentValue(value: ComposerEditorValue): ComposerEdi
 }
 
 export function serverIndependentValue(value: ComposerEditorValue): ComposerEditorValue {
-  return withoutMentions(value, (mention) => payloadOf(mention).target.type !== "pi");
+  return withoutMentions(value, (mention) => payloadOf(mention).target.type !== "assistant");
 }
 
 function withoutMentions(

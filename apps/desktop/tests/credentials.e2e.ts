@@ -5,8 +5,8 @@ import type { Command, Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
-import { choosePi, createTeam, withPiDesktop } from "./pi-fixture";
-import { lastToolResult, type PiReply } from "./pi-model-server";
+import { chooseModel, createTeam, withModelDesktop } from "./model-fixture";
+import { lastToolResult, type ModelReply } from "./model-server";
 
 const secret = "sk_test_p4ntry-basil-9412";
 const everyone = "No agent, Recruiter, Lead, Dev, Reviewer";
@@ -31,11 +31,11 @@ async function filesWith(directory: string, text: string): Promise<string[]> {
 
 test("an agent asks for an API key in a secure form, uses it in a command without seeing it, and the user deletes it in Settings", async () => {
   test.setTimeout(150_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const prompt = "fixture:credential";
     const sentToModel: string[] = [];
 
-    pi.server.script(prompt, (sent, step): PiReply => {
+    fixture.server.script(prompt, (sent, step): ModelReply => {
       sentToModel.push(JSON.stringify(sent));
 
       if (step === 0)
@@ -52,7 +52,7 @@ test("an agent asks for an API key in a secure form, uses it in a command withou
       if (step === 1)
         return {
           toolCall: {
-            name: "bash",
+            name: "run_with_credentials",
             arguments: { command: 'echo "length ${#BILLING_API_KEY}, key $BILLING_API_KEY"' },
           },
         };
@@ -60,7 +60,7 @@ test("an agent asks for an API key in a secure form, uses it in a command withou
       return { text: `Result: ${lastToolResult(sent)?.trim()}` };
     });
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     await desktop.resize(1280, 900);
@@ -68,7 +68,7 @@ test("an agent asks for an API key in a secure form, uses it in a command withou
     await window.getByRole("link", { name: "New mission", exact: true }).click();
     const form = window.getByRole("form", { name: "New mission", exact: true });
 
-    await choosePi(window, form);
+    await chooseModel(window, form);
     await form.getByLabel("Prompt", { exact: true }).fill(prompt);
     await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
@@ -140,8 +140,8 @@ test("an agent asks for an API key in a secure form, uses it in a command withou
 
 test("the user adds a credential in Settings, replaces it, and its value never shows or reaches the disk", async () => {
   test.setTimeout(150_000);
-  await withPiDesktop(async (desktop, pi) => {
-    const { window } = await pi.launch();
+  await withModelDesktop(async (desktop, fixture) => {
+    const { window } = await fixture.launch();
 
     await createTeam(window);
     await window.emulateMedia({ reducedMotion: "reduce" });

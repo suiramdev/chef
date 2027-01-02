@@ -114,7 +114,7 @@ export const BotName = Schema.String.check(
   Schema.isMaxLength(botNameLimit),
 );
 
-export const defaultAgentName = "Pi";
+export const defaultAgentName = "Chef";
 
 export const nameList = (names: ReadonlyArray<string>): string =>
   names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)!}`;
@@ -218,9 +218,9 @@ export const AgentAvatarId = Schema.Union([AvatarPresetId, ShapedAvatarId, Custo
 
 export type AgentAvatarId = typeof AgentAvatarId.Type;
 
-const piAvatar = "chef" satisfies AvatarPresetId;
+const defaultAvatar = "chef" satisfies AvatarPresetId;
 
-const botPresetIds = avatarPresetIds.filter((id) => id !== piAvatar);
+const botPresetIds = avatarPresetIds.filter((id) => id !== defaultAvatar);
 
 export function botAvatar(bot: {
   readonly id: string;
@@ -234,11 +234,11 @@ export function botAvatar(bot: {
   return botPresetIds[hash % botPresetIds.length]!;
 }
 
-export const HarnessId = Schema.Literals(["pi"]);
+export const HarnessId = Schema.Literals(["chef"]);
 
 export type HarnessId = typeof HarnessId.Type;
 
-export const AgentHarnessId = Schema.Literals(["pi"]);
+export const AgentHarnessId = Schema.Literals(["chef"]);
 
 export type AgentHarnessId = typeof AgentHarnessId.Type;
 
@@ -298,18 +298,6 @@ export const EffortLevel = Schema.Literals([
 ]);
 
 export type EffortLevel = typeof EffortLevel.Type;
-
-// SAFETY: these are the classifier/decision model API families Chef recognizes for its own built-in operations such as Auto effort resolution; Pi calls such models ClassifierModel. They are configured like any other provider but never offered as conversation models, and matched by API family rather than a provider id, so Jev (TypeSafe), Clef (Cloudflare), GPT-6 Luna (OpenAI decisions), on-device classifiers, and the same models reached through gateways (OpenRouter, Vercel) all qualify, whatever provider routes them.
-export const classifierModelApis: ReadonlySet<string> = new Set([
-  "typesafe-system-one",
-  "cloudflare-workers-ai-system-one",
-  "openai-decisions",
-  "llama-cpp-classify",
-]);
-
-export function isClassifierModelApi(api: string): boolean {
-  return classifierModelApis.has(api);
-}
 
 // SAFETY: EffortLevel is an ordered ladder from no reasoning to the most; the rank is its position, used to filter and clamp Auto resolution so it never offers or returns a level outside the allowed band.
 export const effortLevelOrder: readonly EffortLevel[] = [
@@ -864,6 +852,8 @@ export const AgentAccountProvider = Schema.Struct({
   authType: Schema.NullOr(ModelProviderLoginMethod),
   source: Schema.NullOr(Schema.String),
   signedIn: Schema.Boolean,
+  installed: Schema.optional(Schema.Boolean),
+  installUrl: Schema.optional(Schema.String),
   accounts: Schema.optional(Schema.Array(ProviderAccount)),
   usage: Schema.optional(Schema.NullOr(ProviderUsage)),
 });
@@ -1810,7 +1800,7 @@ export const Author = Schema.Union([
     personId: Schema.NullOr(Schema.String),
     name: Schema.NullOr(Schema.String),
   }),
-  Schema.Struct({ type: Schema.Literal("pi") }),
+  Schema.Struct({ type: Schema.Literal("assistant") }),
   Schema.Struct({ type: Schema.Literal("bot"), botId: BotId, name: BotName }),
   Schema.Struct({ type: Schema.Literal("chef") }),
 ]);
@@ -1821,7 +1811,7 @@ export function sameAuthor(left: Author, right: Author): boolean {
   return Match.value(left).pipe(
     Match.discriminatorsExhaustive("type")({
       person: ({ personId }) => right.type === "person" && right.personId === personId,
-      pi: () => right.type === "pi",
+      assistant: () => right.type === "assistant",
       bot: ({ botId }) => right.type === "bot" && right.botId === botId,
       chef: () => right.type === "chef",
     }),
@@ -1935,7 +1925,7 @@ export const CredentialAudience = Schema.Literals(["agent", "all"]);
 
 export type CredentialAudience = typeof CredentialAudience.Type;
 
-export const CredentialHolder = Schema.Union([Schema.Literals(["all", "pi"]), BotId]);
+export const CredentialHolder = Schema.Union([Schema.Literals(["all", "assistant"]), BotId]);
 
 export type CredentialHolder = typeof CredentialHolder.Type;
 
@@ -2169,12 +2159,12 @@ export const SkillsSource = Schema.String.check(
   Schema.isMaxLength(2048),
 );
 
-export const PiPackageSource = Schema.String.check(
+export const PluginPackageSource = Schema.String.check(
   Schema.isPattern(/^(?:\S+|(?:~?[\\/]|[A-Za-z]:[\\/])[^\r\n]+)$/),
   Schema.isMaxLength(2048),
 );
 
-export const isPiPackageSource = Schema.is(PiPackageSource);
+export const isPluginPackageSource = Schema.is(PluginPackageSource);
 
 const npmPage =
   /^https?:\/\/(?:www\.)?npmjs\.com\/package\/((?:@|%40)[^/?#@]+\/[^/?#@]+|[^/?#@]+)(?:\/v\/([^/?#]+))?\/?(?:[?#].*)?$/i;
@@ -2187,16 +2177,7 @@ export function npmPageSource(link: string): string | undefined {
   return `npm:${name.replace(/^%40/, "@")}${version === undefined ? "" : `@${version}`}`;
 }
 
-export const PiExtensionEntry = Schema.Struct({
-  name: Schema.String,
-  path: Schema.String,
-  enabled: Schema.Boolean,
-  source: Schema.NullOr(Schema.String),
-});
-
-export type PiExtensionEntry = typeof PiExtensionEntry.Type;
-
-export const PiPackage = Schema.Struct({
+export const PluginPackage = Schema.Struct({
   source: Schema.String,
   local: Schema.Boolean,
   version: Schema.NullOr(Schema.String),
@@ -2204,7 +2185,7 @@ export const PiPackage = Schema.Struct({
   updateAvailable: Schema.Boolean,
 });
 
-export type PiPackage = typeof PiPackage.Type;
+export type PluginPackage = typeof PluginPackage.Type;
 
 export const PluginId = Schema.String.check(
   Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/),
@@ -2262,18 +2243,14 @@ export const InstalledPlugin = Schema.Struct({
 
 export type InstalledPlugin = typeof InstalledPlugin.Type;
 
-export const PackagePart = Schema.Literals(["app", "daemon", "pi"]);
-
-export type PackagePart = typeof PackagePart.Type;
-
 export const PluginUpdate = Schema.Struct({
   source: Schema.String,
   name: Schema.String,
   version: Schema.NullOr(Schema.String),
   nextVersion: Schema.NullOr(Schema.String),
   problem: Schema.NullOr(Schema.String),
-  addedParts: Schema.Array(PackagePart),
-  removedParts: Schema.Array(PackagePart),
+  addedParts: Schema.Array(PluginPart),
+  removedParts: Schema.Array(PluginPart),
   addedOverrides: Schema.Array(Schema.String),
   removedOverrides: Schema.Array(Schema.String),
 });
@@ -2282,16 +2259,13 @@ export type PluginUpdate = typeof PluginUpdate.Type;
 
 export { daemonPartProblem, versionProblem } from "./plugin-parts";
 
-export const PiExtensionCatalog = Schema.Struct({
-  directory: Schema.String,
-  agentDirectory: Schema.String,
-  extensions: Schema.Array(PiExtensionEntry),
-  packages: Schema.Array(PiPackage),
+export const PluginCatalog = Schema.Struct({
+  packages: Schema.Array(PluginPackage),
   plugins: Schema.optional(Schema.Array(InstalledPlugin)),
   updatesCheckedAt: Schema.NullOr(Schema.String),
 });
 
-export type PiExtensionCatalog = typeof PiExtensionCatalog.Type;
+export type PluginCatalog = typeof PluginCatalog.Type;
 
 export const replyExcerptLimit = 600;
 
@@ -2325,7 +2299,7 @@ export const MentionTarget = Schema.Union([
   }),
   Schema.Struct({ type: Schema.Literal("attachment"), attachmentId: UUID }),
   Schema.Struct({ type: Schema.Literal("bot"), botId: BotId }),
-  Schema.Struct({ type: Schema.Literal("pi") }),
+  Schema.Struct({ type: Schema.Literal("assistant") }),
 ]);
 
 export type MentionTarget = typeof MentionTarget.Type;
@@ -2347,7 +2321,7 @@ export type PromptMention = typeof PromptMention.Type;
 export const mentionCountLimit = 50;
 
 export const Recipient = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("pi") }),
+  Schema.Struct({ type: Schema.Literal("assistant") }),
   Schema.Struct({ type: Schema.Literal("bot"), botId: BotId }),
 ]);
 
@@ -2813,7 +2787,7 @@ export function messageAuthor(event: {
 }): Author {
   return (
     event.author ??
-    (event.role === "user" ? { type: "person", personId: null, name: null } : { type: "pi" })
+    (event.role === "user" ? { type: "person", personId: null, name: null } : { type: "assistant" })
   );
 }
 
@@ -3218,9 +3192,9 @@ export const MarketplacePlugin = Schema.Struct({
   description: Schema.String,
   license: Schema.NonEmptyString,
   author: Schema.NonEmptyString,
-  source: PiPackageSource,
+  source: PluginPackageSource,
   name: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(64))),
-  parts: Schema.optional(Schema.Array(PackagePart)),
+  parts: Schema.optional(Schema.Array(PluginPart)),
   example: Schema.optional(Schema.Boolean),
 });
 
@@ -3229,7 +3203,7 @@ export type MarketplacePlugin = typeof MarketplacePlugin.Type;
 export const ListedChefPlugin = Schema.Struct({
   ...MarketplacePlugin.fields,
   name: Schema.NonEmptyString.check(Schema.isMaxLength(64)),
-  parts: Schema.NonEmptyArray(PackagePart),
+  parts: Schema.NonEmptyArray(PluginPart),
   sdk: PluginManifest.fields.sdk,
 });
 

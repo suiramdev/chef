@@ -7,15 +7,6 @@ import path from "node:path";
 import { type Database, openDatabase } from "@chef/database";
 import { type Author, type Mission, type ThreadEvent } from "@chef/domain";
 import type { SendMessageCommand } from "@chef/protocol";
-import {
-  type Context,
-  contentText,
-  fauxAssistantMessage,
-  fauxProvider,
-  type FauxResponseStep,
-  fauxText,
-  fauxToolCall,
-} from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 
 import { Bots } from "../../src/agents/bots";
@@ -24,15 +15,23 @@ import {
   act,
   bash,
   createPantry,
-  fauxModel,
+  fakeModel,
   held,
   isolate,
-  piAccounts,
+  agentAccounts,
   reply,
-  routeScriptedSteps,
+  scriptedAgent,
   said,
   Threads,
-} from "../controlled-pi";
+} from "../controlled-agent";
+import {
+  type ModelContext,
+  contentText,
+  assistantMessage,
+  type ModelStep,
+  text,
+  toolCall,
+} from "../fake-agent/model";
 import { starterAgents } from "./starter-agents";
 
 type MessageStart = Extract<ThreadEvent, { type: "message-start" }>;
@@ -43,7 +42,7 @@ type ToolResult = { readonly text: string; readonly isError: boolean };
 
 type ToolArguments = Record<string, string | boolean>;
 
-const systemOf = (context: Context) =>
+const systemOf = (context: ModelContext) =>
   JSON.stringify(
     context.messages.flatMap((message) =>
       message.role === "system" ? Object.values(message.sections ?? {}) : [],
@@ -52,20 +51,19 @@ const systemOf = (context: Context) =>
 
 const speakers = ["Lead", "Dev", "Reviewer"] as const;
 
-const speakerOf = (context: Context) =>
-  speakers.find((name) => systemOf(context).includes(`You are ${name}, `)) ?? "Pi";
+const speakerOf = (context: ModelContext) =>
+  speakers.find((name) => systemOf(context).includes(`You are ${name}, `)) ?? "Chef";
 
-const lastPrompt = (context: Context) =>
+const lastPrompt = (context: ModelContext) =>
   said(context.messages.findLast((message) => message.role === "user"));
 
-const call = (id: string, name: string, args: ToolArguments) =>
-  act(fauxToolCall(name, args, { id }));
+const call = (id: string, name: string, args: ToolArguments) => act(toolCall(name, args, { id }));
 
 const gated = (gate: string) =>
-  fauxAssistantMessage(
+  assistantMessage(
     [
-      fauxText("Installing."),
-      fauxToolCall("bash", { command: `while [ ! -e '${gate}' ]; do sleep 0.02; done` }),
+      text("Installing."),
+      toolCall("bash", { command: `while [ ! -e '${gate}' ]; do sleep 0.02; done` }),
     ],
     { stopReason: "toolUse" },
   );
@@ -81,17 +79,11 @@ await runPromise(
         const dataDirectory = path.join(directory, "data");
         await mkdir(dataDirectory, { mode: 0o700 });
 
-        const queues = new Map<string, FauxResponseStep[]>();
+        const queues = new Map<string, ModelStep[]>();
         const prompts = new Map<string, string[]>();
         const systems = new Map<string, string>();
         const results = new Map<string, ToolResult>();
-        const faux = fauxProvider({
-          provider: "faux",
-          models: [{ id: "m1" }],
-          tokenSize: { min: 100_000, max: 100_000 },
-        });
-
-        const route: FauxResponseStep = (context, options, state, model) => {
+        const route: ModelStep = (context, options, state, model) => {
           const speaker = speakerOf(context);
           const step = queues.get(speaker)?.shift();
 
@@ -110,9 +102,8 @@ await runPromise(
           return step instanceof Function ? step(context, options, state, model) : step;
         };
 
-        const scripted = routeScriptedSteps(faux);
-        const pi = { provider: faux.provider, ...scripted };
-        const speak = (speaker: string, ...steps: FauxResponseStep[]) => {
+        const scripted = scriptedAgent();
+        const speak = (speaker: string, ...steps: ModelStep[]) => {
           queues.set(speaker, [...(queues.get(speaker) ?? []), ...steps]);
           scripted.script(...steps.map(() => route));
         };
@@ -140,7 +131,7 @@ await runPromise(
           title: "Archived helper",
           description: "",
           instructions: "",
-          harnessId: "pi",
+          harnessId: "chef",
           approvalMode: "auto",
           availability: { type: "everywhere" },
         });
@@ -150,7 +141,7 @@ await runPromise(
           availability: { type: "selected-projects", projectIds: [pantryId] },
         });
 
-        const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
+        const { accounts, agentAccountId } = await agentAccounts(database, dataDirectory, scripted);
         let threads = new Threads(database, dataDirectory, accounts);
         const authorOf = (bot: { id: string; name: string }): Author => ({
           type: "bot",
@@ -161,7 +152,7 @@ await runPromise(
         const quiet = () =>
           threads.settle(
             async () =>
-              pi.unanswered() === 0 &&
+              scripted.unanswered() === 0 &&
               threads.manager.activity().length === 0 &&
               threads.manager.chatActivity().length === 0 &&
               (await database.snapshot()).heldMessages.length === 0,
@@ -210,7 +201,7 @@ await runPromise(
             type: "send-message",
             missionId: mission.id,
             prompt,
-            model: fauxModel,
+            model: fakeModel,
             effort: null,
             approvalMode: "auto",
             context: { mentions, attachmentIds: [] },
@@ -225,7 +216,7 @@ await runPromise(
           type: "start-mission",
           projectId: pantryId,
           agentAccountId,
-          model: fauxModel,
+          model: fakeModel,
           effort: null,
           approvalMode: "auto",
           mode: "checkout",
@@ -240,7 +231,7 @@ await runPromise(
           type: "start-mission",
           projectId: cellarId,
           agentAccountId,
-          model: fauxModel,
+          model: fakeModel,
           effort: null,
           approvalMode: "auto",
           mode: "worktree",
@@ -469,7 +460,7 @@ await runPromise(
         assert.match(systems.get("Reviewer") ?? "", /Project context supplied by Chef/);
         assert.match(
           results.get("collaborator-touch")?.text ?? "",
-          /read-only/,
+          /refused/,
           "the collaborator can't run commands in the Mission",
         );
 
@@ -642,7 +633,7 @@ await runPromise(
         database = await openDatabase(databasePath);
         await database.interruptThreadRuns();
 
-        const reopened = await piAccounts(database, dataDirectory, pi);
+        const reopened = await agentAccounts(database, dataDirectory, scripted);
 
         threads = new Threads(database, dataDirectory, reopened.accounts);
         speak("Lead", reply("Okay, no answer about the oven."));
@@ -656,7 +647,7 @@ await runPromise(
         );
 
         assert.equal((await database.pendingAsks()).length, 0);
-        assert.equal(pi.unanswered(), 0);
+        assert.equal(scripted.unanswered(), 0);
         assert.deepEqual(threads.failures, []);
         await threads.manager.close();
         await database.close();

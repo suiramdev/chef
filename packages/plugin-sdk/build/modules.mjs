@@ -8,6 +8,4 @@ const sdkModule = (name) => ({
   entry: name,
 });
 
-export const ownModules = ["app", "daemon"].map(sdkModule);
-
-export const packagedModules = [...ownModules, sdkModule("pi")];
+export const packagedModules = ["app", "daemon"].map(sdkModule);

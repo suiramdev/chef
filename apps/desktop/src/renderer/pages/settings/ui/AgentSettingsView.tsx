@@ -150,7 +150,7 @@ export function ModelSectionView({ children }: { children: ReactNode }) {
   return (
     <SettingsSection
       title="Model"
-      description="Default follows Pi’s default model and effort, set in Settings › Models."
+      description="Default follows the default model and effort set in Settings › Models."
     >
       <SettingsCard>{children}</SettingsCard>
     </SettingsSection>

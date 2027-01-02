@@ -34,7 +34,7 @@ function CredentialHolders({
   snapshot: Snapshot;
 }) {
   const all = holderIds.includes("all");
-  const unowned = all || holderIds.includes("pi");
+  const unowned = all || holderIds.includes("assistant");
   const agents = bots.flatMap(({ id, name, archivedAt }) =>
     holderIds.includes(id) || (all && archivedAt === null) ? [name] : [],
   );

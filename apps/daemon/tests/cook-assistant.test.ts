@@ -8,17 +8,11 @@ import { join } from "node:path";
 
 import type { GenerationUsageKind } from "@chef/database";
 import type { AgentAccount, Bot, CookTranscriptMessage, RunUsage } from "@chef/domain";
-import {
-  fauxAssistantMessage,
-  fauxProvider,
-  fauxToolCall,
-  type Message,
-} from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 
+import { adapterDriver } from "../src/engines/adapter/driver";
+import { AdapterRuntime } from "../src/engines/adapter/runtime";
 import { EngineTurnFailed, type EngineDriver, type GenerateInput } from "../src/engines/engine";
-import { piDriver } from "../src/engines/pi/driver";
-import { PiRuntime } from "../src/engines/pi/runtime";
 import {
   CookAssistant,
   cookAssistantAccount,
@@ -28,16 +22,34 @@ import {
 import { makeGenerate, type Generate } from "../src/generation/generation";
 import { SecretStore } from "../src/shared/secrets";
 import { ThreadError } from "../src/threads/errors";
+import {
+  assistantMessage,
+  type Message,
+  type ModelStep,
+  startFakeAgent,
+  toolCall,
+} from "./fake-agent/model";
 import { noProviderAccounts } from "./no-provider-accounts";
 
 const dataDirectory = await mkdtemp(join(tmpdir(), "chef-cook-assistant-"));
 
 afterAll(() => rm(dataDirectory, { recursive: true, force: true }));
 
-// SAFETY: Pi answers through the faux provider only; it needs no credentials, so neither credential store is read.
-const faux = fauxProvider({ provider: "faux", models: [{ id: "m1", name: "Faux One" }] });
+const steps: ModelStep[] = [];
 
-const runtime = new PiRuntime({
+const environment = await startFakeAgent(
+  join(dataDirectory, "fake-agent"),
+  [{ id: "m1" }],
+  (...request) => {
+    const step = steps.shift();
+
+    if (!step) throw new Error("The agent asked for a response the test never scripted.");
+
+    return step instanceof Function ? step(...request) : step;
+  },
+);
+
+const runtime = new AdapterRuntime({
   dataDirectory,
   database: noProviderAccounts,
   secrets: new SecretStore({
@@ -45,7 +57,7 @@ const runtime = new PiRuntime({
     backend: "file",
     hasSealedSecrets: async () => false,
   }),
-  nativeProviders: [faux.provider],
+  environment: () => ({ ...process.env, ...environment }),
 });
 
 const report: RunUsage = {
@@ -58,8 +70,8 @@ const report: RunUsage = {
 
 const account = (): AgentAccount => ({
   id: randomUUID(),
-  harnessId: "pi",
-  name: "Pi",
+  harnessId: "chef",
+  name: "Chef",
 });
 
 const bot = (fields: Pick<Bot, "harnessId" | "agentAccountId">): Bot => ({
@@ -84,9 +96,9 @@ const bot = (fields: Pick<Bot, "harnessId" | "agentAccountId">): Bot => ({
 
 const projectId = randomUUID();
 
-// SAFETY: "pi" runs the turn through the real Pi driver on the faux provider; a function fakes the engine so a test can script any structured output.
+// SAFETY: "agent" runs the turn through the real driver on the fake agent; a function fakes the engine so a test can script any structured output.
 function setup(
-  reply: ((input: GenerateInput) => Effect.Effect<unknown, EngineTurnFailed>) | "pi",
+  reply: ((input: GenerateInput) => Effect.Effect<unknown, EngineTurnFailed>) | "agent",
   {
     accounts = [account()],
     bots = [],
@@ -124,10 +136,9 @@ function setup(
 
       return {
         account: found,
-        pi: runtime.account(found.id),
-        environment: {},
-        // SAFETY: always name the faux model, so a provider key in the developer's environment is never picked.
-        defaultModel: "faux/m1",
+        runtime: runtime.account(found.id),
+        environment: { ...process.env, ...environment },
+        defaultModel: "opencode/m1",
         defaultEffort: null,
         titleModel: null,
       };
@@ -136,7 +147,7 @@ function setup(
 
   const fake = (scripted: (input: GenerateInput) => Effect.Effect<unknown, EngineTurnFailed>) => {
     const driver: EngineDriver = {
-      ...piDriver,
+      ...adapterDriver,
       displayName: "Fake engine",
       openSession: () => Effect.die("The cook assistant never opens a session."),
       generate: (input) => {
@@ -153,7 +164,7 @@ function setup(
     return makeGenerate(database, { get: () => Effect.succeed(driver) });
   };
 
-  const generate: Generate = reply === "pi" ? makeGenerate(database) : fake(reply);
+  const generate: Generate = reply === "agent" ? makeGenerate(database) : fake(reply);
 
   const assistant = new CookAssistant(database, dataDirectory, resolver, generate, {
     ...cookAssistantRequests,
@@ -176,7 +187,7 @@ const proposedSheet = {
   title: "Release Manager",
   description: "Prepares and ships releases.",
   instructions: "You are a release manager. Draft changelogs and tag releases.",
-  harnessId: "pi",
+  harnessId: "chef",
   approvalMode: "ask",
   availability: { type: "selected-projects", projectIds: [projectId] },
 };
@@ -219,7 +230,7 @@ describe("cook assistant turns", () => {
         instructions: "You are a release manager. Draft changelogs and tag releases.",
         image: null,
         avatar: null,
-        harnessId: "pi",
+        harnessId: "chef",
         agentAccountId: expect.any(String),
         model: null,
         effort: null,
@@ -342,38 +353,36 @@ describe("cook assistant engine choice", () => {
     cookAssistantAccount({ agentAccounts: accounts, bots, defaultBotId: bots[0]?.id ?? null })
       ?.id ?? null;
 
-  test("falls back to the Pi account without a default bot, for a harness-only bot and for a bot whose account is gone", () => {
-    const pi = account();
+  test("falls back to the default account without a default bot, for a harness-only bot and for a bot whose account is gone", () => {
+    const chef = account();
 
-    expect(pick([pi])).toBe(pi.id);
-    expect(pick([pi], [bot({ harnessId: "pi", agentAccountId: null })])).toBe(pi.id);
-    expect(pick([pi], [bot({ harnessId: "pi", agentAccountId: randomUUID() })])).toBe(pi.id);
+    expect(pick([chef])).toBe(chef.id);
+    expect(pick([chef], [bot({ harnessId: "chef", agentAccountId: null })])).toBe(chef.id);
+    expect(pick([chef], [bot({ harnessId: "chef", agentAccountId: randomUUID() })])).toBe(chef.id);
   });
 
-  test("a turn runs through Pi on the fallback account and records its usage", async () => {
-    const pi = account();
+  test("a turn runs through an agent on the fallback account and records its usage", async () => {
+    const chef = account();
     const seen: Message[][] = [];
 
-    faux.setResponses([
-      (context) => {
-        seen.push(structuredClone(context.messages));
+    steps.push((context) => {
+      seen.push(structuredClone(context.messages));
 
-        return fauxAssistantMessage(
-          [
-            fauxToolCall("submit_result", {
-              type: "question",
-              question: "Which repositories does it release?",
-              sheet: null,
-            }),
-          ],
-          { stopReason: "toolUse" },
-        );
-      },
-    ]);
+      return assistantMessage(
+        [
+          toolCall("submit_result", {
+            type: "question",
+            question: "Which repositories does it release?",
+            sheet: null,
+          }),
+        ],
+        { stopReason: "toolUse" },
+      );
+    });
 
-    const { assistant, resolved, recorded } = setup("pi", {
-      accounts: [pi],
-      bots: [bot({ harnessId: "pi", agentAccountId: randomUUID() })],
+    const { assistant, resolved, recorded } = setup("agent", {
+      accounts: [chef],
+      bots: [bot({ harnessId: "chef", agentAccountId: randomUUID() })],
     });
 
     expect(await assistant.turn(turn(opening))).toEqual({
@@ -381,7 +390,7 @@ describe("cook assistant engine choice", () => {
       question: "Which repositories does it release?",
     });
 
-    expect(resolved).toEqual([pi.id]);
+    expect(resolved).toEqual([chef.id]);
     expect(JSON.stringify(seen[0])).toContain("I need a release manager.");
     expect(recorded.length).toBeGreaterThan(0);
     expect(recorded.every(([kind]) => kind === "cook-assistant")).toBe(true);

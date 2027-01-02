@@ -24,9 +24,9 @@ const meta = {
     children: [
       <ModelGroupView key="favorites" title="Favorites" count={1}>
         <ListedModelView
-          provider="anthropic"
+          provider="claude"
           name="Claude Opus 4.5"
-          model="anthropic/claude-opus-4-5"
+          model="claude/claude-opus-4-5"
           enabled
           onPress={openModel}
         />
@@ -35,17 +35,17 @@ const meta = {
         {[
           <ListedModelView
             key="haiku"
-            provider="anthropic"
+            provider="claude"
             name="Claude Haiku 4.5"
-            model="anthropic/claude-haiku-4-5"
+            model="claude/claude-haiku-4-5"
             enabled
             onPress={fn()}
           />,
           <ListedModelView
             key="gpt"
-            provider="openai"
+            provider="codex"
             name="GPT-5"
-            model="openai/gpt-5"
+            model="codex/gpt-5"
             enabled={false}
             onPress={fn()}
           />,
@@ -74,9 +74,9 @@ export const ReadOnly: Story = {
     children: (
       <ModelGroupView title="Models" count={1}>
         <ListedModelView
-          provider="anthropic"
+          provider="claude"
           name="Claude Haiku 4.5"
-          model="anthropic/claude-haiku-4-5"
+          model="claude/claude-haiku-4-5"
           enabled
         />
       </ModelGroupView>
@@ -111,7 +111,7 @@ export const AddingModel: Story = {
     sheets: (
       <AddModelSheet
         open
-        model="openrouter/some-model"
+        model="opencode/some-model"
         name="Some model"
         problem={null}
         onModel={fn()}
@@ -132,7 +132,7 @@ export const DuplicateModel: Story = {
     sheets: (
       <AddModelSheet
         open
-        model="openai/gpt-5"
+        model="codex/gpt-5"
         name=""
         problem="You already have this model."
         onModel={fn()}

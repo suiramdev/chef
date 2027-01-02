@@ -3,8 +3,8 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
 import { missionTitle } from "./mission-sidebar";
-import { createTeam, withPiDesktop } from "./pi-fixture";
-import { lastUserText } from "./pi-model-server";
+import { createTeam, withModelDesktop } from "./model-fixture";
+import { lastUserText } from "./model-server";
 
 const request = (window: Page, command: Command) =>
   window.evaluate((value) => globalThis.window.chef.request(value), command);
@@ -30,8 +30,8 @@ async function idle(window: Page) {
 
 test("the command palette finds a message by its words and opens its conversation there", async () => {
   test.setTimeout(240_000);
-  await withPiDesktop(async (desktop, pi) => {
-    pi.server.script(
+  await withModelDesktop(async (desktop, fixture) => {
+    fixture.server.script(
       (sent) => sent.kind === "conversation",
       (sent) =>
         lastUserText(sent).includes("fixture:list")
@@ -41,7 +41,7 @@ test("the command palette finds a message by its words and opens its conversatio
           : { text: filler.join("\n\n") },
     );
 
-    const { window, account } = await pi.launch();
+    const { window, account } = await fixture.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     await createTeam(window);
@@ -116,7 +116,7 @@ test("the command palette finds a message by its words and opens its conversatio
     const search = async (query: string) => {
       await expect(palette).toHaveCount(0);
 
-      await window.keyboard.press("Control+k");
+      await window.keyboard.press("ControlOrMeta+k");
 
       await expect(field).toBeFocused();
 

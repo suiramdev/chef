@@ -312,7 +312,7 @@ export class Marketplace {
       instructions: agent.instructions,
       image: null,
       avatar: agent.avatar,
-      harnessId: "pi",
+      harnessId: "chef",
       agentAccountId: null,
       model: null,
       effort: null,

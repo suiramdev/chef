@@ -1,10 +1,17 @@
 import { fallbacksOf, modelOrder, routeOf } from "@chef/client-runtime/model-accounts";
+import { installUrl, isInstalled } from "@chef/client-runtime/provider-setup";
 import { useCallback, useEffect, useState } from "react";
 
-import { AddAccountDialog, type AccountDialogTarget } from "../../../features/connect-provider";
+import {
+  AddAccountDialog,
+  InstallAgentLink,
+  type AccountDialogTarget,
+} from "../../../features/connect-provider";
 import { useDesktopState } from "../../../shared/api";
 import { useMinuteClock } from "../../../shared/lib/relative-time";
 import { useEnvironmentStore } from "../../../shared/model";
+import { ProviderMark } from "../../../shared/ui/provider-logo";
+import { SettingsRow } from "../../../shared/ui/settings-card";
 import { AccountModelsSettings } from "./AccountModelsSettings";
 import { ModelExtras } from "./ModelExtras";
 import { ModelOrder } from "./ModelOrder";
@@ -15,6 +22,7 @@ import {
   ModelsSettingsView,
   ModelsUnavailable,
   NoAccounts,
+  NoAgents,
 } from "./ModelsSettingsView";
 import { ProviderAccounts } from "./ProviderAccounts";
 import { QuotaPolicy } from "./QuotaPolicy";
@@ -123,6 +131,25 @@ export function ModelsSettings() {
         ) : (
           <AccountsLoading />
         )
+      ) : connected.length === 0 && !providers.some(isInstalled) ? (
+        <NoAgents
+          checking={load?.loading ?? false}
+          onCheck={() => refreshAccountProviders(agentAccountId)}
+        >
+          {providers.map((provider) => {
+            const url = installUrl(provider);
+
+            return (
+              <SettingsRow
+                key={provider.id}
+                icon={<ProviderMark providerId={provider.id} name={provider.name} />}
+                title={provider.name}
+              >
+                {url && <InstallAgentLink name={provider.name} url={url} />}
+              </SettingsRow>
+            );
+          })}
+        </NoAgents>
       ) : connected.length === 0 ? (
         <NoAccounts onAdd={addAccount} />
       ) : (

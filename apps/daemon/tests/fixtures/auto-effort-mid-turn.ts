@@ -5,18 +5,7 @@ import path from "node:path";
 
 import { openDatabase } from "@chef/database";
 import { EffortChangeReason, type EffortLevel, type ThreadEvent } from "@chef/domain";
-import {
-  createFauxCore,
-  createProvider,
-  fauxAssistantMessage,
-  fauxText,
-  fauxToolCall,
-  type ClassifierContext,
-  type ClassifierModel,
-  type ClassifierResult,
-  type Model,
-} from "@earendil-works/pi-ai";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Schema } from "effect";
 
 import { attempt, runPromise } from "../../src/shared/errors";
 import {
@@ -24,11 +13,12 @@ import {
   bash,
   createPantry,
   isolate,
-  piAccounts,
+  agentAccounts,
   reply,
-  routeScriptedSteps,
+  scriptedAgent,
   Threads,
-} from "../controlled-pi";
+} from "../controlled-agent";
+import { assistantMessage, text, toolCall } from "../fake-agent/model";
 
 type EffortChanged = Extract<ThreadEvent, { type: "effort-changed" }>;
 
@@ -39,15 +29,6 @@ interface ModelRequest {
   readonly reasoning: string | undefined;
 }
 
-const usage = {
-  input: 10,
-  output: 1,
-  cacheRead: 0,
-  cacheWrite: 0,
-  totalTokens: 11,
-  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.0001 },
-};
-
 const levelByTrigger: Record<EffortChangeReason, EffortLevel> = {
   initial: "medium",
   "tool-failures": "xhigh",
@@ -55,103 +36,43 @@ const levelByTrigger: Record<EffortChangeReason, EffortLevel> = {
   agent: "high",
 };
 
-const decodeProgress = Schema.decodeUnknownOption(Schema.Struct({ reason: EffortChangeReason }));
+const decodeState = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      progress: Schema.optional(Schema.Struct({ reason: EffortChangeReason })),
+    }),
+  ),
+);
 
-const reasonOf = (context: ClassifierContext): EffortChangeReason =>
-  Option.match(decodeProgress(context.state.progress), {
-    onNone: () => "initial",
-    onSome: ({ reason }) => reason,
-  });
-
-function fauxAccountWithClassifier() {
+function agentWithJudge() {
   const requests: ModelRequest[] = [];
   const judged: string[] = [];
 
-  const core = createFauxCore({
-    api: "openai-responses",
-    provider: "faux",
-    models: [
-      { id: "cached", reasoning: true },
-      { id: "plain", reasoning: true },
-    ],
-    tokenSize: { min: 100_000, max: 100_000 },
-  });
+  const agent = scriptedAgent(
+    undefined,
+    [{ id: "cached", reasoning: true }, { id: "judge-mini" }],
+    (_context, options, _state, model) => {
+      requests.push({ model: model.id, reasoning: options.reasoning });
+    },
+    (prompt) => {
+      const reason =
+        decodeState(prompt.slice(prompt.indexOf("{"), prompt.lastIndexOf("}") + 1)).progress
+          ?.reason ?? "initial";
 
-  const chat = core.models.map((model): Model<"openai-responses"> => {
-    const reasoning: Model<"openai-responses"> = {
-      ...model,
-      api: "openai-responses",
-      thinkingLevelMap: { xhigh: "xhigh" },
-    };
+      judged.push(reason);
 
-    return model.id === "cached"
-      ? { ...reasoning, compat: { supportsMidConvoEffort: true } }
-      : reasoning;
-  });
-
-  const judge: ClassifierModel<"typesafe-system-one"> = {
-    type: "classifier",
-    id: "judge",
-    name: "Judge",
-    api: "typesafe-system-one",
-    provider: "faux",
-    baseUrl: "http://127.0.0.1:9",
-    input: ["text"],
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    contextWindow: 8192,
-  };
-
-  const { script, unanswered } = routeScriptedSteps(core, (_context, options, _state, model) =>
-    requests.push({ model: model.id, reasoning: options?.reasoning }),
+      return levelByTrigger[reason];
+    },
   );
 
-  const provider = createProvider({
-    id: "faux",
-    auth: { apiKey: { name: "Faux", resolve: async () => ({ auth: {} }) } },
-    models: [...chat, judge],
-    api: { stream: core.stream, streamSimple: core.streamSimple },
-    classifiers: {
-      "typesafe-system-one": {
-        classify: async (model, context): Promise<ClassifierResult> => {
-          const reason = reasonOf(context);
-
-          judged.push(reason);
-
-          return {
-            api: model.api,
-            provider: model.provider,
-            model: model.id,
-            answers: {
-              effort: {
-                type: "choice",
-                choice: levelByTrigger[reason],
-                probabilities: {},
-                confidence: 1,
-              },
-            },
-            stopReason: "stop",
-            usage,
-            timestamp: Date.now(),
-          };
-        },
-      },
-    },
-  });
-
-  return {
-    provider,
-    requests,
-    judged,
-    script,
-    unanswered,
-  };
+  return { ...agent, requests, judged };
 }
 
 const toolCallHeldUntil = (id: string, gate: string) =>
-  fauxAssistantMessage(
+  assistantMessage(
     [
-      fauxText("Checking the scheduler."),
-      fauxToolCall("bash", { command: `while [ ! -e '${gate}' ]; do sleep 0.02; done` }, { id }),
+      text("Checking the scheduler."),
+      toolCall("bash", { command: `while [ ! -e '${gate}' ]; do sleep 0.02; done` }, { id }),
     ],
     { stopReason: "toolUse" },
   );
@@ -172,10 +93,14 @@ await runPromise(
         await runPromise(
           attempt(async () => {
             const projectId = await database.createProject("Pantry", [repository]);
-            const pi = fauxAccountWithClassifier();
-            const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
+            const agent = agentWithJudge();
+            const { accounts, agentAccountId } = await agentAccounts(
+              database,
+              dataDirectory,
+              agent,
+            );
 
-            await accounts.setDefault(agentAccountId, "faux/cached", null, false);
+            await accounts.setDefault(agentAccountId, "opencode/cached", null, false);
 
             const threads = new Threads(database, dataDirectory, accounts);
             const { manager } = threads;
@@ -215,7 +140,7 @@ await runPromise(
                   event.type === "run-usage" &&
                   event.phase === "metadata" &&
                   event.missionId === missionId &&
-                  event.report?.models.some((model) => model.model === "faux/judge"),
+                  event.report?.models.some((model) => model.model === "opencode/judge-mini"),
               ).length;
 
             const runs = (missionId: string) =>
@@ -234,13 +159,13 @@ await runPromise(
 
             const failuresGate = path.join(directory, "failures-gate");
 
-            pi.script(
+            agent.script(
               failing("flaky"),
               toolCallHeldUntil("wait", failuresGate),
               reply("Found the race."),
             );
 
-            const flaky = await start("faux/cached", "Fix the flaky scheduler test.");
+            const flaky = await start("opencode/cached", "Fix the flaky scheduler test.");
 
             await changed(flaky.id, "tool-failures");
 
@@ -253,7 +178,7 @@ await runPromise(
             ]);
 
             assert.deepEqual(
-              pi.requests.map(({ model, reasoning }) => [model, reasoning]),
+              agent.requests.map(({ model, reasoning }) => [model, reasoning]),
               [
                 ["cached", "medium"],
                 ["cached", "medium"],
@@ -263,21 +188,21 @@ await runPromise(
             );
 
             assert.equal(runs(flaky.id), 1);
-            assert.deepEqual(pi.judged, ["initial", "tool-failures"]);
+            assert.deepEqual(agent.judged, ["initial", "tool-failures"]);
             assert.equal(classifierCosts(flaky.id), 2);
 
-            pi.requests.length = 0;
-            pi.judged.length = 0;
+            agent.requests.length = 0;
+            agent.judged.length = 0;
 
             const steerGate = path.join(directory, "steer-gate");
             const steering = "It only fails under load in CI, so find the race.";
 
-            pi.script(
+            agent.script(
               toolCallHeldUntil("hold", steerGate),
               reply("Looking at the scheduler lock."),
             );
 
-            const steered = await start("faux/cached", "Make the scheduler test pass.");
+            const steered = await start("opencode/cached", "Make the scheduler test pass.");
 
             await threads.next(
               (event): event is MessageStart =>
@@ -291,7 +216,7 @@ await runPromise(
                 type: "send-message",
                 missionId: steered.id,
                 prompt: steering,
-                model: "faux/cached",
+                model: "opencode/cached",
                 effort: null,
                 effortAuto: true,
                 approvalMode: "auto",
@@ -305,40 +230,20 @@ await runPromise(
             await threads.completed(steered);
 
             assert.deepEqual(
-              pi.requests.map(({ reasoning }) => reasoning),
+              agent.requests.map(({ reasoning }) => reasoning),
               ["medium", "high"],
             );
 
-            assert.deepEqual(pi.judged, ["initial", "steer"]);
+            assert.deepEqual(agent.judged, ["initial", "steer"]);
             assert.deepEqual(efforts(steered.id), ["initial:none->medium", "steer:medium->high"]);
             assert.equal(runs(steered.id), 1);
 
-            pi.requests.length = 0;
-            pi.judged.length = 0;
+            agent.requests.length = 0;
+            agent.judged.length = 0;
 
-            pi.script(failing("plain"), reply("Fixed."));
-
-            const plain = await start("faux/plain", "Fix the flaky scheduler test.");
-
-            await threads.completed(plain);
-
-            assert.deepEqual(efforts(plain.id), ["initial:none->medium"]);
-            assert.deepEqual(
-              pi.requests.map(({ model, reasoning }) => [model, reasoning]),
-              [
-                ["plain", "medium"],
-                ["plain", "medium"],
-              ],
-            );
-
-            assert.deepEqual(pi.judged, ["initial"]);
-
-            pi.requests.length = 0;
-            pi.judged.length = 0;
-
-            pi.script(
+            agent.script(
               act(
-                fauxToolCall("set_effort", {
+                toolCall("set_effort", {
                   direction: "raise",
                   reason: "The race needs a deeper look.",
                 }),
@@ -346,7 +251,7 @@ await runPromise(
               reply("Found the race."),
             );
 
-            const raising = await start("faux/cached", "Fix the flaky scheduler test.");
+            const raising = await start("opencode/cached", "Fix the flaky scheduler test.");
 
             await threads.completed(raising);
 
@@ -360,20 +265,21 @@ await runPromise(
             );
 
             assert.deepEqual(
-              pi.requests.map(({ reasoning }) => reasoning),
+              agent.requests.map(({ reasoning }) => reasoning),
               ["medium", "high"],
               "The agent asked Auto to raise its effort, and the running turn's next request took the new level.",
             );
 
-            assert.deepEqual(pi.judged, ["initial", "agent"]);
+            assert.deepEqual(agent.judged, ["initial", "agent"]);
 
-            assert.equal(pi.unanswered(), 0);
+            assert.equal(agent.unanswered(), 0);
             assert.deepEqual(threads.failures, []);
+            await threads.manager.close();
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
         );
 
         process.stdout.write(
-          "Auto re-judged running turns on a failure streak and a steer, left a cache-losing model's turn alone, and let the agent set its own and its child's effort.\n",
+          "Auto re-judged running turns on a failure streak and a steer, and let the agent set its own and its child's effort.\n",
         );
       }),
     (directory) =>

@@ -42,7 +42,7 @@ export const starterAgents = (): ReadonlyArray<Omit<Bot, "position">> =>
     ...agent,
     id: randomUUID(),
     image: null,
-    harnessId: "pi",
+    harnessId: "chef",
     agentAccountId: null,
     model: null,
     effort: null,

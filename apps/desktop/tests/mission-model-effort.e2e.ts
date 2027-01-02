@@ -1,30 +1,30 @@
 import { expect, test } from "@playwright/test";
 
 import { missionTitle } from "./mission-sidebar";
-import { choosePi, piFixtureModel, withPiDesktop } from "./pi-fixture";
-import { firstUserText, messageText, type PiTurn, submit } from "./pi-model-server";
+import { chooseModel, fixtureModel, withModelDesktop } from "./model-fixture";
+import { firstUserText, messageText, type ModelTurn, submit } from "./model-server";
 
 const quick = { id: "fixture-haiku", name: "Fixture Haiku", reasoning: true };
 
 test("a mission an agent starts with create_mission on another model and effort runs on them, and each mission header shows the model and effort it runs with", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(
-    async (desktop, pi) => {
+  await withModelDesktop(
+    async (desktop, fixture) => {
       const parentPrompt = "fixture:pick-a-model";
       const childPrompt = "fixture:quick-chore";
 
-      pi.server.generate("title", (sent) =>
+      fixture.server.generate("title", (sent) =>
         firstUserText(sent).includes(childPrompt)
           ? submit({ title: "Quick chore", type: "chore", branch: "quick-chore" })
           : submit({ title: "Pick a model", type: "feat", branch: "pick-a-model" }),
       );
 
-      const parent = pi.server.script(parentPrompt, (_sent, step): PiTurn =>
+      const parent = fixture.server.script(parentPrompt, (_sent, step): ModelTurn =>
         step === 0
           ? {
               toolCall: {
                 name: "create_mission",
-                arguments: { prompt: childPrompt, model: "fixture/fixture-missing" },
+                arguments: { prompt: childPrompt, model: "opencode/fixture-missing" },
               },
             }
           : step === 1
@@ -34,7 +34,7 @@ test("a mission an agent starts with create_mission on another model and effort 
                   arguments: {
                     prompt: childPrompt,
                     subMission: true,
-                    model: `fixture/${quick.id}`,
+                    model: `opencode/${quick.id}`,
                     effort: "high",
                   },
                 },
@@ -42,9 +42,9 @@ test("a mission an agent starts with create_mission on another model and effort 
             : { text: "Started the quick chore." },
       );
 
-      const child = pi.server.script(childPrompt, () => ({ text: "Chore done." }));
+      const child = fixture.server.script(childPrompt, () => ({ text: "Chore done." }));
 
-      const { window } = await pi.launch();
+      const { window } = await fixture.launch();
 
       await window.emulateMedia({ reducedMotion: "reduce" });
       const created = await window.evaluate(() =>
@@ -56,7 +56,7 @@ test("a mission an agent starts with create_mission on another model and effort 
       await window.getByRole("link", { name: "New mission", exact: true }).click();
       const form = window.getByRole("form", { name: "New mission", exact: true });
 
-      await choosePi(window, form);
+      await chooseModel(window, form);
       await form.getByLabel("Prompt", { exact: true }).fill(parentPrompt);
       await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
@@ -68,7 +68,7 @@ test("a mission an agent starts with create_mission on another model and effort 
 
       await missionTitle(window).click();
 
-      await expect(details).toContainText(`${piFixtureModel.name}· Default`);
+      await expect(details).toContainText(`${fixtureModel.name}· Default`);
 
       await window.keyboard.press("Escape");
 
@@ -77,8 +77,8 @@ test("a mission an agent starts with create_mission on another model and effort 
         .map(messageText)
         .join("\n");
 
-      expect(refusal).toMatch(/fixture\/fixture-missing isn't available/);
-      expect(refusal).toContain(`fixture/${quick.id}`);
+      expect(refusal).toMatch(/opencode\/fixture-missing isn't available/);
+      expect(refusal).toContain(`opencode/${quick.id}`);
 
       const sidebar = window.getByRole("navigation", { name: "Main", exact: true });
 
@@ -112,6 +112,6 @@ test("a mission an agent starts with create_mission on another model and effort 
 
       await desktop.screenshot(test.info().outputPath("mission-header-model-effort.png"));
     },
-    { models: [piFixtureModel, quick] },
+    { models: [fixtureModel, quick] },
   );
 });

@@ -1,4 +1,4 @@
-import type { PackagePart, PiExtensionCatalog, PluginUpdate } from "@chef/domain";
+import type { PluginCatalog, PluginPart, PluginUpdate } from "@chef/domain";
 import { useEffect, useState } from "react";
 
 import { desktop, userMessage } from "../../../shared/api";
@@ -13,16 +13,14 @@ import {
 
 type PendingUpdate = { readonly sources: ReadonlyArray<string>; readonly label: string };
 
-const addedParts: Record<PackagePart, string> = {
+const addedParts: Record<PluginPart, string> = {
   app: "Adds a part that changes Chef’s interface. It stays off until you turn it on.",
   daemon: "Adds a part that runs in Chef’s local service. It stays off until you turn it on.",
-  pi: "Adds a Pi extension. It loads in new conversations.",
 };
 
-const removedParts: Record<PackagePart, string> = {
+const removedParts: Record<PluginPart, string> = {
   app: "No longer changes Chef’s interface.",
   daemon: "No longer runs in Chef’s local service.",
-  pi: "No longer has a Pi extension.",
 };
 
 function UpdateChanges({ update }: { update: PluginUpdate }) {
@@ -104,7 +102,7 @@ function UpdatePluginsDialog({
   );
 }
 
-const changesChef = (catalog: PiExtensionCatalog | undefined, sources: ReadonlyArray<string>) =>
+const changesChef = (catalog: PluginCatalog | undefined, sources: ReadonlyArray<string>) =>
   catalog?.plugins?.some((plugin) => sources.includes(plugin.source)) === true;
 
 export function usePluginUpdate() {

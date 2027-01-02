@@ -2,8 +2,8 @@ import type { Command, Reply } from "@chef/protocol";
 import { expect, test, type Page } from "@playwright/test";
 
 import { setApprovalMode } from "./desktop-fixture";
-import { createTeam, withPiDesktop } from "./pi-fixture";
-import { lastToolResult, type PiTurn } from "./pi-model-server";
+import { createTeam, withModelDesktop } from "./model-fixture";
+import { lastToolResult, type ModelTurn } from "./model-server";
 
 function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
@@ -17,11 +17,11 @@ const threadText = async (window: Page, missionId: string) => {
 
 test("the Inbox answers a question and an approval, replies to finished work and opens its mission, one at a time", async () => {
   test.setTimeout(180_000);
-  await withPiDesktop(async (desktop, pi) => {
-    pi.server.script("fixture:finished", () => ({ text: "The toggle is in Settings." }));
-    pi.server.script("Open the pull request", () => ({ text: "Pull request opened." }));
-    pi.server.script("fixture:chat", () => ({ text: "Dish plated." }));
-    pi.server.script("fixture:blocked-chat", (_piRequest, step): PiTurn =>
+  await withModelDesktop(async (desktop, fixture) => {
+    fixture.server.script("fixture:finished", () => ({ text: "The toggle is in Settings." }));
+    fixture.server.script("Open the pull request", () => ({ text: "Pull request opened." }));
+    fixture.server.script("fixture:chat", () => ({ text: "Dish plated." }));
+    fixture.server.script("fixture:blocked-chat", (_modelRequest, step): ModelTurn =>
       step === 0
         ? {
             toolCall: {
@@ -53,9 +53,9 @@ test("the Inbox answers a question and an approval, replies to finished work and
           : { text: "Ingredients ordered." },
     );
 
-    pi.server.script("fixture:question", (piRequest, step) =>
+    fixture.server.script("fixture:question", (modelRequest, step) =>
       step > 0
-        ? { text: `Fixture answer: ${lastToolResult(piRequest) ?? ""}` }
+        ? { text: `Fixture answer: ${lastToolResult(modelRequest) ?? ""}` }
         : {
             toolCall: {
               name: "ask_user_question",
@@ -75,13 +75,13 @@ test("the Inbox answers a question and an approval, replies to finished work and
           },
     );
 
-    pi.server.script("fixture:command", (_piRequest, step) =>
+    fixture.server.script("fixture:command", (_modelRequest, step) =>
       step > 0
         ? { text: "Command done." }
         : { toolCall: { name: "bash", arguments: { command: "printf inbox-fixture" } } },
     );
 
-    const { window, account } = await pi.launch();
+    const { window, account } = await fixture.launch();
 
     await createTeam(window);
     await window.emulateMedia({ reducedMotion: "reduce" });
@@ -95,7 +95,7 @@ test("the Inbox answers a question and an approval, replies to finished work and
         mode: "checkout",
         prompt,
         context: { mentions: [], attachmentIds: [] },
-        model: pi.model,
+        model: fixture.model,
         effort: null,
         approvalMode: "ask",
       });
@@ -149,6 +149,8 @@ test("the Inbox answers a question and an approval, replies to finished work and
 
     await expect(question).toBeFocused();
 
+    await expect(window.getByRole("radio", { name: /^Retry/ })).toBeVisible();
+
     await window.keyboard.press("2");
 
     await expect(window.getByRole("radio", { name: /^Retry/ })).toBeChecked();
@@ -168,7 +170,7 @@ test("the Inbox answers a question and an approval, replies to finished work and
       window.getByRole("region", { name: /^Waiting for you to continue/ }).getByRole("listitem"),
     ).toHaveCount(1);
 
-    await expect(window.getByRole("tabpanel").getByText(/\bPi\b/)).toHaveCount(0);
+    await expect(window.getByRole("tabpanel").getByText("Chef", { exact: true })).toHaveCount(0);
     await expect(window.getByRole("tabpanel").locator("[data-slot=agent-avatar]")).toHaveCount(0);
 
     await desktop.screenshot(test.info().outputPath("inbox-all.png"));

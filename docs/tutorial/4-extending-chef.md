@@ -12,19 +12,15 @@ flowchart TD
   Q -->|"Who does the work"| Agent["Agent"]
   Q -->|"What agents know how to do"| Skill["Skill"]
   Q -->|"Which services agents can use"| Connector["Connector"]
-  Q -->|"The tools or models<br/>agents have"| Ext["Pi extension"]
-  Q -->|"Chef itself: pages, buttons,<br/>how the daemon acts"| Plugin["Chef plug-in"]
+  Q -->|"Chef itself: pages, buttons,<br/>how the daemon acts,<br/>tools for agents"| Plugin["Chef plug-in"]
 ```
 
-| Kind             | What it is                                                           | Example                                        | Needs code |
-| ---------------- | -------------------------------------------------------------------- | ---------------------------------------------- | ---------- |
-| **Agent**        | A name, a job, instructions, and optionally its own model and skills | Reviewer: "Reviews changes without editing"    | No         |
-| **Skill**        | A folder with a `SKILL.md`, which an agent reads when a task matches | "How we write release notes"                   | No         |
-| **Connector**    | A link to an outside service, through an MCP server                  | Let agents read your Notion pages              | No         |
-| **Pi extension** | Code that gives agents tools, commands or models                     | `chef-claude-bridge`, which adds Claude models | Yes        |
-| **Chef plug-in** | Code that adds to Chef's interface or daemon, or changes them        | The Analytics page                             | Yes        |
-
-Pi extensions and Chef plug-ins are both under **Plug-ins** in the Marketplace.
+| Kind             | What it is                                                                        | Example                                     | Needs code |
+| ---------------- | --------------------------------------------------------------------------------- | ------------------------------------------- | ---------- |
+| **Agent**        | A name, a job, instructions, and optionally its own model and skills              | Reviewer: "Reviews changes without editing" | No         |
+| **Skill**        | A folder with a `SKILL.md`, which an agent reads when a task matches              | "How we write release notes"                | No         |
+| **Connector**    | A link to an outside service, through an MCP server                               | Let agents read your Notion pages           | No         |
+| **Chef plug-in** | Code that adds to Chef's interface or daemon, changes them, or gives agents tools | The Analytics page                          | Yes        |
 
 ## Agents working together
 
@@ -93,7 +89,7 @@ flowchart LR
     App["Interface part<br/>pages, buttons, styles"]
   end
   subgraph Daemon
-    Back["Daemon part<br/>behaviour, storage, secrets"]
+    Back["Daemon part<br/>behaviour, storage, secrets,<br/>tools for agents"]
   end
   App <-->|"call, events"| Back
 ```
@@ -102,7 +98,7 @@ A plug-in runs with your permissions, without a sandbox. Install only what you t
 
 The daemon part also applies to your phone. The interface part only shows in the desktop app.
 
-The full guide is [Chef plug-ins](../plugins.md), and [chef-catalog](https://github.com/suiramdev/chef-catalog/tree/main/examples) has three whole examples: a mission board, house rules and a decision log. For extensions, see [Pi extensions in Chef](../extensions.md).
+The full guide is [Chef plug-ins](../plugins.md), and [chef-catalog](https://github.com/suiramdev/chef-catalog/tree/main/examples) has three whole examples: a mission board, house rules and a decision log.
 
 > The plug-in API is at version 0.1 and can change until 1.0.
 

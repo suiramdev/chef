@@ -29,9 +29,9 @@ import type {
   AgentRules,
   AgentSubagents,
 } from "../agents/request";
+import type { McpScope } from "./adapter/mcp";
+import type { AccountRuntime } from "./adapter/runtime";
 import type { EngineOptionUnsupported } from "./options";
-import type { PiAccountRuntime } from "./pi/account-runtime";
-import type { McpScope } from "./pi/mcp";
 
 export interface DetectedEngine {
   readonly available: boolean;
@@ -41,7 +41,7 @@ export interface DetectedEngine {
 
 export type { EngineCapabilities };
 
-export type EngineKind = "pi";
+export type EngineKind = "chef";
 
 export interface ResumeToken {
   readonly engine: EngineKind;
@@ -150,7 +150,7 @@ export type EngineError =
   | EngineOptionUnsupported;
 
 export interface OpenSessionInput {
-  readonly pi: PiAccountRuntime;
+  readonly runtime: AccountRuntime;
   readonly environment: Readonly<Record<string, string | undefined>>;
   readonly workspace: {
     readonly cwd: string;
@@ -167,6 +167,7 @@ export interface OpenSessionInput {
   readonly effortControl?: AgentEffortControl;
   readonly messaging?: boolean;
   readonly mcp?: McpScope;
+  readonly transcript?: () => Promise<string>;
   readonly skills?: BotSkills;
   readonly agentManager?: AgentManager;
   readonly missions?: AgentMissions;
@@ -241,7 +242,7 @@ export type GenerationProgress = Extract<
 
 export interface GenerateInput {
   readonly kind: GenerateKind;
-  readonly pi: PiAccountRuntime;
+  readonly runtime: AccountRuntime;
   readonly environment: Readonly<Record<string, string | undefined>>;
   readonly workspace: { readonly cwd: string };
   readonly options: {
@@ -264,7 +265,7 @@ export interface GenerateResult {
 }
 
 export interface EngineProbeInput {
-  readonly pi: PiAccountRuntime;
+  readonly runtime: AccountRuntime;
   readonly signal: AbortSignal;
 }
 
@@ -273,7 +274,7 @@ export interface EngineAccounts {
   readonly authStatus: (
     account: AgentAccount,
     detected: DetectedEngine,
-    pi: PiAccountRuntime,
+    runtime: AccountRuntime,
   ) => Promise<AgentAccountStatus>;
   readonly models: (input: EngineProbeInput) => Promise<{
     models: AgentModel[];

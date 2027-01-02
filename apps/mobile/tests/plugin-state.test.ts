@@ -2,12 +2,7 @@
 
 import { expect, test } from "bun:test";
 
-import type {
-  InstalledPlugin,
-  PiExtensionCatalog,
-  PiExtensionEntry,
-  PiPackage,
-} from "@chef/domain";
+import type { InstalledPlugin, PluginCatalog, PluginPackage } from "@chef/domain";
 
 import {
   accessNote,
@@ -33,7 +28,7 @@ const pot = (change: Partial<InstalledPlugin> = {}): InstalledPlugin => ({
   ...change,
 });
 
-const pkg = (source: string, local = false): PiPackage => ({
+const pkg = (source: string, local = false): PluginPackage => ({
   source,
   local,
   version: "1.0.0",
@@ -41,17 +36,7 @@ const pkg = (source: string, local = false): PiPackage => ({
   updateAvailable: false,
 });
 
-const extension = (enabled: boolean): PiExtensionEntry => ({
-  name: "stir",
-  path: "/plugins/pot/stir.ts",
-  source: "npm:chef-pot",
-  enabled,
-});
-
-const catalog = (change: Partial<PiExtensionCatalog>): PiExtensionCatalog => ({
-  directory: "/extensions",
-  agentDirectory: "/pi",
-  extensions: [],
+const catalog = (change: Partial<PluginCatalog>): PluginCatalog => ({
   packages: [],
   updatesCheckedAt: null,
   ...change,
@@ -74,7 +59,7 @@ test("plug-ins without a package are listed next to the packages the Marketplace
   const analytics = pot({ id: "analytics", source: "bundled:analytics", bundled: true });
   const rows = unlistedPlugins(
     catalog({
-      packages: [pkg("npm:chef-pot"), pkg("/work/chef-pot", true), pkg("npm:plain-pi")],
+      packages: [pkg("npm:chef-pot"), pkg("/work/chef-pot", true), pkg("npm:plain")],
       plugins: [analytics, pot(), pot({ id: "local", source: "/work/chef-pot" })],
     }),
     [listed],
@@ -82,14 +67,14 @@ test("plug-ins without a package are listed next to the packages the Marketplace
 
   expect(rows.map(({ id, plugin }) => [id, plugin?.id])).toEqual([
     ["package:/work/chef-pot", "local"],
-    ["package:npm:plain-pi", undefined],
+    ["package:npm:plain", undefined],
     ["plugin:analytics", "analytics"],
   ]);
 });
 
 test("a server that doesn’t know Chef plug-ins lists its packages only", () => {
-  expect(unlistedPlugins(catalog({ packages: [pkg("npm:plain-pi")] }), [listed])).toEqual([
-    { id: "package:npm:plain-pi", plugin: null, pkg: pkg("npm:plain-pi") },
+  expect(unlistedPlugins(catalog({ packages: [pkg("npm:plain")] }), [listed])).toEqual([
+    { id: "package:npm:plain", plugin: null, pkg: pkg("npm:plain") },
   ]);
 
   expect(unlistedPlugins(undefined, [listed])).toEqual([]);
@@ -130,23 +115,19 @@ test("the list says what needs attention first", () => {
 });
 
 test("parts come from the server, and from the Marketplace when the server can’t read them", () => {
-  expect(partsOf(pot(), [extension(true)])).toEqual(["daemon", "pi", "app"]);
-  expect(partsOf(pot({ digest: null }), [], ["app"])).toEqual(["daemon"]);
-  expect(partsOf(pot({ digest: null, newParts: ["app"] }), [])).toEqual(["daemon", "app"]);
+  expect(partsOf(pot())).toEqual(["daemon", "app"]);
+  expect(partsOf(pot({ digest: null }), ["app"])).toEqual(["daemon"]);
+  expect(partsOf(pot({ digest: null, newParts: ["app"] }))).toEqual(["daemon", "app"]);
 
   const unread = pot({ digest: null, daemon: undefined, problem: "Chef can't read it." });
 
-  expect(partsOf(unread, [])).toEqual([]);
-  expect(partsOf(unread, [], ["app", "daemon"])).toEqual(["daemon", "app"]);
+  expect(partsOf(unread)).toEqual([]);
+  expect(partsOf(unread, ["app", "daemon"])).toEqual(["daemon", "app"]);
 });
 
 test("each part says whether it works on the phone", () => {
-  const value = (
-    part: "app" | "daemon" | "pi",
-    plugin: InstalledPlugin,
-    { allOff } = running,
-    extensions = [extension(true)],
-  ) => partRow(part, { plugin, extensions, allOff, server: "Kitchen" }).value;
+  const value = (part: "app" | "daemon", plugin: InstalledPlugin, { allOff } = running) =>
+    partRow(part, { plugin, allOff, server: "Kitchen" }).value;
 
   expect(value("app", pot())).toBe("Desktop only");
   expect(value("daemon", pot())).toBe("Works here");
@@ -154,8 +135,6 @@ test("each part says whether it works on the phone", () => {
   expect(value("daemon", pot({ enabled: false, daemon: stopped }))).toBe("Off");
   expect(value("daemon", pot({ newParts: ["daemon"], daemon: stopped }))).toBe("Off");
   expect(value("daemon", pot({ daemon: stopped }), { allOff: true })).toBe("Off");
-  expect(value("pi", pot())).toBe("Works here");
-  expect(value("pi", pot(), running, [extension(false)])).toBe("Off");
 });
 
 test("a daemon part says how many of its changes this version of Chef leaves out", () => {
@@ -169,19 +148,17 @@ test("a daemon part says how many of its changes this version of Chef leaves out
   } as const;
 
   expect(
-    partRow("daemon", { plugin: pot({ daemon }), extensions: [], allOff: false, server: "Kitchen" })
-      .detail,
+    partRow("daemon", { plugin: pot({ daemon }), allOff: false, server: "Kitchen" }).detail,
   ).toBe("Runs on Kitchen. 1 of its changes is off in this version of Chef.");
 });
 
-test("notes only promise a new conversation to Pi extensions", () => {
-  expect(accessNote(["daemon"])).not.toContain("New conversations");
-  expect(accessNote(["pi"])).not.toContain("local service");
-  expect(removalText(pot({ hasData: true }), [])).toBe(
+test("notes name only the parts a plug-in has", () => {
+  expect(accessNote(["app"])).not.toContain("local service");
+  expect(removalText(pot({ hasData: true }))).toBe(
     "Its local service part stops at once. Its interface goes away from the desktop app. The server keeps the data it saved; to delete it too, remove it from the desktop app.",
   );
 
-  expect(removalText(null, [extension(true)])).toBe("New conversations won’t load it.");
+  expect(removalText(null)).toBe("Chef won’t load it anymore.");
 });
 
 test("safe mode names the plug-in that was starting", () => {

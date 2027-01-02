@@ -2,7 +2,7 @@ import type {
   DaemonSafeMode,
   MarketplaceCatalog,
   McpServer,
-  PiExtensionCatalog,
+  PluginCatalog,
   SkillCatalog,
 } from "@chef/domain";
 import type { Command, Reply } from "@chef/protocol";
@@ -19,7 +19,7 @@ export type Section = "agents" | "skills" | "connectors" | "plugins";
 export type Market = {
   readonly catalog: MarketplaceCatalog | undefined;
   readonly skills: SkillCatalog | undefined;
-  readonly plugins: PiExtensionCatalog | undefined;
+  readonly plugins: PluginCatalog | undefined;
   readonly chefPlugins: boolean;
   readonly safeMode: DaemonSafeMode | null;
   readonly servers: ReadonlyArray<McpServer>;
@@ -41,7 +41,7 @@ export function useMarketplace(environment: EnvironmentView): Market {
   const { key, snapshot } = environment;
   const catalog = useRemote(key, { type: "marketplace" }, "marketplace", slow);
   const skills = useRemote(key, { type: "skill-catalog" }, "skill-catalog", slow);
-  const plugins = useRemote(key, { type: "pi-extension-catalog" }, "pi-extension-catalog", slow);
+  const plugins = useRemote(key, { type: "plugin-catalog" }, "plugin-catalog", slow);
   const chefPlugins = plugins.value?.catalog.plugins !== undefined;
   const state = useRemote(key, chefPlugins ? { type: "plugins" } : null, "plugins", slow);
   const { pending, send } = useSend(key);

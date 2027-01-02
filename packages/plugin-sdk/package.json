@@ -12,7 +12,6 @@
     },
     "./daemon": "./src/daemon.ts",
     "./package": "./build/package.mjs",
-    "./pi": "./src/pi.ts",
     "./scan": "./src/scan.ts",
     "./seams": "./src/seams.ts",
     "./stable": "./src/stable.ts",

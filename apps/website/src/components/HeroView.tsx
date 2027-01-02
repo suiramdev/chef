@@ -1,4 +1,4 @@
-import { license, pi, repository } from "../lib/links";
+import { license, repository } from "../lib/links";
 import { ButtonLink } from "./ButtonLink";
 import { Downloads, PlatformNote } from "./Downloads";
 import { GitHubIcon } from "./GitHubIcon";
@@ -41,11 +41,7 @@ export function HeroView({
               }}
             />
             <br />
-            Runs{" "}
-            <a className={shared.link} href={pi}>
-              Pi
-            </a>
-            . Open source under{" "}
+            Works with Claude Code, Codex, OpenCode and Antigravity. Open source under{" "}
             <a className={shared.link} href={license}>
               AGPL-3.0
             </a>

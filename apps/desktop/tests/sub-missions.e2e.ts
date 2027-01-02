@@ -3,8 +3,8 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
 import { missionTitle } from "./mission-sidebar";
-import { choosePi, createTeam, withPiDesktop } from "./pi-fixture";
-import { firstUserText, submit } from "./pi-model-server";
+import { chooseModel, createTeam, withModelDesktop } from "./model-fixture";
+import { firstUserText, submit } from "./model-server";
 import { openAgentWork, unfoldThinking } from "./thinking";
 
 async function request(window: Page, command: Command): Promise<Reply> {
@@ -21,17 +21,17 @@ async function snapshot(window: Page) {
 
 test("a mission an agent starts with create_mission and hands to another agent nests under its parent in the sidebar, links back to it, and the parent's thread links to it with its owner's avatar", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (_desktop, pi) => {
+  await withModelDesktop(async (_desktop, fixture) => {
     const parentPrompt = "fixture:split-work";
     const childPrompt = "fixture:child-task";
 
-    pi.server.generate("title", (sent) =>
+    fixture.server.generate("title", (sent) =>
       firstUserText(sent).includes(childPrompt)
         ? submit({ title: "Child task", type: "fix", branch: "child-task" })
         : submit({ title: "Split work", type: "feat", branch: "split-work" }),
     );
 
-    pi.server.script(parentPrompt, (_sent, step) =>
+    fixture.server.script(parentPrompt, (_sent, step) =>
       step === 0
         ? {
             toolCall: {
@@ -42,9 +42,9 @@ test("a mission an agent starts with create_mission and hands to another agent n
         : { text: "Started the child mission." },
     );
 
-    pi.server.script(childPrompt, () => ({ text: "Child task done." }));
+    fixture.server.script(childPrompt, () => ({ text: "Child task done." }));
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     await createTeam(window);
 
@@ -60,7 +60,7 @@ test("a mission an agent starts with create_mission and hands to another agent n
     await window.getByRole("link", { name: "New mission", exact: true }).click();
     const form = window.getByRole("form", { name: "New mission", exact: true });
 
-    await choosePi(window, form);
+    await chooseModel(window, form);
     await form.getByLabel("Prompt", { exact: true }).fill(parentPrompt);
     await form.getByRole("button", { name: "Start mission", exact: true }).click();
 

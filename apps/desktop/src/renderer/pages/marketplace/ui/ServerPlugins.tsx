@@ -1,5 +1,5 @@
 import { listNames } from "@chef/client-runtime/names";
-import type { PiExtensionCatalog } from "@chef/domain";
+import type { PluginCatalog } from "@chef/domain";
 
 import { useDesktopState } from "../../../shared/api";
 import { useServerPlugins } from "../../../shared/plugins";
@@ -8,7 +8,7 @@ import { entryKey, installPlugin } from "../model/actions";
 import { useMarketplaceStore } from "../model/store";
 import { PluginOfferView, ServerPluginsView } from "./ServerPluginsView";
 
-export function ServerPlugins({ catalog }: { catalog: PiExtensionCatalog }) {
+export function ServerPlugins({ catalog }: { catalog: PluginCatalog }) {
   const { servers } = useDesktopState();
   const { found } = useServerPlugins(servers.map(({ info }) => info.id));
   const offers = pluginOffers(

@@ -3,8 +3,8 @@ import { expect, type Page, test } from "@playwright/test";
 
 import { openInstalled, withDesktop } from "./desktop-fixture";
 import { missionSidebar, openMissionTool } from "./mission-sidebar";
+import { chooseModel, createTeam, withModelDesktop } from "./model-fixture";
 import { withNpmRegistry } from "./npm-registry";
-import { choosePi, createTeam, withPiDesktop } from "./pi-fixture";
 import { install, writePlugin } from "./plugin-fixture";
 
 const request = (window: Page, command: Command): Promise<Reply> =>
@@ -69,14 +69,14 @@ export default definePlugin((chef) => {
 
 test("a plug-in adds composer buttons, pages, mission tabs and styles, and turning it off closes them safely", async () => {
   test.setTimeout(240_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const folder = await writePlugin(desktop.directory, {
       id: "pantry",
       name: "Pantry kit",
       app: pantry,
     });
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
     const main = window.getByRole("navigation", { name: "Main", exact: true });
     const tabs = window.getByRole("tablist", { name: "Open pages", exact: true });
     const panel = window.getByRole("tabpanel").first();
@@ -103,7 +103,7 @@ test("a plug-in adds composer buttons, pages, mission tabs and styles, and turni
     await expect(prompt).toHaveText("Soup with salt with salt");
     await expect(prompt).toBeFocused();
 
-    await choosePi(window, form);
+    await chooseModel(window, form);
     await desktop.screenshot(test.info().outputPath("composer-button.png"));
     await form.getByRole("button", { name: "Start mission", exact: true }).click();
 

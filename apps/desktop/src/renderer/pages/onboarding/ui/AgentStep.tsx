@@ -238,7 +238,7 @@ function CreateAgent({ onBack, onDone }: { onBack(): void; onDone(): void }) {
     try {
       await desktop.createBot({
         type: "create-bot",
-        harnessId: "pi",
+        harnessId: "chef",
         ...draft,
         name,
         title: draft.title.trim(),

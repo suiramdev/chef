@@ -9,8 +9,8 @@ import type { Command, Reply } from "@chef/protocol";
 import { expect, test, type Page } from "@playwright/test";
 
 import { missionSidebar, openMissionTool } from "./mission-sidebar";
-import { createTeam, withPiDesktop } from "./pi-fixture";
-import { lastUserText } from "./pi-model-server";
+import { createTeam, withModelDesktop } from "./model-fixture";
+import { lastUserText } from "./model-server";
 import { openAgentWork } from "./thinking";
 
 function git(repository: string, ...args: string[]) {
@@ -135,7 +135,7 @@ test("with Watch pull requests on, a failing check wakes the mission's owner, sh
   await once(api, "listening");
 
   try {
-    await withPiDesktop(async (desktop, pi) => {
+    await withModelDesktop(async (desktop, fixture) => {
       const pantry = path.join(desktop.directory, "pantry");
       await repository(pantry);
       const ghConfig = path.join(desktop.directory, "gh");
@@ -146,14 +146,16 @@ test("with Watch pull requests on, a failing check wakes the mission's owner, sh
         "github.com:\n  users:\n    ada:\n      oauth_token: gho_fixture\n  oauth_token: gho_fixture\n  user: ada\n",
       );
 
-      pi.server.script("fixture:pantry", () => ({ text: "The pantry is stocked." }));
-      pi.server.script(
+      fixture.server.script("fixture:pantry", () => ({ text: "The pantry is stocked." }));
+      fixture.server.script(
         (sent) =>
           sent.kind === "conversation" && lastUserText(sent).includes("Chef watches pull request"),
         () => ({ text: "Fixing the failing test." }),
       );
 
-      const { window, account } = await pi.launch({ CHEF_PULL_REQUEST_WATCH_INTERVAL_MS: "1000" });
+      const { window, account } = await fixture.launch({
+        CHEF_PULL_REQUEST_WATCH_INTERVAL_MS: "1000",
+      });
 
       await createTeam(window);
 
@@ -241,7 +243,7 @@ test("with Watch pull requests on, a failing check wakes the mission's owner, sh
 
       await expect.poll(() => watchQueries, { timeout: 15_000 }).toBeGreaterThan(asked + 1);
       expect(
-        pi.server
+        fixture.server
           .conversationRequests()
           .filter((sent) => lastUserText(sent).includes("Chef watches pull request")).length,
         "the same failure wakes Dev once",

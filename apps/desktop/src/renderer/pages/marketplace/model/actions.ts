@@ -59,7 +59,9 @@ export const installPlugin = ({
     .track(entryKey("plugin", slug), () =>
       useMarketplaceStore
         .getState()
-        .changePlugins(() => desktop.changePiPackages({ type: "install-pi-package", source })),
+        .changePlugins(() =>
+          desktop.changePluginPackages({ type: "install-plugin-package", source }),
+        ),
     )
     .then(
       () => {
@@ -125,7 +127,9 @@ export const updatePlugins = (sources: ReadonlyArray<string>, label: string) =>
     .track("plugins:update", () =>
       useMarketplaceStore
         .getState()
-        .changePlugins(() => desktop.changePiPackages({ type: "update-pi-packages", sources })),
+        .changePlugins(() =>
+          desktop.changePluginPackages({ type: "update-plugin-packages", sources }),
+        ),
     )
     .then(
       () => {
@@ -141,7 +145,7 @@ export const toggleInterfacePlugin = (id: string, name: string, enabled: boolean
       useMarketplaceStore.getState().changePlugins(async () => {
         await desktop.setPluginEnabled(id, enabled);
 
-        return desktop.piExtensionCatalog();
+        return desktop.pluginCatalog();
       }),
     )
     .catch(report(`Couldn’t turn ${enabled ? "on" : "off"} ${name}`));
@@ -153,7 +157,7 @@ export const orderPlugins = (ids: ReadonlyArray<string>) =>
       useMarketplaceStore.getState().changePlugins(async () => {
         await desktop.setPluginOrder(ids);
 
-        return desktop.piExtensionCatalog();
+        return desktop.pluginCatalog();
       }),
     )
     .catch(report("Couldn’t change the order of plug-ins"));
@@ -165,17 +169,7 @@ export const startDaemonParts = () =>
       useMarketplaceStore.getState().changePlugins(async () => {
         await desktop.startDaemonParts();
 
-        return desktop.piExtensionCatalog();
+        return desktop.pluginCatalog();
       }),
     )
     .catch(report("Couldn’t turn plug-ins back on"));
-
-export const togglePlugin = (path: string, name: string, enabled: boolean) =>
-  useMarketplaceStore
-    .getState()
-    .track("plugins:toggle", () =>
-      useMarketplaceStore
-        .getState()
-        .changePlugins(() => desktop.setPiExtensionEnabled(path, enabled)),
-    )
-    .catch(report(`Couldn’t turn ${enabled ? "on" : "off"} ${name}`));

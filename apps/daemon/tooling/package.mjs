@@ -27,7 +27,7 @@ if (values.target !== host)
 const [major, minor] = process.versions.node.split(".").map(Number);
 
 if (major < 22 || (major === 22 && minor < 19))
-  fail(`Pi needs Node 22.19 or later; this build runs Node ${process.version}.`);
+  fail(`The daemon needs Node 22.19 or later; this build runs Node ${process.version}.`);
 
 const version = process.env.CHEF_DAEMON_BUILD_VERSION || buildVersion();
 const name = `chef-daemon-${version}-${host}`;

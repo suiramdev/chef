@@ -1,5 +1,3 @@
-import { join } from "node:path";
-
 import type { Database, StoredMcpServer } from "@chef/database";
 import type {
   ConnectorLink,
@@ -10,26 +8,14 @@ import type {
   McpServerStatus,
 } from "@chef/domain";
 import type { McpServerCommand } from "@chef/protocol";
-import type { McpServerEntry } from "@earendil-works/pi-coding-agent";
-import type { AuthProvider } from "@earendil-works/pi-mcp";
 import { Duration, Effect, Schema } from "effect";
 import { log } from "evlog";
 
-import {
-  chefMcpTransport,
-  loadPiMcp,
-  type McpScope,
-  type PiMcp,
-  type PiMcpConfigPatch,
-  type PiMcpHost,
-  type PiMcpSetup,
-  signInWithPi,
-} from "../engines/pi/mcp";
-import { openPiDirectory } from "../engines/pi/sdk";
+import type { McpScope, SessionMcp, SessionMcpServer } from "../engines/adapter/mcp";
+import type { McpHost } from "../engines/adapter/runtime";
 import { attempt, runPromise } from "../shared/errors";
-import { withoutGitEnvironment } from "../shared/processes";
 import type { SecretStore } from "../shared/secrets";
-import { daemonVersion } from "../shared/version";
+import { accessToken, listMcpTools, McpSignInRequired, signInToMcp } from "./client";
 import { McpServerError, describe, statusLimit } from "./errors";
 import { McpOAuthVault } from "./oauth-vault";
 
@@ -85,16 +71,14 @@ export interface McpServersOptions {
   readonly reconfigured?: () => void;
 }
 
-export class McpServers implements PiMcpHost {
+export class McpServers implements McpHost {
   private readonly vault: McpOAuthVault;
-  private readonly pi: { readonly root: string; readonly agentDir: string };
   private readonly statuses = new Map<string, McpServerStatus>();
   private readonly checks = new Map<string, symbol>();
   private readonly signIns = new Map<string, AbortController>();
 
   constructor(private readonly options: McpServersOptions) {
     this.vault = new McpOAuthVault(options.database, options.secrets);
-    this.pi = openPiDirectory(options.dataDirectory);
   }
 
   async list(): Promise<McpServer[]> {
@@ -213,7 +197,7 @@ export class McpServers implements PiMcpHost {
 
     if (from.url === to.url && from.signIn === to.signIn) return true;
 
-    this.signIns.get(name)?.abort();
+    this.signIns.get(name)?.abort(new Error("Sign-in was cancelled."));
 
     if (from.url !== to.url) this.vault.forget(name);
     this.statuses.delete(name);
@@ -305,7 +289,7 @@ export class McpServers implements PiMcpHost {
   }
 
   async remove(name: string): Promise<void> {
-    this.signIns.get(name)?.abort();
+    this.signIns.get(name)?.abort(new Error("Sign-in was cancelled."));
 
     const enabled = (await this.options.database.mcpServer(name))?.settings.enabled;
 
@@ -327,7 +311,7 @@ export class McpServers implements PiMcpHost {
     if (enabled) this.check(name);
   }
 
-  // SAFETY: a check connects outside any session, like `pi mcp list`, and reports into Settings; only the newest check of a server may set its status.
+  // SAFETY: a check connects outside any session, and reports into Settings; only the newest check of a server may set its status.
   check(name: string): void {
     const attemptId = Symbol(name);
 
@@ -376,33 +360,32 @@ export class McpServers implements PiMcpHost {
 
     if (this.signIns.has(name)) return;
 
+    const { transport } = stored.settings;
+
+    if (transport.type !== "http") return;
+
     const controller = new AbortController();
-    const entry = await this.entry(stored);
 
     this.signIns.set(name, controller);
     this.checks.delete(name);
     this.status(name, { type: "signing-in", url: null });
     log.info({ action: "mcp_sign_in_started", server: name });
+    await this.vault.ready();
 
-    void signInWithPi({
-      agentDir: this.pi.agentDir,
-      cwd: this.options.dataDirectory,
-      server: entry,
-      setup: {
-        ...this.hooks(),
-        openUrl: (url) => {
-          if (
-            this.signIns.get(name) === controller &&
-            URL.canParse(url) &&
-            ["https:", "http:"].includes(new URL(url).protocol)
-          )
-            this.status(name, { type: "signing-in", url });
-        },
+    void signInToMcp(
+      transport.url,
+      this.vault.store(name, transport.url),
+      (url) => {
+        if (
+          this.signIns.get(name) === controller &&
+          ["https:", "http:"].includes(new URL(url).protocol)
+        )
+          this.status(name, { type: "signing-in", url });
       },
-      signal: controller.signal,
-    })
+      controller.signal,
+    )
       .then(
-        (failure) => failure,
+        (): string | undefined => undefined,
         (cause: unknown) => describe(cause),
       )
       .then((failure) => {
@@ -424,7 +407,7 @@ export class McpServers implements PiMcpHost {
   }
 
   cancelSignIn(name: string): void {
-    this.signIns.get(name)?.abort();
+    this.signIns.get(name)?.abort(new Error("Sign-in was cancelled."));
   }
 
   close(): void {
@@ -446,7 +429,7 @@ export class McpServers implements PiMcpHost {
     }
   }
 
-  async session(scope: McpScope): Promise<PiMcpSetup> {
+  async session(scope: McpScope): Promise<SessionMcp> {
     await this.vault.ready();
 
     const stored = await this.options.database.mcpServers();
@@ -488,45 +471,7 @@ export class McpServers implements PiMcpHost {
       problems: errors.length,
     });
 
-    return {
-      ...this.hooks(),
-      config: { servers: servers.flat(), errors },
-      // SAFETY: Pi opens an authorization URL only for its /mcp login command, which Chef sessions never dispatch; signing in happens from Marketplace › Connectors, so a session never launches a browser.
-      openUrl: () => log.warn({ action: "mcp_session_authorization_ignored" }),
-    };
-  }
-
-  private hooks(): Omit<PiMcpSetup, "config" | "openUrl"> {
-    return {
-      credentials: this.vault.piCredentials(),
-      logPath: join(this.pi.root, "mcp.log"),
-      updateConfig: (entry, patch) => {
-        void this.applyPatch(entry.name, patch).catch((cause: unknown) =>
-          log.warn({
-            action: "mcp_server_patch_failed",
-            server: entry.name,
-            reason: describe(cause),
-          }),
-        );
-      },
-    };
-  }
-
-  private async applyPatch(name: string, patch: PiMcpConfigPatch): Promise<void> {
-    const current = await this.options.database.mcpServer(name);
-
-    if (!current) throw missing();
-
-    await this.options.database.updateMcpServer({
-      settings: {
-        ...current.settings,
-        enabled: patch.enabled ?? current.settings.enabled,
-        exposure: patch.exposure ?? current.settings.exposure,
-      },
-      sealed: current.sealed,
-    });
-
-    this.options.changed();
+    return { servers: servers.flat(), errors };
   }
 
   private status(name: string, status: McpServerStatus): void {
@@ -609,97 +554,47 @@ export class McpServers implements PiMcpHost {
         );
   }
 
-  private async entry(server: StoredMcpServer): Promise<McpServerEntry> {
-    const { name, description, transport, exposure } = server.settings;
+  private async entry(server: StoredMcpServer): Promise<SessionMcpServer> {
+    const { name, transport } = server.settings;
     const secrets = await this.openSecrets(server);
 
+    if (transport.type === "stdio")
+      return {
+        type: "stdio",
+        name,
+        command: transport.command,
+        args: transport.args,
+        cwd: transport.cwd ?? undefined,
+        env: secrets,
+      };
+
+    const oauth = usesOAuth(server.settings);
+
     return {
+      type: "http",
       name,
-      source: "Chef",
-      scope: "global",
-      config:
-        transport.type === "stdio"
-          ? {
-              type: "stdio",
-              command: transport.command,
-              args: [...transport.args],
-              cwd: transport.cwd ?? undefined,
-              env: { ...secrets },
-              exposure,
-              description: description || undefined,
-            }
-          : {
-              type: "http",
-              url: transport.url,
-              headers: { ...secrets },
-              exposure,
-              description: description || undefined,
-            },
+      url: transport.url,
+      oauth,
+      headers: async (rejected = false) => {
+        const token = oauth
+          ? await accessToken(transport.url, this.vault.store(name, transport.url), rejected)
+          : undefined;
+
+        return { ...secrets, ...(token ? { authorization: `Bearer ${token}` } : undefined) };
+      },
     };
   }
 
   private async probe(server: StoredMcpServer): Promise<McpServerStatus> {
-    const mcp = await loadPiMcp();
-    const entry = await this.entry(server);
-    const { settings } = server;
-    const oauthUrl =
-      settings.transport.type === "http" && usesOAuth(settings) ? settings.transport.url : null;
+    const signal = AbortSignal.timeout(Duration.toMillis(probeTimeout));
 
-    const transport = chefMcpTransport(mcp, withoutGitEnvironment(process.env))(
-      entry,
-      this.options.dataDirectory,
-      oauthUrl === null ? undefined : this.probeAuth(mcp, settings.name, oauthUrl),
-    );
+    return listMcpTools(await this.entry(server), this.options.dataDirectory, signal).then(
+      (tools): McpServerStatus => ({ type: "connected", tools }),
+      (cause: unknown): McpServerStatus => {
+        if (cause instanceof McpSignInRequired) return { type: "sign-in-required" };
 
-    return runPromise(
-      Effect.acquireUseRelease(
-        Effect.sync(() => new mcp.client.McpClient({ name: "chef", version: daemonVersion })),
-        (client) =>
-          attempt(() => client.connect(transport)).pipe(
-            Effect.andThen(attempt(() => client.listTools())),
-            Effect.map((tools): McpServerStatus => ({
-              type: "connected",
-              tools: tools.map((tool) => tool.name),
-            })),
-            Effect.catchIf(
-              (cause) =>
-                oauthUrl !== null &&
-                (cause instanceof mcp.oauth.McpOAuthAuthorizationRequiredError ||
-                  cause instanceof mcp.client.McpAuthRequiredError),
-              () => Effect.succeed<McpServerStatus>({ type: "sign-in-required" }),
-            ),
-          ),
-        (client) => attempt(() => client.close()).pipe(Effect.ignore),
-      ),
-    );
-  }
-
-  // SAFETY: like Pi's own provider, a check sends the stored access token and refreshes it once after a 401; it never starts a browser flow or registers a client, so it can only report that a sign-in is needed.
-  private probeAuth(mcp: PiMcp, name: string, url: string): AuthProvider {
-    const store = this.vault.store(name, url);
-
-    return {
-      token: async () => (await store.load())?.tokens?.access_token,
-      onUnauthorized: async () => {
-        const state = await store.load();
-
-        if (!state?.tokens?.refresh_token) throw new mcp.oauth.McpOAuthAuthorizationRequiredError();
-
-        const outcome = await store.withRefreshLock(() =>
-          mcp.oauth.authorizeMcp(
-            new mcp.oauth.McpOAuthProvider({
-              serverUrl: url,
-              redirectUrl: "http://127.0.0.1/callback",
-              clientMetadata: { client_name: "Chef" },
-              store,
-              onRedirect: () => undefined,
-            }),
-            { serverUrl: url },
-          ),
-        );
-
-        if (outcome === "REDIRECT") throw new mcp.oauth.McpOAuthAuthorizationRequiredError();
+        throw cause;
       },
-    };
+    );
   }
 }

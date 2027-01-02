@@ -5,11 +5,11 @@ import { HarnessIcon } from "../../../src/renderer/shared/ui/harness-icon";
 const meta = {
   title: "Shared/Harness icon",
   component: HarnessIcon,
-  args: { harnessId: "pi", className: "size-6", "aria-hidden": true },
+  args: { harnessId: "chef" },
 } satisfies Meta<typeof HarnessIcon>;
 
 export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-export const Pi: Story = {};
+export const Chef: Story = {};

@@ -13,7 +13,7 @@ const meta = {
       <>
         <Feature
           title="Plug-ins"
-          text="New abilities, commands and model providers. Get one from the Marketplace, npm, Git or a folder."
+          text="New pages, tools and rules for Chef and your agents. Get one from the Marketplace, npm, Git or a folder."
         >
           <ExamplesView>
             <ExampleView name="Web access" detail="Search the web, and read pages and PDFs." />

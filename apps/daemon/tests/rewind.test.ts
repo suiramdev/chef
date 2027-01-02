@@ -13,7 +13,7 @@ import { Effect } from "effect";
 import { attempt, runPromise } from "../src/shared/errors";
 import { externalFlags } from "./node-externals";
 
-test("rewinding a thread truncates its transcript and branches the Pi session at the kept checkpoint", async () => {
+test("rewinding a thread truncates its transcript and branches the Chef session at the kept checkpoint", async () => {
   const execute = promisify(execFile);
 
   await runPromise(

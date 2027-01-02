@@ -1,7 +1,9 @@
+import { dirname, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 
 import type { Database } from "@chef/database";
-import type { ChefDaemon, PluginAccess } from "@usechef/plugin-sdk/daemon";
+import type { AgentTool, ChefDaemon, PluginAccess } from "@usechef/plugin-sdk/daemon";
 import { type PluginData, pluginData } from "@usechef/plugin-sdk/stable";
 import { log } from "evlog";
 
@@ -66,6 +68,8 @@ export class DaemonPart {
 
   private readonly running = new RunningWork();
   private readonly methods = new Map<string, Method>();
+  readonly tools = new Map<string, AgentTool>();
+  readonly skillFolders: string[] = [];
   private readonly backgrounds: Array<() => Promise<void>> = [];
   private readonly disposers: Array<() => unknown> = [];
   private readonly controller = new AbortController();
@@ -138,6 +142,17 @@ export class DaemonPart {
 
       throw new PluginError(`${this.part.name} failed: ${errorMessage(cause)}`, { cause });
     }
+  }
+
+  async runTool(name: string, input: unknown, signal: AbortSignal): Promise<string> {
+    const tool = this.tools.get(name);
+
+    if (!tool) throw new PluginError(`${this.part.name} has no tool named ${name}.`);
+
+    const { until } = this.running.begin();
+    const output = await until((async () => tool.run(input, { signal }))());
+
+    return typeof output === "string" ? output : toJson(output, `What ${name} returned`);
   }
 
   forget(): void {
@@ -238,6 +253,25 @@ export class DaemonPart {
 
         if (this.methods.has(name)) throw new Error(`It has two methods named ${name}.`);
         this.methods.set(name, { access, run });
+      },
+      tool: (tool) => {
+        this.registering("tool");
+
+        if (!/^[a-z][a-z0-9_]{0,63}$/.test(tool.name))
+          throw new Error(
+            `${tool.name} can't name a tool. Use lowercase letters, digits and _, starting with a letter.`,
+          );
+
+        if (this.tools.has(tool.name)) throw new Error(`It has two tools named ${tool.name}.`);
+        this.tools.set(tool.name, tool);
+      },
+      skills: (folder) => {
+        this.registering("skills");
+        this.skillFolders.push(
+          folder instanceof URL || folder.startsWith("file:")
+            ? fileURLToPath(folder)
+            : resolve(dirname(this.part.file), folder),
+        );
       },
       emit: (event, data) => emit(id, event, toJson(data, `The data of ${event}`)),
       background: (run, { everyMs } = {}) => {

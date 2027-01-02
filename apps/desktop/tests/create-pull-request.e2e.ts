@@ -12,7 +12,7 @@ import type { Page } from "playwright";
 
 import { runEffect } from "./effect-runner";
 import { openMissionTool } from "./mission-sidebar";
-import { withPiDesktop } from "./pi-fixture";
+import { withModelDesktop } from "./model-fixture";
 
 const GraphQLRequest = Schema.fromJsonString(
   Schema.Struct({
@@ -142,7 +142,7 @@ test("a Mission creates its branch's GitHub pull request through the real gh, pu
   await runEffect(
     Effect.tryPromise({
       try: () =>
-        withPiDesktop(async (desktop, pi) => {
+        withModelDesktop(async (desktop, fixture) => {
           const engine = path.join(desktop.directory, "engine");
           const published = path.join(desktop.directory, "published.git");
           execFileSync("git", ["init", "--initial-branch=main", engine]);
@@ -174,7 +174,7 @@ test("a Mission creates its branch's GitHub pull request through the real gh, pu
             "github.com:\n  users:\n    ada:\n      oauth_token: gho_fixture\n  oauth_token: gho_fixture\n  user: ada\n";
 
           await writeFile(hosts, signIn);
-          const { window, account } = await pi.launch();
+          const { window, account } = await fixture.launch();
 
           const created = await request(window, {
             type: "create-project",

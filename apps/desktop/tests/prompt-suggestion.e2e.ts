@@ -1,18 +1,18 @@
 import { expect, test } from "@playwright/test";
 
-import { withPiDesktop } from "./pi-fixture";
-import { firstUserText, submit } from "./pi-model-server";
+import { withModelDesktop } from "./model-fixture";
+import { firstUserText, submit } from "./model-server";
 
 test("The composer suggests the next prompt after a reply, Tab fills it in, and Settings turns it off", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     let suggestions = 0;
 
-    pi.server.generate("suggestion", () =>
+    fixture.server.generate("suggestion", () =>
       submit({ prompt: `Run the tests\n for step ${++suggestions}` }),
     );
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     const project = await window.evaluate(() =>
       globalThis.window.chef.request({ type: "create-project", name: "Suggestions", sources: [] }),
@@ -21,7 +21,7 @@ test("The composer suggests the next prompt after a reply, Tab fills it in, and 
     if (project.type !== "project-created") throw new Error("Expected a real Project");
     await window.getByRole("link", { name: "New mission", exact: true }).click();
 
-    await expect(window.getByRole("button", { name: /^Model: Fixture Lab/ })).toBeVisible();
+    await expect(window.getByRole("button", { name: /^Model: OpenCode/ })).toBeVisible();
 
     await window.getByLabel("Prompt", { exact: true }).fill("Fix the login form");
     await window.getByRole("button", { name: "Start mission", exact: true }).click();
@@ -33,7 +33,7 @@ test("The composer suggests the next prompt after a reply, Tab fills it in, and 
 
     await desktop.screenshot(test.info().outputPath("prompt-suggestion.png"));
 
-    const asked = pi.server.requests.find((request) => request.kind === "suggestion")!;
+    const asked = fixture.server.requests.find((request) => request.kind === "suggestion")!;
 
     expect(firstUserText(asked)).toContain('{"role":"user","text":"Fix the login form"}');
     expect(firstUserText(asked)).toContain('{"role":"agent","text":"Fixture streamed reply."}');

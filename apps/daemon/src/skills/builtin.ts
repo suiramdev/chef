@@ -17,12 +17,12 @@ const manageAgents: BuiltinSkill = {
     "Create, edit or delete Chef agents (the bots users mention in chats, with their own instructions, model, skills and MCP servers). Use when the user asks to add, change, rename, configure or remove an agent, or to see which agents exist.",
   content: `# Manage Chef agents
 
-Chef agents are the bots the user mentions in a mission chat (\`@Reviewer\`). Each has a name, a title, a description, its own instructions, a model, an effort, an approval mode, where it is available, which skills it loads and which MCP servers it reaches. Pi is Chef's default agent: it is not one of these agents and can't be changed here.
+Chef agents are the bots the user mentions in a mission chat (\`@Reviewer\`). Each has a name, a title, a description, its own instructions, a model, an effort, an approval mode, where it is available, which skills it loads and which MCP servers it reaches. Chef's default agent is not one of these agents and can't be changed here.
 
 ## Tools
 
 - \`list_agents\`: the active agents with all their settings. Call it before changing anything, so you work from the current names and values.
-- \`create_agent\`: adds an agent. Only \`name\` and \`title\` are required; everything else has a sensible default (Pi's default model, every skill, no MCP server, available everywhere, auto approvals).
+- \`create_agent\`: adds an agent. Only \`name\` and \`title\` are required; everything else has a sensible default (the account's default model, every skill, no MCP server, available everywhere, auto approvals).
 - \`update_agent\`: changes the agent named \`agent\` (its current name, any case). Pass only the fields to change; \`name\` renames it.
 - \`delete_agent\`: deletes the agent named \`agent\`. Its past messages stay in their chats.
 
@@ -33,7 +33,7 @@ Each change asks the user for approval unless their approval mode allows it, and
 - Do only what the user asked. Never delete, rename or change an agent the user didn't ask about.
 - Before deleting, confirm with \`ask_user_question\` which agent goes, unless the user just named it explicitly and asked to delete it.
 - When the request is vague (what the agent is for, how strict it is), ask one short question with \`ask_user_question\` instead of guessing.
-- Pick a short, unique name (one word is best, like \`Reviewer\`), different from every existing agent and from Pi. The title says the role in a few words; the description says in one sentence when to call on the agent.
+- Pick a short, unique name (one word is best, like \`Reviewer\`), different from every existing agent and from Chef, the default agent. The title says the role in a few words; the description says in one sentence when to call on the agent.
 - Write focused instructions: the agent's role, how it works and what it must not do, in a few short paragraphs. Don't repeat Chef's general rules or invent project facts.
 - Leave \`model\` and \`effort\` null unless the user asks for a specific model or effort. Restrict \`skills\` or \`mcpServers\` only when the user asks.
 - Use \`ask\` approvals for agents that should always check with the user before acting, \`auto\` otherwise.

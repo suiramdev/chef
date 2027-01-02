@@ -6,7 +6,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
 import { missionSidebar, openMissionTool } from "./mission-sidebar";
-import { choosePi, withPiDesktop } from "./pi-fixture";
+import { chooseModel, withModelDesktop } from "./model-fixture";
 
 const screenshots = process.env.CHEF_E2E_SCREENSHOT_DIR;
 const long = `error: ${"no jam left on the shelf, ".repeat(8)}end`;
@@ -48,7 +48,7 @@ async function selectOutput(window: Page) {
 
 test("text selected in the terminal goes to the mission's message as one code block, unsent", async () => {
   test.setTimeout(180_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const repository = path.join(desktop.directory, "repository");
     const git = (...args: string[]) => execFileSync("git", ["-C", repository, ...args]);
     await mkdir(repository, { recursive: true });
@@ -69,7 +69,7 @@ test("text selected in the terminal goes to the mission's message as one code bl
       "Fixture",
     );
 
-    const { window } = await pi.launch({ SHELL: "/bin/sh", ENV: "/dev/null" });
+    const { window } = await fixture.launch({ SHELL: "/bin/sh", ENV: "/dev/null" });
 
     await desktop.resize(1440, 900);
     await window.evaluate(
@@ -83,7 +83,7 @@ test("text selected in the terminal goes to the mission's message as one code bl
     );
 
     await window.getByRole("link", { name: "New mission", exact: true }).click();
-    await choosePi(window, window, pi.modelName);
+    await chooseModel(window, window, fixture.modelName);
     await window.getByLabel("Prompt", { exact: true }).fill("Stock the larder");
     await window.getByRole("button", { name: "Start mission", exact: true }).click();
 

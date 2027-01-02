@@ -245,7 +245,7 @@ function InstalledList({
       {user.length > 0 && (
         <EntrySection
           title="From your home folder"
-          description="Found in ~/.agents/skills, ~/.claude/skills and ~/.pi/agent/skills on the computer running Chef. Every project loads them, unless another skill has the same name."
+          description="Found in ~/.agents/skills and ~/.claude/skills on the computer running Chef. Every project loads them, unless another skill has the same name."
           layout="list"
         >
           {user.map((skill) => (

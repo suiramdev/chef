@@ -6,7 +6,7 @@ import type { Command, Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
-import { withPiDesktop } from "./pi-fixture";
+import { withModelDesktop } from "./model-fixture";
 
 const screenshots = process.env.CHEF_E2E_SCREENSHOT_DIR;
 
@@ -33,8 +33,8 @@ const timer = setInterval(() => {
 test("a repository's new worktrees get its files and its setup command, and the mission shows both the output and the failure", async () => {
   test.setTimeout(150_000);
 
-  await withPiDesktop(async (desktop, pi) => {
-    const { window } = await pi.launch();
+  await withModelDesktop(async (desktop, fixture) => {
+    const { window } = await fixture.launch();
     const capture = async (name: string) => {
       if (screenshots) await desktop.screenshot(path.join(screenshots, `${name}.png`));
     };
@@ -128,7 +128,7 @@ test("a repository's new worktrees get its files and its setup command, and the 
 
     await capture("worktree-setup-failed");
 
-    expect(JSON.stringify(pi.server.requests)).toContain("Package sauce was not found");
+    expect(JSON.stringify(fixture.server.requests)).toContain("Package sauce was not found");
 
     await window.evaluate(() => {
       location.hash = "/";

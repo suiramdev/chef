@@ -118,7 +118,7 @@ export function RephraseFormView({
       </SettingsSection>
       <SettingsSection
         title="Model"
-        description="A fast model keeps rephrasing quick. Default follows Pi's default model."
+        description="A fast model keeps rephrasing quick. Default follows the default model."
       >
         <SettingsCard>
           <SettingsRow

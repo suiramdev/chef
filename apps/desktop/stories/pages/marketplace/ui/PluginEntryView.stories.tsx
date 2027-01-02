@@ -15,7 +15,7 @@ const meta = {
   component: PluginEntryView,
   parameters: { layout: "padded" },
   args: {
-    slug: "pi-web-access",
+    slug: "chef-web-access",
     name: "Web access",
     example: false,
     summary: "Lets your agents search and read the web.",
@@ -45,7 +45,7 @@ export const NotInstalled: Story = {
   play: async ({ canvas }) => {
     await expect(canvas.getByRole("link", { name: "Web access" })).toHaveAttribute(
       "href",
-      "/marketplace/plugins/pi-web-access",
+      "/marketplace/plugins/chef-web-access",
     );
 
     await userEvent.click(canvas.getByRole("button", { name: "Install Web access" }));

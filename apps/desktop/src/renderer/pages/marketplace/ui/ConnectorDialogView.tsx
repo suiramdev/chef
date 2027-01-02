@@ -39,7 +39,7 @@ const exposures = [
     value: "codemode",
     label: "Code mode",
     description:
-      "Pi calls these tools from code-mode scripts. They aren't listed to the model, which keeps its context small.",
+      "Agents call these tools from code-mode scripts. They aren't listed to the model, which keeps its context small.",
   },
   {
     value: "deferred",
@@ -49,12 +49,12 @@ const exposures = [
   {
     value: "direct",
     label: "Direct",
-    description: "The model sees every tool from this server, like Pi's built-in tools.",
+    description: "The model sees every tool from this server, like an agent's built-in tools.",
   },
   {
     value: "hidden",
     label: "Hidden",
-    description: "Pi can't use any tool from this server.",
+    description: "Agents can't use any tool from this server.",
   },
 ] as const satisfies ReadonlyArray<{ value: McpExposure; label: string; description: string }>;
 
@@ -154,7 +154,7 @@ export function ConnectorFormView({
             ? marketplace
               ? "Saved values stay hidden. Leave a value blank to keep it. Once you change a Marketplace connector, Chef no longer updates it."
               : "Saved values stay hidden. Leave a value blank to keep it."
-            : "A connector is an MCP server. Pi can use its tools in every project, and tool calls go through your approval settings."}
+            : "A connector is an MCP server. Your agents can use its tools in every project, and tool calls go through your approval settings."}
         </DialogDescription>
       </DialogHeader>
       <FieldGroup>

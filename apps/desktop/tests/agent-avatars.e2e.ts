@@ -1,21 +1,21 @@
 import { expect, test, type Locator } from "@playwright/test";
 
-import { createTeam, withPiDesktop } from "./pi-fixture";
-import { lastUserText, messageText, type PiModelRequest } from "./pi-model-server";
+import { createTeam, withModelDesktop } from "./model-fixture";
+import { lastUserText, messageText, type ModelRequest } from "./model-server";
 
-const speaksAsDev = (request: PiModelRequest) =>
+const speaksAsDev = (request: ModelRequest) =>
   request.kind === "conversation" &&
   request.messages.some((message) => messageText(message).includes("You are Dev, "));
 
 test("an agent's avatar comes alive in the sidebar and on its page, follows what the agent is doing, and holds still under reduced motion", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
-    pi.server.script(
+  await withModelDesktop(async (desktop, fixture) => {
+    fixture.server.script(
       (request) => speaksAsDev(request) && lastUserText(request).includes("fixture:avatar"),
       () => ({ chunks: ["Stirring ", { hold: "stirring" }, "done."] }),
     );
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     await createTeam(window);
 
@@ -55,14 +55,14 @@ test("an agent's avatar comes alive in the sidebar and on its page, follows what
 
     await window.keyboard.type("stir the pot fixture:avatar");
     await window.keyboard.press("Enter");
-    await pi.server.waiting("stirring");
+    await fixture.server.waiting("stirring");
 
     await expect(devRow.locator("[data-mood]")).toHaveAttribute("data-mood", "working");
     await expect(title.locator("[data-mood]")).toHaveAttribute("data-mood", "working");
     await expect(portrait).toHaveAttribute("data-mood", "working");
 
     await desktop.screenshot(test.info().outputPath("agent-avatar-working.png"));
-    pi.server.release("stirring");
+    fixture.server.release("stirring");
 
     await expect(portrait).toHaveAttribute("data-mood", "finished", { timeout: 30_000 });
     await expect(devRow.locator("[data-mood]")).toHaveAttribute("data-mood", "idle");

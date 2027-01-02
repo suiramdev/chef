@@ -27,7 +27,7 @@ export interface SkillLocation {
   marketplaceDirectory: string;
 }
 
-// SAFETY: the skills CLI installs its pi target into <cwd>/.agents/skills and records sources in <cwd>/skills-lock.json when run without --global, so running it from Chef's own folder keeps it out of ~/.agents and every repository.
+// SAFETY: the skills CLI installs its codex target into <cwd>/.agents/skills and records sources in <cwd>/skills-lock.json when run without --global, so running it from Chef's own folder keeps it out of ~/.agents and every repository.
 export const skillLocation = (dataDirectory: string): SkillLocation => {
   const cliDirectory = join(dataDirectory, "skills");
 

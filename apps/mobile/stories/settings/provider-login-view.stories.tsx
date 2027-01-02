@@ -51,7 +51,7 @@ export const NewAccount: Story = {
 
 export const OnlyApiKey: Story = {
   args: {
-    title: "Connect to Groq",
+    title: "Connect to OpenCode",
     action: "Enter API key",
     children: <NewAccountView method="api_key" name="Work" onName={fn()} placeholder="Account 1" />,
   },
@@ -64,15 +64,15 @@ export const ChooseProvider: Story = {
     children: (
       <ProviderSearchView query="" onQuery={fn()}>
         <Row
-          media={<ProviderLogo provider="anthropic" />}
-          title="Anthropic"
+          media={<ProviderLogo provider="claude" />}
+          title="Claude Code"
           detail="1 account"
           trail="forward"
           onPress={fn()}
         />
         <Row
-          media={<ProviderLogo provider="openai" />}
-          title="OpenAI"
+          media={<ProviderLogo provider="codex" />}
+          title="Codex"
           trail="forward"
           onPress={fn()}
         />
@@ -82,7 +82,7 @@ export const ChooseProvider: Story = {
 };
 
 export const SignInAgain: Story = {
-  args: { title: "Sign in to Work", children: <SignInAgainView provider="Anthropic" /> },
+  args: { title: "Sign in to Work", children: <SignInAgainView provider="Claude Code" /> },
 };
 
 export const Failed: Story = {
@@ -94,7 +94,7 @@ export const Failed: Story = {
 
 export const DeviceCode: Story = {
   args: {
-    title: "Connect to GitHub Copilot",
+    title: "Connect to Codex",
     onStart: undefined,
     children: (
       <LoginProgressView

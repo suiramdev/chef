@@ -9,15 +9,15 @@ import {
   skillsInstall,
   skillUsers,
 } from "@chef/client-runtime/marketplace-entries";
-import { packageName } from "@chef/client-runtime/pi-package-name";
+import { packageName } from "@chef/client-runtime/plugin-package-name";
 import { plural } from "@chef/client-runtime/plural";
 import type {
   InstalledPlugin,
   InstalledSkill,
   MarketplaceKind,
   McpServer,
-  PackagePart,
-  PiPackage,
+  PluginPackage,
+  PluginPart,
 } from "@chef/domain";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
@@ -687,25 +687,22 @@ function PluginPage({
   readonly summary?: string;
   readonly about?: string;
   readonly source: string;
-  readonly pkg: PiPackage | null;
+  readonly pkg: PluginPackage | null;
   readonly plugin: InstalledPlugin | null;
-  readonly listed?: ReadonlyArray<PackagePart>;
+  readonly listed?: ReadonlyArray<PluginPart>;
 }) {
   const [installing, setInstalling] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const extensions =
-    market.plugins?.extensions.filter((extension) => pkg && extension.source === pkg.source) ?? [];
-
   const { chefPlugins, safeMode } = market;
   const server = environment.label;
   const allOff = safeMode !== null;
-  const parts = pkg || plugin ? partsOf(plugin, extensions, listed) : (listed ?? []);
+  const parts = pkg || plugin ? partsOf(plugin, listed) : (listed ?? []);
   const problem = plugin && pluginProblem(plugin, allOff);
   const install = () =>
     market.run(
       "install",
-      { type: "install-pi-package", source },
-      "pi-extension-catalog",
+      { type: "install-plugin-package", source },
+      "plugin-catalog",
       chefPlugins ? `${title} is installed` : `${title} is ready`,
     );
 
@@ -766,8 +763,8 @@ function PluginPage({
               onAction={() =>
                 void market.run(
                   "update",
-                  { type: "update-pi-packages", sources: [pkg.source] },
-                  "pi-extension-catalog",
+                  { type: "update-plugin-packages", sources: [pkg.source] },
+                  "plugin-catalog",
                   "Updated",
                 )
               }
@@ -793,22 +790,6 @@ function PluginPage({
             onChange={(enabled) => setEnabled(plugin.id, enabled)}
           />
         ) : null,
-        ...extensions.map((extension) => (
-          <SwitchRow
-            key={extension.path}
-            title={extension.name}
-            detail={chefPlugins ? "Pi extension. New conversations follow this switch" : undefined}
-            value={extension.enabled}
-            disabled={!editable}
-            onChange={(enabled) =>
-              market.run(
-                "toggle",
-                { type: "set-pi-extension-enabled", path: extension.path, enabled },
-                "pi-extension-catalog",
-              )
-            }
-          />
-        )),
       ]}
       source={plugin?.bundled ? undefined : (pkg?.source ?? source)}
       version={pkg?.version ?? plugin?.version}
@@ -816,17 +797,13 @@ function PluginPage({
       parts={
         chefPlugins && parts.length > 0
           ? parts.map((part) => {
-              const { value, detail } = partRow(part, { plugin, extensions, allOff, server });
+              const { value, detail } = partRow(part, { plugin, allOff, server });
 
               return <Row key={part} title={partNames[part]} value={value} detail={detail} />;
             })
           : null
       }
-      access={
-        chefPlugins
-          ? accessNote(parts)
-          : "Plug-ins run with full access on the server. New conversations load them."
-      }
+      access={chefPlugins ? accessNote(parts) : "Plug-ins run with full access on the server."}
       sheets={
         <>
           <InstallPluginView
@@ -842,7 +819,7 @@ function PluginPage({
           <RemoveEntryView
             open={removing}
             title={`Remove ${title}?`}
-            detail={removalText(plugin, extensions)}
+            detail={removalText(plugin)}
             busy={market.pending === "remove"}
             onClose={() => setRemoving(false)}
             onRemove={() =>
@@ -850,8 +827,8 @@ function PluginPage({
               void market
                 .run(
                   "remove",
-                  { type: "remove-pi-package", source: pkg.source },
-                  "pi-extension-catalog",
+                  { type: "remove-plugin-package", source: pkg.source },
+                  "plugin-catalog",
                   `${title} removed`,
                 )
                 .then((done) => done && goBack("/marketplace"))

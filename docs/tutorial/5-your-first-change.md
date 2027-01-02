@@ -76,7 +76,7 @@ To add a command of your own, go through the same six places in the same order. 
 | What needs an approval           | `apps/daemon/src/threads/approvals`                                      |
 | Worktrees and branches           | `apps/daemon/src/missions`                                               |
 | Pull requests and forges         | `apps/daemon/src/forge`                                                  |
-| Models and the agent's tools     | `apps/daemon/src/engines/pi`                                             |
+| Models and the agent's tools     | `apps/daemon/src/engines/adapter`                                        |
 | What is stored                   | `packages/database`                                                      |
 | The phone app                    | `apps/mobile`                                                            |
 | Marketplace agents and skills    | The [chef-catalog](https://github.com/suiramdev/chef-catalog) repository |

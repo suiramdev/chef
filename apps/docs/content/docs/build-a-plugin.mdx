@@ -86,13 +86,12 @@ Save it. Chef loads the new version within a second or two, and the page lists t
 
 A plug-in has one or more of these parts:
 
-| Part                                | What it's for                                                          | File            |
-| ----------------------------------- | ---------------------------------------------------------------------- | --------------- |
-| [Interface](./plugin-interface.mdx) | Pages, tabs, buttons, sections, colors, and changes to what Chef shows | `src/app.tsx`   |
-| [Daemon](./plugin-daemon.mdx)       | Rules, background work and saved data                                  | `src/daemon.ts` |
-| [Pi extension](./plugin-agents.mdx) | Tools, commands, models and skills for agents                          | `src/pi.ts`     |
+| Part                                | What it's for                                                                   | File            |
+| ----------------------------------- | ------------------------------------------------------------------------------- | --------------- |
+| [Interface](./plugin-interface.mdx) | Pages, tabs, buttons, sections, colors, and changes to what Chef shows          | `src/app.tsx`   |
+| [Daemon](./plugin-daemon.mdx)       | Rules, background work, saved data, and [tools for agents](./plugin-agents.mdx) | `src/daemon.ts` |
 
-The daemon is the background program that runs your missions. `npx @usechef/plugin-sdk new hello --part app --part daemon` creates the first two parts.
+The daemon is the background program that runs your missions. `npx @usechef/plugin-sdk new hello --part app --part daemon` creates both.
 
 The `chef` section of `package.json` describes the plug-in:
 

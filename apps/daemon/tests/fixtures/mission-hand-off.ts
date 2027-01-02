@@ -6,13 +6,6 @@ import { setImmediate as nextTick } from "node:timers/promises";
 
 import { type Database, openDatabase } from "@chef/database";
 import type { MessageContext, Mission, ThreadEvent } from "@chef/domain";
-import {
-  type AssistantMessage,
-  type Context,
-  contentText,
-  fauxProvider,
-  fauxToolCall,
-} from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 
 import { Bots } from "../../src/agents/bots";
@@ -23,19 +16,25 @@ import {
   createPantry,
   held,
   isolate,
-  piAccounts,
+  agentAccounts,
   reply,
-  routeScriptedSteps,
+  scriptedAgent,
   said,
   terminal,
   Threads,
   type RunStatus,
-} from "../controlled-pi";
+} from "../controlled-agent";
+import {
+  type AssistantMessage,
+  type ModelContext,
+  contentText,
+  toolCall,
+} from "../fake-agent/model";
 import { starterAgents } from "./starter-agents";
 
 type OwnerChanged = Extract<ThreadEvent, { type: "owner-changed" }>;
 
-const systemOf = (context: Context) => {
+const systemOf = (context: ModelContext) => {
   const sections = new Map<string, string | null>();
 
   for (const message of context.messages)
@@ -45,19 +44,19 @@ const systemOf = (context: Context) => {
   return JSON.stringify([...sections.values()]);
 };
 
-const speakerOf = (context: Context) => {
+const speakerOf = (context: ModelContext) => {
   const system = systemOf(context);
 
   for (const name of ["Lead", "Dev", "Reviewer", "Recruiter"])
     if (system.includes(`You are ${name}, `)) return name;
 
-  return "Pi";
+  return "Chef";
 };
 
-const promptOf = (context: Context) =>
+const promptOf = (context: ModelContext) =>
   said(context.messages.findLast((message) => message.role === "user"));
 
-const lastResult = (context: Context) => {
+const lastResult = (context: ModelContext) => {
   const result = context.messages.findLast((message) => message.role === "toolResult");
 
   assert.ok(result?.role === "toolResult", "the tool answered");
@@ -66,14 +65,17 @@ const lastResult = (context: Context) => {
 };
 
 const handOff = (id: string, args: { mission?: string; agent: string; note: string }) =>
-  act(fauxToolCall("hand_off_mission", args, { id }));
+  act(toolCall("hand_off_mission", args, { id }));
 
 const takeOver = (id: string, args: { mission?: string; note: string }) =>
-  act(fauxToolCall("take_over_mission", args, { id }));
+  act(toolCall("take_over_mission", args, { id }));
 
 const by =
-  (speaker: string, answer: (context: Context) => AssistantMessage | Promise<AssistantMessage>) =>
-  (context: Context) => {
+  (
+    speaker: string,
+    answer: (context: ModelContext) => AssistantMessage | Promise<AssistantMessage>,
+  ) =>
+  (context: ModelContext) => {
     assert.equal(speakerOf(context), speaker, `${speaker} answers this turn`);
 
     return answer(context);
@@ -101,16 +103,10 @@ await runPromise(
         const databasePath = path.join(directory, "chef.sqlite");
         await mkdir(dataDirectory, { mode: 0o700 });
 
-        const faux = fauxProvider({
-          provider: "faux",
-          models: [{ id: "m1" }],
-          tokenSize: { min: 100_000, max: 100_000 },
-        });
-
-        const pi = { provider: faux.provider, ...routeScriptedSteps(faux) };
+        const agent = scriptedAgent();
 
         const session = async (database: Database) => {
-          const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
+          const { accounts, agentAccountId } = await agentAccounts(database, dataDirectory, agent);
           const threads = new Threads(database, dataDirectory, accounts, {
             answered: new Set(["ask-denied", "ask-allowed"]),
           });
@@ -214,7 +210,7 @@ await runPromise(
           const resolve = accounts.resolve.bind(accounts);
           const resolveAccount = {
             fail: () => {
-              accounts.resolve = () => Promise.reject(new Error("Sign in to Pi again."));
+              accounts.resolve = () => Promise.reject(new Error("Sign in to Chef again."));
             },
             before: (work: () => Promise<void>) => {
               accounts.resolve = async (...account) => {
@@ -291,22 +287,22 @@ await runPromise(
             } = await session(database);
 
             {
-              pi.script(
-                by("Pi", () => takeOver("pi-takes", { note: "I'll keep it." })),
-                by("Pi", (context) => {
+              agent.script(
+                by("Chef", () => takeOver("pi-takes", { note: "I'll keep it." })),
+                by("Chef", (context) => {
                   const result = lastResult(context);
 
                   assert.equal(result.isError, true);
                   assert.match(result.text, /Only an agent can take over a mission/);
 
-                  return reply("Pi here.");
+                  return reply("Chef here.");
                 }),
               );
 
               const loose = await start("Sort the shelves.", null);
 
               await runsEnded(loose.id, 1);
-              assert.equal(await ownerOf(loose.id), null, "plain Pi can't take a mission over");
+              assert.equal(await ownerOf(loose.id), null, "plain Chef can't take a mission over");
 
               const before = threads.events.length;
 
@@ -361,7 +357,7 @@ await runPromise(
               await bots.update(reviewer.id, { availability: { type: "everywhere" } });
               assert.equal(await ownerOf(loose.id), dev.id);
 
-              pi.script(by("Dev", () => reply("Dev here.")));
+              agent.script(by("Dev", () => reply("Dev here.")));
               await send(loose, "Who is there?");
               await runsEnded(loose.id, 2);
 
@@ -385,7 +381,7 @@ await runPromise(
                 ]),
               );
 
-              pi.script(by("Pi", () => reply("Pi again.")));
+              agent.script(by("Chef", () => reply("Chef again.")));
               await send(loose, "And now?");
               await runsEnded(loose.id, 3);
               assert.deepEqual(answeredBy(rootRuns(loose.id).at(-1)!), [null]);
@@ -396,7 +392,7 @@ await runPromise(
             let betweenTurns: string | undefined;
 
             {
-              pi.script(
+              agent.script(
                 by("Lead", () => {
                   resolveAccount.before(async () => {
                     betweenTurns = (await missionOf(database, hinge.id)).lastActivityAt;
@@ -493,7 +489,7 @@ await runPromise(
             }
 
             {
-              pi.script(
+              agent.script(
                 by("Reviewer", () =>
                   handOff("reviewer-hands", {
                     mission: hinge.id,
@@ -547,7 +543,7 @@ await runPromise(
               await bots.update(reviewer.id, { approvalMode: "ask" });
 
               const taken = "The user asked me to check the hinge again.";
-              const route = (context: Context) =>
+              const route = (context: ModelContext) =>
                 speakerOf(context) === "Reviewer" &&
                 /You took over this mission/.test(promptOf(context))
                   ? (() => {
@@ -562,7 +558,7 @@ await runPromise(
                     })()
                   : by("Reviewer", () => reply("I took it over."))(context);
 
-              pi.script(
+              agent.script(
                 by("Reviewer", () =>
                   takeOver("ask-denied", { mission: hinge.id, note: "Not this time." }),
                 ),
@@ -625,7 +621,7 @@ await runPromise(
               const gate = Promise.withResolvers<void>();
               const reached = Promise.withResolvers<void>();
 
-              pi.script(
+              agent.script(
                 by("Dev", async () => {
                   reached.resolve();
                   await gate.promise;
@@ -658,7 +654,7 @@ await runPromise(
                 "the running turn finishes as Dev",
               );
 
-              pi.script(by("Reviewer", () => reply("Reviewer here.")));
+              agent.script(by("Reviewer", () => reply("Reviewer here.")));
               await send(shelf, "Who has the shelf now?");
               await runsEnded(shelf.id, 2);
               assert.equal(rootRuns(shelf.id).length, 2);
@@ -668,7 +664,7 @@ await runPromise(
             }
 
             {
-              pi.script(
+              agent.script(
                 by("Lead", () => {
                   resolveAccount.fail();
 
@@ -683,7 +679,7 @@ await runPromise(
               assert.deepEqual(threads.outcomes(stalled.id), ["completed", "failed"]);
               assert.equal(
                 (await threads.ended(stalled.id, lastEnd(stalled.id))).message,
-                "Dev couldn't start after the hand-off: Sign in to Pi again.",
+                "Dev couldn't start after the hand-off: Sign in to Chef again.",
               );
 
               assert.notEqual(
@@ -702,14 +698,14 @@ await runPromise(
               ];
 
               const ask = (id: string) =>
-                act(fauxToolCall("ask_mentioned_agent", { agent: "Reviewer" }, { id }));
+                act(toolCall("ask_mentioned_agent", { agent: "Reviewer" }, { id }));
 
               const reportsOf = async (missionId: string) =>
                 (await database.undeliveredReports({ wakes: false }))
                   .filter((report) => report.missionId === missionId)
                   .map(({ kind, detail }) => ({ kind, detail }));
 
-              pi.script(by("Dev", () => reply("Lock fitted.")));
+              agent.script(by("Dev", () => reply("Lock fitted.")));
 
               const lock = await start("Fit the lock.", dev.id);
 
@@ -718,7 +714,7 @@ await runPromise(
               let asked: string | undefined;
               let waiting: string | undefined;
 
-              const answers = (context: Context) => {
+              const answers = (context: ModelContext) => {
                 if (speakerOf(context) === "Reviewer") {
                   resolveAccount.before(async () => {
                     waiting = (await missionOf(database, lock.id)).lastActivityAt;
@@ -735,7 +731,7 @@ await runPromise(
                 return reply("Asked Reviewer.");
               };
 
-              pi.script(
+              agent.script(
                 by("Dev", async () => {
                   asked = (await missionOf(database, lock.id)).lastActivityAt;
 
@@ -764,13 +760,13 @@ await runPromise(
 
               while ((await reportsOf(lock.id))[0]?.detail !== "Screw tightened.") await nextTick();
 
-              const stalls = (context: Context) => {
+              const stalls = (context: ModelContext) => {
                 if (speakerOf(context) === "Reviewer") resolveAccount.fail();
 
                 return reply("Fine by me.");
               };
 
-              pi.script(
+              agent.script(
                 by("Dev", () => ask("ask-stalls")),
                 stalls,
                 stalls,
@@ -788,7 +784,7 @@ await runPromise(
 
               assert.equal(
                 (await threads.ended(lock.id, lastEnd(lock.id))).message,
-                "Dev couldn't continue after Reviewer's answer: Sign in to Pi again.",
+                "Dev couldn't continue after Reviewer's answer: Sign in to Chef again.",
               );
 
               assert.notEqual(
@@ -803,11 +799,11 @@ await runPromise(
             {
               const hold = held();
 
-              pi.script(hold.step);
+              agent.script(hold.step);
               restarted = await start("Sort the labels.", lead.id);
               await hold.reached;
 
-              pi.script(
+              agent.script(
                 by("Lead", () =>
                   handOff("lead-restart", {
                     mission: restarted!.id,
@@ -838,7 +834,7 @@ await runPromise(
               assert.deepEqual(await database.pendingHandOffs(), [restarted.id]);
             }
 
-            assert.equal(pi.unanswered(), 0);
+            assert.equal(agent.unanswered(), 0);
             assert.deepEqual(threads.failures, []);
             await threads.manager.close();
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
@@ -857,7 +853,7 @@ await runPromise(
 
             const { threads, runsEnded, rootRuns, answeredBy } = await session(database);
 
-            pi.script(
+            agent.script(
               by("Dev", (context) => {
                 assert.match(promptOf(context), /Lead handed this mission to you/);
                 assert.ok(promptOf(context).includes("Pick up the labels."));
@@ -875,7 +871,7 @@ await runPromise(
             ]);
 
             assert.deepEqual(await database.pendingHandOffs(), []);
-            assert.equal(pi.unanswered(), 0);
+            assert.equal(agent.unanswered(), 0);
             assert.deepEqual(threads.failures, []);
             await threads.manager.close();
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),

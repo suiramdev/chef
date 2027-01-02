@@ -23,7 +23,7 @@ This page covers running the daemon by itself as a server, and adding that serve
 | `linux-arm64`  | Linux on ARM64 with glibc 2.31 or later                                              |
 | `darwin-arm64` | macOS on Apple silicon                                                               |
 
-The tarball contains its own Node.js runtime, so the host doesn't need Node. The daemon still needs the tools it drives: `git`, plus `gh` for GitHub pull requests. Install and sign in to them as the user that runs the daemon. `chef-daemon doctor` tells you what is missing.
+The tarball contains its own Node.js runtime, so the host doesn't need Node. The daemon still needs the tools it drives: `git`, at least one coding CLI to run the agents (`claude`, `codex`, `opencode` or `agy`), plus `gh` for GitHub pull requests. Install and sign in to them as the user that runs the daemon. `chef-daemon doctor` tells you what is missing.
 
 ## Install
 
@@ -153,6 +153,8 @@ volumes:
   chef-home:
 ```
 
+The image has no coding CLI. Install one in the container as the user `chef`, in `/home/chef/.local/bin` for example, so that it stays in the `chef-home` volume with its sign-in.
+
 Docker's restart policy supervises the daemon, so `install-service` isn't used in a container. Sign in to `gh` once with `docker exec -it chef-daemon gh auth login`; the sign-in lives in the `chef-home` volume. Use `docker exec chef-daemon chef-daemon status` and `docker exec chef-daemon chef-daemon doctor` to check it. To update, pull or build the new image and recreate the container; the volumes keep the data.
 
 ## Reach it from other machines
@@ -241,15 +243,18 @@ In the desktop app, open **Settings > Connections > Add server** and paste the l
 
 Set these in the environment, or in `~/.config/chef/daemon.env` for the service and in the `env_file` for Docker.
 
-| Variable                      | Meaning                                                                                                                                   |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `CHEF_DATA_DIR`               | Data directory: database, socket, lock and secrets key. Default `~/.chef`.                                                                |
-| `CHEF_PROJECTS_DIR`           | Where projects are cloned. Default `~/.chef/projects`.                                                                                    |
-| `CHEF_DAEMON_TCP`             | `host:port` of the HTTP and WebSocket listener for remote clients. Off by default.                                                        |
-| `CHEF_DAEMON_TOKEN`           | Static bearer token for remote clients, at least 32 characters.                                                                           |
-| `CHEF_DAEMON_TOKEN_SCOPES`    | Comma-separated scopes of that token: `read`, `operate`, `git`, `terminal`, `admin`. Default `read,operate`.                              |
-| `CHEF_DAEMON_ALLOWED_ORIGINS` | Comma-separated browser origins allowed besides the daemon's own.                                                                         |
-| `CHEF_GOOGLE_CLIENT_ID`       | OAuth client for the Google AI Ultra plan sign-in, with `CHEF_GOOGLE_CLIENT_SECRET`. Can also be set when building. Default: Pi's client. |
+| Variable                      | Meaning                                                                                                      |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `CHEF_DATA_DIR`               | Data directory: database, socket, lock and secrets key. Default `~/.chef`.                                   |
+| `CHEF_PROJECTS_DIR`           | Where projects are cloned. Default `~/.chef/projects`.                                                       |
+| `CHEF_DAEMON_TCP`             | `host:port` of the HTTP and WebSocket listener for remote clients. Off by default.                           |
+| `CHEF_DAEMON_TOKEN`           | Static bearer token for remote clients, at least 32 characters.                                              |
+| `CHEF_DAEMON_TOKEN_SCOPES`    | Comma-separated scopes of that token: `read`, `operate`, `git`, `terminal`, `admin`. Default `read,operate`. |
+| `CHEF_DAEMON_ALLOWED_ORIGINS` | Comma-separated browser origins allowed besides the daemon's own.                                            |
+| `CHEF_CLAUDE_PATH`            | Path of the `claude` command. By default, Chef looks for it on the `PATH` and in the usual install folders.  |
+| `CHEF_CODEX_PATH`             | The same for `codex`.                                                                                        |
+| `CHEF_OPENCODE_PATH`          | The same for `opencode`.                                                                                     |
+| `CHEF_ANTIGRAVITY_PATH`       | The same for `agy`.                                                                                          |
 
 ## Build the artifacts
 

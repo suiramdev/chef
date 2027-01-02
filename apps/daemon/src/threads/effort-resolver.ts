@@ -6,15 +6,10 @@ import {
   type EffortDirection,
   type RunUsage,
 } from "@chef/domain";
-import type {
-  ClassifierApi,
-  ClassifierContext,
-  ClassifierModel,
-  ClassifierResult,
-  Usage,
-} from "@earendil-works/pi-ai";
 import { Schema } from "effect";
 import { log } from "evlog";
+
+import type { Judgement, JudgeQuestion } from "../engines/adapter/judge";
 
 const isEffortLevel = Schema.is(EffortLevel);
 
@@ -53,17 +48,9 @@ export interface ResolvedEffort {
   readonly usage: RunUsage | null;
 }
 
-// SAFETY: the pieces of a Pi account runtime the resolver needs, named structurally so a real PiAccountRuntime satisfies it and a test can stand one in without the SDK.
-export interface ClassifierRuntime {
-  modelEffortLevels(provider: string, id: string): Promise<readonly EffortLevel[]>;
-  availableClassifier(): Promise<ClassifierModel<ClassifierApi> | undefined>;
-  models(): Promise<{
-    classify(
-      model: ClassifierModel<ClassifierApi>,
-      context: ClassifierContext,
-      options?: { signal?: AbortSignal },
-    ): Promise<ClassifierResult>;
-  }>;
+export interface EffortJudge {
+  readonly modelEffortLevels: (model: string) => Promise<readonly EffortLevel[]>;
+  readonly judge: (question: JudgeQuestion, signal: AbortSignal) => Promise<Judgement>;
 }
 
 export const unresolved: ResolvedEffort = { level: undefined, usage: null };
@@ -76,15 +63,6 @@ export function isLowSignal(prompt: string): boolean {
   const text = prompt.trim();
 
   return text.length === 0 || (text.length <= 24 && acknowledgement.test(text));
-}
-
-// SAFETY: Pi addresses a chat model as `<provider>/<model>`; the provider is the first segment and the id is the rest, which may itself contain slashes.
-function splitModel(id: string): { provider: string; model: string } | null {
-  const slash = id.indexOf("/");
-
-  if (slash <= 0 || slash >= id.length - 1) return null;
-
-  return { provider: id.slice(0, slash), model: id.slice(slash + 1) };
 }
 
 // SAFETY: Auto may offer only the band [autoEffortFloor, ceiling] of the tiers a model exposes, ascending. Flooring is skipped when it would empty the set (every tier is below the floor), so a model without low still has something to pick.
@@ -113,45 +91,33 @@ function clampToOffered(offered: readonly EffortLevel[], chosen: EffortLevel): E
 }
 
 export async function autoEffortBand(options: {
-  pi: Pick<ClassifierRuntime, "modelEffortLevels">;
+  runtime: Pick<EffortJudge, "modelEffortLevels">;
   model: string | null;
   ceiling: EffortLevel;
 }): Promise<EffortLevel[]> {
-  const parts = options.model === null ? null : splitModel(options.model);
+  if (options.model === null) return [];
 
-  if (!parts) return [];
-
-  const advertised = (await options.pi.modelEffortLevels(parts.provider, parts.model)).filter(
-    isEffortLevel,
-  );
+  const advertised = await options.runtime.modelEffortLevels(options.model);
 
   return offeredLevels(advertised, options.ceiling);
 }
 
-function toRunUsage(model: string, usage: Usage | undefined): RunUsage | null {
-  if (!usage) return null;
+// SAFETY: resolves an Auto effort selection to a concrete level by asking a small model of the same agent to score the task, within the provider's ceiling and Auto's floor. It never throws: a missing model, no eligible levels, a low-signal prompt, no small model, or a failed judgement all resolve to `level: undefined` so the caller can fall back. It skips the call when one or zero tiers are eligible, and reports classifier usage whenever a call runs so the internal cost stays auditable.
+const progressState = (progress: TurnProgress) => ({
+  reason: progress.reason,
+  steer: progress.steer?.slice(0, 2000) ?? null,
+  agentRequest: progress.agentRequest && {
+    direction: progress.agentRequest.direction,
+    reason: progress.agentRequest.reason.slice(0, 2000),
+  },
+  toolCalls: progress.toolCalls,
+  consecutiveFailures: progress.consecutiveFailures,
+  failedTools: progress.failedToolNames,
+  currentEffort: progress.current,
+});
 
-  return {
-    complete: true,
-    costUsd: usage.cost.total,
-    durationMs: 0,
-    apiDurationMs: 0,
-    models: [
-      {
-        model,
-        costUsd: usage.cost.total,
-        inputTokens: usage.input,
-        outputTokens: usage.output,
-        cacheReadTokens: usage.cacheRead,
-        cacheWriteTokens: usage.cacheWrite,
-      },
-    ],
-  };
-}
-
-// SAFETY: resolves an Auto effort selection to a concrete level by asking the account's classifier model to score the task, within the provider's ceiling and Auto's floor. It never throws: a missing model, no eligible levels, a low-signal prompt, no classifier model, or a failed classification all resolve to `level: undefined` so the caller can fall back. It skips the call when one or zero tiers are eligible, and reports classifier usage whenever a call runs so the internal cost stays auditable.
 export async function resolveAutoEffort(options: {
-  pi: ClassifierRuntime;
+  runtime: EffortJudge;
   model: string | null;
   prompt: string;
   ceiling: EffortLevel;
@@ -159,80 +125,39 @@ export async function resolveAutoEffort(options: {
   progress?: TurnProgress;
   offered?: readonly EffortLevel[];
 }): Promise<ResolvedEffort> {
-  const { pi, model, prompt, ceiling, signal, progress } = options;
+  const { runtime, model, prompt, ceiling, signal, progress } = options;
 
   if (model === null || (progress === undefined && isLowSignal(prompt))) return unresolved;
-  const parts = splitModel(model);
 
-  if (!parts) return unresolved;
-
-  const offered = options.offered ?? (await autoEffortBand({ pi, model, ceiling }));
+  const offered = options.offered ?? (await autoEffortBand({ runtime, model, ceiling }));
 
   if (offered.length === 0) return unresolved;
   if (offered.length === 1) return { level: offered[0], usage: null };
 
-  const classifier = await pi.availableClassifier();
-
-  if (!classifier) return unresolved;
-  const classifierId = `${classifier.provider}/${classifier.id}`;
-
-  const state: ClassifierContext["state"] = {
-    task: prompt.slice(0, 4000),
+  const question: JudgeQuestion = {
     model,
-    provider: parts.provider,
-  };
-
-  if (progress)
-    state.progress = {
-      reason: progress.reason,
-      steer: progress.steer?.slice(0, 2000) ?? null,
-      agentRequest: progress.agentRequest && {
-        direction: progress.agentRequest.direction,
-        reason: progress.agentRequest.reason.slice(0, 2000),
-      },
-      toolCalls: progress.toolCalls,
-      consecutiveFailures: progress.consecutiveFailures,
-      failedTools: progress.failedToolNames,
-      currentEffort: progress.current,
-    };
-
-  const context: ClassifierContext = {
-    state,
-    questions: {
-      effort: {
-        type: "choice",
-        instructions: progress ? `${instructions}${progressInstructions}` : instructions,
-        criteria: Object.fromEntries(offered.map((level) => [level, effortCriteria[level]])),
-      },
+    instructions: progress ? `${instructions}${progressInstructions}` : instructions,
+    criteria: Object.fromEntries(offered.map((level) => [level, effortCriteria[level]])),
+    state: {
+      task: prompt.slice(0, 4000),
+      model,
+      ...(progress ? { progress: progressState(progress) } : undefined),
     },
   };
 
-  const runtime = await pi.models();
-  const result = await runtime.classify(classifier, context, { signal });
-  const usage = toRunUsage(classifierId, result.usage);
+  const { choice, usage } = await runtime
+    .judge(question, signal)
+    .catch((cause: unknown): Judgement => {
+      log.warn({ action: "auto_effort_unresolved", model, error: String(cause) });
 
-  if (result.stopReason !== "stop") {
-    log.warn({
-      action: "auto_effort_unresolved",
-      model,
-      classifier: classifierId,
-      reason: result.stopReason,
-      message: result.errorMessage,
+      return { choice: undefined, usage: null };
     });
 
-    return { level: undefined, usage };
-  }
-
-  const answer = result.answers.effort;
-  const chosen =
-    answer?.type === "choice" && isEffortLevel(answer.choice) ? answer.choice : undefined;
-
-  const level = chosen ? clampToOffered(offered, chosen) : undefined;
+  const level = isEffortLevel(choice) ? clampToOffered(offered, choice) : undefined;
 
   log.info({
     action: "auto_effort_resolved",
     model,
-    classifier: classifierId,
     ceiling,
     offered,
     effort: level ?? null,

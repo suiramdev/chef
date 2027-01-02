@@ -23,4 +23,4 @@ The app's data holds your conversations, your settings, the worktrees of your mi
 - Voice models come from Hugging Face and GitHub. When you [search for one](./missions.mdx#use-a-model-from-hugging-face), Chef sends your search to Hugging Face.
 - Chef checks GitHub for updates, and downloads the Marketplace from the internet.
 
-Chef keeps provider credentials and the [secrets you give agents](./agents.mdx#give-an-agent-a-password-or-an-api-key) encrypted in its own database. For GitHub and the other forges, it uses the sign-in of their command line tools and doesn't store a token.
+Chef keeps your API keys and the [secrets you give agents](./agents.mdx#give-an-agent-a-password-or-an-api-key) encrypted in its own database. When you sign in to Claude Code or Codex, the CLI keeps the sign-in itself. For GitHub and the other forges, it uses the sign-in of their command line tools and doesn't store a token.

@@ -11,6 +11,7 @@ import Sqlite from "better-sqlite3";
 import { Effect } from "effect";
 
 import { attempt, runPromise } from "../../src/shared/errors";
+import { restoreVersion31 } from "./version-31";
 
 // SAFETY: the layout older Chef versions stored with each Mission; only seeded legacy databases carry it.
 const legacyLayout =
@@ -265,7 +266,7 @@ async function legacyProof(directory: string) {
       (mission) => mission.id === seeded.terminalMissionId,
     );
 
-    const pi = initial.agentAccounts.find((account) => account.harnessId === "pi");
+    const pi = initial.agentAccounts.find((account) => account.harnessId === "chef");
 
     if (!original || !terminalMission || !pi)
       throw new Error("Expected migrated fixture identities");
@@ -276,7 +277,7 @@ async function legacyProof(directory: string) {
       agentAccountId: randomUUID(),
     });
 
-    await database.updateMission({ ...terminalMission, harnessId: "pi", agentAccountId: pi.id });
+    await database.updateMission({ ...terminalMission, harnessId: "chef", agentAccountId: pi.id });
 
     const afterUpdate = await database.snapshot();
     const reservations = await Promise.allSettled([
@@ -288,7 +289,7 @@ async function legacyProof(directory: string) {
         noContext,
       ),
       database.beginThreadRun(
-        { ...terminalMission, harnessId: "pi", agentAccountId: pi.id },
+        { ...terminalMission, harnessId: "chef", agentAccountId: pi.id },
         randomUUID(),
         "A terminal Mission must not become a thread",
         false,
@@ -329,7 +330,7 @@ async function legacyProof(directory: string) {
                 () =>
                   raw
                     .prepare(
-                      "INSERT INTO agent_accounts (id, harness_id, name) VALUES (?, 'pi', 'Second Pi')",
+                      "INSERT INTO agent_accounts (id, harness_id, name) VALUES (?, 'chef', 'Second Chef')",
                     )
                     .run(randomUUID()),
                 "SQLITE_CONSTRAINT_UNIQUE",
@@ -390,7 +391,7 @@ async function activationProof() {
       const seeded = await seedLegacy(filename, path.join(directory, "workspace"));
       database = await openDatabase(filename);
       const legacy = await database.snapshot();
-      const pi = legacy.agentAccounts.find((account) => account.harnessId === "pi");
+      const pi = legacy.agentAccounts.find((account) => account.harnessId === "chef");
 
       assert.ok(pi, "the migration seeds the Pi account");
       const legacyHistory = await database.threadReplay(seeded.threadMissionId, 0);
@@ -404,6 +405,7 @@ async function activationProof() {
           Effect.sync(() => new Sqlite(filename)),
           (raw) =>
             Effect.sync(() => {
+              restoreVersion31(raw);
               raw.exec(`
                 ALTER TABLE agent_accounts ADD COLUMN config_directory TEXT;
                 DROP INDEX agent_accounts_default;
@@ -423,7 +425,7 @@ async function activationProof() {
         projectId: seeded.projectId,
         name: "Activation reservation",
         mode: "checkout",
-        harnessId: "pi",
+        harnessId: "chef",
         agentAccountId: pi.id,
         model: null,
         effort: null,

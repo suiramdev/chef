@@ -136,7 +136,7 @@ export function SafeModeNoticeView({
           ? "Chef didn’t finish starting with your plug-ins, so their interfaces are off. Turn off the one you suspect, then leave safe mode."
           : !daemonOff
             ? "Plug-ins are off in the interface. Another device turned them back on in Chef’s local service."
-            : "Plug-ins are off, in the interface and in Chef’s local service. Pi extensions still load in conversations."}
+            : "Plug-ins are off, in the interface and in Chef’s local service."}
         <div className="mt-2">
           <Button type="button" variant="outline" size="sm" onClick={onLeave}>
             Leave safe mode

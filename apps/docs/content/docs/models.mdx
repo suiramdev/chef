@@ -1,39 +1,46 @@
 ---
 title: Models
-description: Connect your providers and decide what happens when a quota runs out.
+description: Connect your coding CLIs and decide what happens when a quota runs out.
 ---
+
+## Install a coding CLI
+
+Chef has no model of its own. It runs the coding CLIs installed on the same computer, and lists their models:
+
+| CLI                                                  | Sign in        | API key                                          |
+| ---------------------------------------------------- | -------------- | ------------------------------------------------ |
+| [Claude Code](https://code.claude.com/docs/en/setup) | From Chef      | Anthropic                                        |
+| [Codex](https://developers.openai.com/codex/cli)     | From Chef      | OpenAI                                           |
+| [OpenCode](https://opencode.ai/docs)                 | In OpenCode    | OpenRouter, Anthropic, OpenAI, Google and others |
+| [Antigravity](https://antigravity.google/download)   | In Antigravity | No                                               |
+
+Chef finds them on your `PATH` and in their usual install folders. To use another copy, set `CHEF_CLAUDE_PATH`, `CHEF_CODEX_PATH`, `CHEF_OPENCODE_PATH` or `CHEF_ANTIGRAVITY_PATH` to its full path before you start Chef.
 
 ## Add an account
 
-In **Settings > Models**, click **Add account** and choose a provider. Some let you sign in, others need an API key, and some accept both. You can add several accounts for the same provider.
+If you are already signed in to Claude Code or Codex, Chef uses that account. To add one, open **Settings > Models**, click **Add account** and choose the CLI. Signing in opens the CLI's own sign-in, which keeps it. Chef encrypts the API keys you enter.
 
-[Plug-ins](./marketplace.mdx#plug-ins) can add more providers.
+You can add several accounts for Claude Code and Codex. Each one has its own folder, apart from the CLI you use outside Chef.
 
-## Use a Claude or Google AI plan
-
-Install a bridge plug-in from **Marketplace > Plug-ins**. It runs the provider's own command on your computer, with its own sign-in:
-
-- [`chef-claude-bridge`](https://github.com/suiramdev/chef-catalog/tree/main/extensions/chef-claude-bridge) runs `claude`. Anthropic [sets conditions](https://code.claude.com/docs/en/legal-and-compliance) on using Claude Code in other products and hasn't approved this bridge, so check them first.
-- [`chef-antigravity-bridge`](https://github.com/suiramdev/chef-catalog/tree/main/extensions/chef-antigravity-bridge) runs `agy`. Google [explicitly allows](https://antigravity.google/docs/faq) other apps to run its command this way.
-
-<Callout type="warn" title="Avoid signing in to these plans directly">
-  Chef can also sign in to Antigravity or an Anthropic plan itself, but that breaks the provider's
-  terms of service, and they may suspend your access. API keys aren't affected.
+<Callout type="info" title="Your plan's terms still apply">
+  Google [explicitly allows](https://antigravity.google/docs/faq) other apps to run its command this
+  way. Anthropic [sets conditions](https://code.claude.com/docs/en/legal-and-compliance) on using
+  Claude Code in other products and hasn't approved Chef, so check them first.
 </Callout>
 
 ## Put your models in order
 
-The first model in **Model order** starts new conversations. The others are fallbacks. Within a provider, Chef uses your accounts from top to bottom.
+The first model in **Model order** starts new conversations. The others are fallbacks. Within a CLI, Chef uses your accounts from top to bottom.
 
 These switches decide **what happens when a quota runs out**. All three are on by default:
 
-- **Switch to the next account**: keeps the same model on your next account with that provider.
+- **Switch to the next account**: keeps the same model on your next account for that CLI.
 - **Then switch to the next model**: moves down the model order. When it is off, the conversation waits for a quota to reset.
 - **Keep accounts billed per use for last**: uses your plans first, and asks before it spends on a key billed per use.
 
 ## Auto effort
 
-With **Auto**, a classifier model reads each request and decides how much thinking it needs. It is available on the first model in your order, once one of your providers has a classifier model. **Auto effort limit** sets the highest level it can choose.
+With **Auto**, a small model of the same CLI, such as Claude Haiku, reads each request and decides how much thinking it needs. **Auto effort limit** sets the highest level it can choose.
 
 ## Exploration model
 

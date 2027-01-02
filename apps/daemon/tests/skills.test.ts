@@ -123,7 +123,7 @@ test("local skills are created, edited and deleted in Chef's skills directory", 
   expect(await calls()).toEqual([]);
 });
 
-test("skills.sh skills install for Pi into Chef's skills directory, never the home folder", async () => {
+test("skills.sh skills install into Chef's skills directory, never the home folder", async () => {
   await installSkills(location(), "acme/kitchen-skills@knife-work", signal);
   await installSkills(location(), "acme/recipes", signal);
 
@@ -189,18 +189,18 @@ test("skills.sh skills install for Pi into Chef's skills directory, never the ho
   expect(await calls()).toEqual([
     {
       command: "add",
-      args: ["acme/kitchen-skills@knife-work", "--agent", "pi", "--yes"],
+      args: ["acme/kitchen-skills@knife-work", "--agent", "codex", "--yes"],
       cwd,
       stdin: false,
     },
-    { command: "add", args: ["acme/recipes", "--agent", "pi", "--yes"], cwd, stdin: false },
+    { command: "add", args: ["acme/recipes", "--agent", "codex", "--yes"], cwd, stdin: false },
     {
       command: "update",
       args: ["knife-work", "recipes", "--project", "--yes"],
       cwd,
       stdin: false,
     },
-    { command: "remove", args: ["recipes", "--agent", "pi", "--yes"], cwd, stdin: false },
+    { command: "remove", args: ["recipes", "--agent", "codex", "--yes"], cwd, stdin: false },
   ]);
 
   expect(await readdir(home)).toEqual([]);

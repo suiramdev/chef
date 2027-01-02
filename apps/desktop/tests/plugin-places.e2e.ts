@@ -4,7 +4,7 @@ import path from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import { openInstalled, withDesktop } from "./desktop-fixture";
-import { createTeam, withPiDesktop } from "./pi-fixture";
+import { createTeam, withModelDesktop } from "./model-fixture";
 import { captureThemes, goTo, install, request, startMission, writePlugin } from "./plugin-fixture";
 import { type Server, standaloneServer, startRemoteMission } from "./server-fixture";
 
@@ -105,15 +105,15 @@ const names = (items: Locator) =>
 
 test("two plug-ins add to menus, rows, the sidebar and Settings the same way everywhere, in the user's order", async () => {
   test.setTimeout(300_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const directory = path.join(desktop.directory, "kitchen");
-    const kitchen = await standaloneServer(directory, pi.server);
+    const kitchen = await standaloneServer(directory, fixture.server);
 
     const use = async () => {
       await kitchen.start();
       await startRemoteMission(kitchen, "Kitchen soup", "Make a soup.");
 
-      const { window } = await pi.launch();
+      const { window } = await fixture.launch();
       const main = window.getByRole("navigation", { name: "Main", exact: true });
 
       await window.emulateMedia({ reducedMotion: "reduce" });
@@ -429,8 +429,8 @@ export default (chef) => {
 
 test("a plug-in that throws in each place leaves Chef working, and its next build shows", async () => {
   test.setTimeout(180_000);
-  await withPiDesktop(async (desktop, pi) => {
-    const { window } = await pi.launch();
+  await withModelDesktop(async (desktop, fixture) => {
+    const { window } = await fixture.launch();
     const main = window.getByRole("navigation", { name: "Main", exact: true });
     const row = main.getByRole("link", { name: "Fried rice", exact: true });
     const oven = main.getByRole("group", { name: "Oven", exact: true });

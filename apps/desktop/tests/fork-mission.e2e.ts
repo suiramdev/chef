@@ -1,12 +1,12 @@
 import { expect, test } from "@playwright/test";
 
-import { choosePi, withPiDesktop } from "./pi-fixture";
-import { messageText } from "./pi-model-server";
+import { chooseModel, withModelDesktop } from "./model-fixture";
+import { messageText } from "./model-server";
 
 test("forking a mission from a response opens a new mission with the conversation up to it", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
-    const { window } = await pi.launch();
+  await withModelDesktop(async (desktop, fixture) => {
+    const { window } = await fixture.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     const project = await window.evaluate(() =>
@@ -15,7 +15,7 @@ test("forking a mission from a response opens a new mission with the conversatio
 
     if (project.type !== "project-created") throw new Error("Expected a real Project");
     await window.getByRole("link", { name: "New mission", exact: true }).click();
-    await choosePi(window);
+    await chooseModel(window);
     await window.getByLabel("Prompt", { exact: true }).fill("Where is the flour?");
     await window.getByRole("button", { name: "Start mission", exact: true }).click();
     const complete = window.getByRole("status").filter({ hasText: /^Response complete$/ });
@@ -67,7 +67,7 @@ test("forking a mission from a response opens a new mission with the conversatio
 
     await desktop.screenshot(test.info().outputPath("forked-mission.png"));
 
-    const before = pi.server.conversationRequests().length;
+    const before = fixture.server.conversationRequests().length;
 
     await composer.fill("And the salt?");
     await window.getByRole("button", { name: "Send message", exact: true }).click();
@@ -75,7 +75,7 @@ test("forking a mission from a response opens a new mission with the conversatio
     await expect(responses).toHaveCount(2);
     await expect(complete).toBeVisible();
 
-    const said = (pi.server.conversationRequests().slice(before)[0]?.messages ?? []).flatMap(
+    const said = (fixture.server.conversationRequests().slice(before)[0]?.messages ?? []).flatMap(
       (message) => (message.role === "user" ? [messageText(message)] : []),
     );
 

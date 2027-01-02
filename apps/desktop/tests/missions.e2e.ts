@@ -38,7 +38,7 @@ import {
   subagentPanel,
   subagentPrompt,
 } from "./mission-sidebar";
-import { fixtureGenerations, fixtureReply, piAccount, withPiDesktop } from "./pi-fixture";
+import { fixtureGenerations, fixtureReply, chefAccount, withModelDesktop } from "./model-fixture";
 import {
   failAfterPartial,
   failBeforeStream,
@@ -48,12 +48,12 @@ import {
   messageText,
   stepOf,
   systemText,
-  type PiMatch,
-  type PiModelRequest,
-  type PiModelServer,
-  type PiScript,
-  type PiTurn,
-} from "./pi-model-server";
+  type ModelMatch,
+  type ModelRequest,
+  type ModelServer,
+  type ModelScript,
+  type ModelTurn,
+} from "./model-server";
 
 function git(repository: string, ...args: string[]) {
   return execFileSync("git", ["-C", repository, ...args], {
@@ -192,7 +192,7 @@ async function decideApproval(window: Page, missionId: string, decision: "allow"
 
 const directoryProbe = "pwd -P; git rev-parse --show-toplevel";
 
-function probeDirectory(server: PiModelServer, match: PiMatch) {
+function probeDirectory(server: ModelServer, match: ModelMatch) {
   const probe = server.script(match, (turn, step) =>
     [{ toolCall: { name: "bash", arguments: { command: directoryProbe } } }, fixtureReply(turn)].at(
       step,
@@ -205,7 +205,7 @@ function probeDirectory(server: PiModelServer, match: PiMatch) {
       .map((turn) => lastToolResult(turn)?.trim().split("\n"));
 }
 
-function approvalScript(command: string): PiScript {
+function approvalScript(command: string): ModelScript {
   return (turn, step) =>
     [
       { toolCall: { name: "bash", arguments: { command } } },
@@ -217,7 +217,7 @@ function approvalScript(command: string): PiScript {
     ].at(step);
 }
 
-function subagentsScript(server: PiModelServer, match: PiMatch, tasks: readonly string[]) {
+function subagentsScript(server: ModelServer, match: ModelMatch, tasks: readonly string[]) {
   return server.script(match, (turn, step) =>
     [
       {
@@ -248,7 +248,7 @@ async function start(
   repositoryIds: string[],
   mode: "worktree" | "checkout" = "worktree",
 ) {
-  const account = await piAccount(window);
+  const account = await chefAccount(window);
 
   const names = repositoryIds.map(
     (id) => `@${selected.repositories.find((repository) => repository.id === id)!.name}`,
@@ -425,7 +425,7 @@ const gate = ${JSON.stringify(gate)};
 
 test("Mission header shows the mission's name with no conversation picker and identifies only its actual workspaces, never its Project as a branch", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
-  await withPiDesktop(async (desktop) => {
+  await withModelDesktop(async (desktop) => {
     const bin = await isolatedBin(desktop.directory);
     await symlink(
       execFileSync("which", ["git"], { encoding: "utf8" }).trim(),
@@ -519,11 +519,11 @@ test("Mission header shows the mission's name with no conversation picker and id
 
 test("a Mission has one conversation, whose thread is the Mission, and it survives closing, reopening and a restart", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
-    const userTexts = (request: PiModelRequest) =>
+  await withModelDesktop(async (desktop, fixture) => {
+    const userTexts = (request: ModelRequest) =>
       request.messages.filter((message) => message.role === "user").map(messageText);
 
-    pi.server.script(
+    fixture.server.script(
       (request) =>
         request.kind === "conversation" &&
         /Remember marker: \w+|Repeat marker/.test(userTexts(request).at(-1) ?? ""),
@@ -586,7 +586,7 @@ test("a Mission has one conversation, whose thread is the Mission, and it surviv
 });
 
 test("reopening a closed Mission tab shows the Thread history it already read without restoring it again", async () => {
-  await withPiDesktop(async (desktop) => {
+  await withModelDesktop(async (desktop) => {
     const window = await desktop.launch();
     const selected = await project(window, []);
     const first = await start(window, selected, "First mission marker", []);
@@ -649,7 +649,7 @@ test("reopening a closed Mission tab shows the Thread history it already read wi
 
 test("Mission changes read external edits from the selected workspace and never retain another Mission's diff", async () => {
   test.setTimeout(180_000);
-  await withPiDesktop(async (desktop) => {
+  await withModelDesktop(async (desktop) => {
     const repositories = ["frontend", "backend"].map((name) => path.join(desktop.directory, name));
 
     for (const repository of repositories)
@@ -1704,7 +1704,7 @@ test("Mission changes read external edits from the selected workspace and never 
 for (const repositoryCount of [1, 2]) {
   test(`thread Missions expose terminal opening with ${repositoryCount} prepared workspaces`, async () => {
     test.skip(process.platform === "win32", "Uses a real POSIX shell");
-    await withPiDesktop(async (desktop) => {
+    await withModelDesktop(async (desktop) => {
       const repositories = Array.from({ length: repositoryCount }, (_, index) =>
         path.join(desktop.directory, `terminal-repository-${index}`),
       );
@@ -1900,7 +1900,7 @@ for (const repositoryCount of [1, 2]) {
 }
 
 test("controlled CLI: multiple mentions acquire distinct real worktrees, preserve dirty original checkouts and resume the same thread", async () => {
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const unrelated = spawn("/bin/sleep", ["3600"], { detached: true, stdio: "ignore" });
     const unrelatedExit = once(unrelated, "exit");
     const unrelatedPid = unrelated.pid;
@@ -1938,7 +1938,7 @@ test("controlled CLI: multiple mentions acquire distinct real worktrees, preserv
 
           const mission = await finished(window, missionId);
 
-          expect(mission.harnessId).toBe("pi");
+          expect(mission.harnessId).toBe("chef");
           expect(mission.name).toBe("Fixture conversation");
           expect(mission.workspaces).toHaveLength(2);
           expect(new Set(mission.workspaces.map((workspace) => workspace.workspacePath)).size).toBe(
@@ -2008,7 +2008,7 @@ test("controlled CLI: multiple mentions acquire distinct real worktrees, preserv
           }
 
           const before = await events(window, missionId);
-          const probe = pi.server.script("Continue the same thread", (_request, step) =>
+          const probe = fixture.server.script("Continue the same thread", (_request, step) =>
             [
               {
                 toolCall: {
@@ -2068,7 +2068,7 @@ test("controlled CLI: multiple mentions acquire distinct real worktrees, preserv
 
           expect(transcript.slice(0, before.length)).toEqual(before);
 
-          const turns = pi.server.conversationRequests();
+          const turns = fixture.server.conversationRequests();
 
           expect(turns).toHaveLength(1 + probe.requests.length);
           expect(probe.requests).toHaveLength(5);
@@ -2147,7 +2147,7 @@ test("controlled CLI: multiple mentions acquire distinct real worktrees, preserv
 
 test("controlled CLI: a new worktree starts from the base branch chosen under the composer", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
-  await withPiDesktop(async (desktop) => {
+  await withModelDesktop(async (desktop) => {
     const repository = path.join(desktop.directory, "engine");
 
     await commitFixture(repository);
@@ -2194,7 +2194,7 @@ test("controlled CLI: a new worktree starts from the base branch chosen under th
 
 test("controlled CLI: a thread opens an existing branch in its own worktree", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
-  await withPiDesktop(async (desktop) => {
+  await withModelDesktop(async (desktop) => {
     const repository = path.join(desktop.directory, "engine");
 
     await commitFixture(repository);
@@ -2270,7 +2270,7 @@ test("controlled CLI: a thread opens an existing branch in its own worktree", as
 
 test("controlled CLI: branch pickers list origin's branches that were never checked out", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
-  await withPiDesktop(async (desktop) => {
+  await withModelDesktop(async (desktop) => {
     const repository = path.join(desktop.directory, "engine");
     const remote = path.join(desktop.directory, "engine-remote.git");
     const teammate = path.join(desktop.directory, "teammate");
@@ -2331,7 +2331,7 @@ test("controlled CLI: branch pickers list origin's branches that were never chec
 
 test("controlled CLI: branch pickers answer from local refs while origin is still fetching", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
-  await withPiDesktop(async (desktop) => {
+  await withModelDesktop(async (desktop) => {
     const repository = path.join(desktop.directory, "engine");
     const remote = path.join(desktop.directory, "engine-remote.git");
     const slowUploadPack = path.join(desktop.directory, "slow-upload-pack");
@@ -2367,7 +2367,7 @@ test("controlled CLI: branch pickers answer from local refs while origin is stil
 
 test("controlled CLI: a new worktree starts from main even when the checkout is on another branch", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
-  await withPiDesktop(async (desktop) => {
+  await withModelDesktop(async (desktop) => {
     const repository = path.join(desktop.directory, "engine");
 
     await commitFixture(repository);
@@ -2401,7 +2401,7 @@ test("controlled CLI: a new worktree starts from main even when the checkout is 
 
 test("controlled CLI: a Project's base branch is where new worktrees start", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
-  await withPiDesktop(async (desktop) => {
+  await withModelDesktop(async (desktop) => {
     const repository = path.join(desktop.directory, "engine");
 
     await commitFixture(repository);
@@ -2459,7 +2459,7 @@ test("controlled CLI: a Project's base branch is where new worktrees start", asy
 
 test("controlled CLI: without a Project base branch, new worktrees start from origin's default branch", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
-  await withPiDesktop(async (desktop) => {
+  await withModelDesktop(async (desktop) => {
     const repository = path.join(desktop.directory, "engine");
 
     await commitFixture(repository);
@@ -2496,7 +2496,7 @@ test("controlled CLI: without a Project base branch, new worktrees start from or
 
 test("controlled CLI: a Mission groups its worktrees in one folder named after each Repository", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
-  await withPiDesktop(async (desktop) => {
+  await withModelDesktop(async (desktop) => {
     const repositories = ["first", "second"].map((parent) =>
       path.join(desktop.directory, parent, "engine"),
     );
@@ -2527,11 +2527,11 @@ test("controlled CLI: a Mission groups its worktrees in one folder named after e
 });
 
 test("controlled CLI: unmentioned threads prepare every Project repository and empty Projects provision none", async () => {
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const repository = path.join(desktop.directory, "unused");
     await commitFixture(repository);
     const window = await desktop.launch();
-    const probed = probeDirectory(pi.server, "Discuss the product");
+    const probed = probeDirectory(fixture.server, "Discuss the product");
 
     const populated = await project(window, [repository]);
     const general = await start(window, populated, "Discuss the product", [], "worktree");
@@ -2559,16 +2559,16 @@ test("controlled CLI: unmentioned threads prepare every Project repository and e
 });
 
 test("controlled CLI: the Mission title arrives in the background while the response streams", async () => {
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const failing = "Plan the launch without a title";
     const titleFailure = failBeforeStream("Title service unavailable for this prompt.");
-    pi.server.generate("title", (turn) =>
+    fixture.server.generate("title", (turn) =>
       turn.messages.some((message) => messageText(message).includes(failing))
         ? titleFailure.turn
         : { ...fixtureGenerations.title(turn), chunks: [{ hold: "title" }] },
     );
 
-    pi.server.script("Plan the launch", () => ({
+    fixture.server.script("Plan the launch", () => ({
       chunks: ["Fixture streamed ", { hold: "reply" }, "reply."],
     }));
 
@@ -2577,7 +2577,7 @@ test("controlled CLI: the Mission title arrives in the background while the resp
     const selected = await project(window, []);
     const missionId = await start(window, selected, "Plan the launch", []);
 
-    await pi.server.waiting("title");
+    await fixture.server.waiting("title");
 
     await expect
       .poll(
@@ -2598,7 +2598,7 @@ test("controlled CLI: the Mission title arrives in the background while the resp
         ?.status,
     ).toBe("running");
 
-    pi.server.release("title");
+    fixture.server.release("title");
 
     await expect
       .poll(
@@ -2611,7 +2611,7 @@ test("controlled CLI: the Mission title arrives in the background while the resp
         ?.status,
     ).toBe("running");
 
-    pi.server.release("reply");
+    fixture.server.release("reply");
 
     expect((await finished(window, missionId)).name).toBe("Fixture conversation");
 
@@ -2620,7 +2620,7 @@ test("controlled CLI: the Mission title arrives in the background while the resp
     expect((await finished(window, failedTitle)).name).toBe("New mission");
     await expect
       .poll(() =>
-        pi.server.requests
+        fixture.server.requests
           .filter(
             (turn) =>
               turn.kind === "title" &&
@@ -2638,10 +2638,10 @@ test("controlled CLI: the Mission title arrives in the background while the resp
 });
 
 test("controlled CLI: a single-workspace thread runs its harness in that worktree, including after a restart", async () => {
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const repository = path.join(desktop.directory, "engine");
     await commitFixture(repository);
-    const probed = probeDirectory(pi.server, (turn) => turn.kind === "conversation");
+    const probed = probeDirectory(fixture.server, (turn) => turn.kind === "conversation");
     let window = await desktop.launch();
     const selected = await project(window, [repository]);
     const missionId = await start(window, selected, "Work in @engine", [
@@ -2671,7 +2671,7 @@ test("controlled CLI: a single-workspace thread runs its harness in that worktre
     await decideApproval(window, missionId, "allow");
     await finished(window, missionId);
 
-    const turns = pi.server.conversationRequests().filter((turn) => stepOf(turn) === 0);
+    const turns = fixture.server.conversationRequests().filter((turn) => stepOf(turn) === 0);
 
     expect(turns).toHaveLength(2);
     expect(turns.map(isResumed)).toEqual([false, true]);
@@ -2683,7 +2683,7 @@ test("controlled CLI: a single-workspace thread runs its harness in that worktre
 });
 
 test("controlled CLI: a failed second worktree rolls back every newly owned Git resource", async () => {
-  await withPiDesktop(async (desktop) => {
+  await withModelDesktop(async (desktop) => {
     const first = path.join(desktop.directory, "first");
     const second = path.join(desktop.directory, "second");
     await commitFixture(first);
@@ -2738,7 +2738,7 @@ test("controlled CLI: a failed second worktree rolls back every newly owned Git 
 });
 
 test("controlled CLI: checkout threads preserve dirty/unborn/detached checkouts and distinct thread identities", async () => {
-  await withPiDesktop(async (desktop) => {
+  await withModelDesktop(async (desktop) => {
     const repository = path.join(desktop.directory, "checkout");
     const unborn = path.join(desktop.directory, "unborn");
     await commitFixture(repository);
@@ -2795,8 +2795,8 @@ test("controlled CLI: checkout threads preserve dirty/unborn/detached checkouts 
 });
 
 test("controlled CLI: approvals bind to their run, single-flight is enforced, and restart interrupts pending execution", async () => {
-  await withPiDesktop(async (desktop, pi) => {
-    pi.server.script("fixture:approval", approvalScript("printf controlled-fixture"));
+  await withModelDesktop(async (desktop, fixture) => {
+    fixture.server.script("fixture:approval", approvalScript("printf controlled-fixture"));
     let window = await desktop.launch();
     const selected = await project(window, []);
     const id = await start(window, selected, "fixture:approval", []);
@@ -2927,7 +2927,7 @@ test("controlled CLI: approvals bind to their run, single-flight is enforced, an
 
 test("controlled CLI: sub-agents of a mission that asks wait for approval of every command, a denied command never runs, and too many sub-agents never start", async () => {
   test.skip(process.platform === "win32", "Uses POSIX controlled child processes");
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const repository = path.join(desktop.directory, "engine");
     await commitFixture(repository);
     const window = await desktop.launch();
@@ -2941,7 +2941,7 @@ test("controlled CLI: sub-agents of a mission that asks wait for approval of eve
     const command = (file: string) => `printf ran > ${JSON.stringify(file)}`;
     const written = (file: string) => readFile(file, "utf8").catch(() => null);
 
-    const parent = pi.server.script("Start the sub-agents", (turn, step) =>
+    const parent = fixture.server.script("Start the sub-agents", (turn, step) =>
       [
         {
           toolCall: {
@@ -2960,7 +2960,7 @@ test("controlled CLI: sub-agents of a mission that asks wait for approval of eve
     );
 
     const scripts = children.map(({ task, file }) =>
-      pi.server.script(subagentPrompt(task), approvalScript(command(file))),
+      fixture.server.script(subagentPrompt(task), approvalScript(command(file))),
     );
 
     const missionId = await start(window, selected, "Start the sub-agents", [
@@ -3030,14 +3030,16 @@ test("controlled CLI: sub-agents of a mission that asks wait for approval of eve
     }
 
     expect(lastToolResult(parent.requests.find((turn) => stepOf(turn) === 1)!)).toContain(
-      "expected at most 4 items",
+      "a list of 1 to 4 items",
     );
 
     const answers = lastToolResult(parent.requests.find((turn) => stepOf(turn) === 2)!);
 
     expect(answers).toContain("Fixture approval allowed.");
     expect(answers).toContain("Fixture approval denied.");
-    expect(pi.server.requests.filter((turn) => firstUserText(turn).includes("Crowd"))).toEqual([]);
+    expect(fixture.server.requests.filter((turn) => firstUserText(turn).includes("Crowd"))).toEqual(
+      [],
+    );
 
     for (const { requests } of scripts) {
       const [first] = requests;
@@ -3065,7 +3067,7 @@ test("controlled CLI: sub-agents of a mission that asks wait for approval of eve
 
 test("controlled CLI: stopping a parent stops its sub-agents and every process they own, with final statuses visible in the tree", async () => {
   test.skip(process.platform === "win32", "Uses POSIX controlled child processes");
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const repository = path.join(desktop.directory, "engine");
     await commitFixture(repository);
     const window = await desktop.launch();
@@ -3076,10 +3078,10 @@ test("controlled CLI: stopping a parent stops its sub-agents and every process t
       path.join(desktop.directory, `stuck-child-${index}.pid`),
     );
 
-    subagentsScript(pi.server, "Start two stuck children", tasks);
+    subagentsScript(fixture.server, "Start two stuck children", tasks);
 
     for (const [index, task] of tasks.entries())
-      pi.server.script(subagentPrompt(task), (_turn, step) =>
+      fixture.server.script(subagentPrompt(task), (_turn, step) =>
         step === 0 ? stuckShell(pidFiles[index]!, "Child working until stopped.") : undefined,
       );
 
@@ -3102,7 +3104,7 @@ test("controlled CLI: stopping a parent stops its sub-agents and every process t
     await expect(rows).toHaveCount(2);
     await expect(rows.filter({ hasText: "In progress" })).toHaveCount(2);
 
-    for (const row of await rows.all()) await expectSubagentShows(row, "Using bash");
+    for (const row of await rows.all()) await expectSubagentShows(row, "Using Bash");
 
     await window.getByRole("button", { name: "Stop agent", exact: true }).click();
 
@@ -3134,14 +3136,14 @@ test("controlled CLI: stopping a parent stops its sub-agents and every process t
 
     await expect(window.getByRole("status").filter({ hasText: /^Agent stopped$/ })).toBeVisible();
 
-    for (const row of await rows.all()) await expectSubagentShows(row, "Used bash");
+    for (const row of await rows.all()) await expectSubagentShows(row, "Used Bash");
 
     await window.reload();
     await openSubagents(window);
 
     await expect(rows.filter({ hasText: "Stopped" })).toHaveCount(2);
 
-    for (const row of await rows.all()) await expectSubagentShows(row, "Used bash");
+    for (const row of await rows.all()) await expectSubagentShows(row, "Used Bash");
 
     await request(window, {
       type: "send-message",
@@ -3159,7 +3161,7 @@ test("controlled CLI: stopping a parent stops its sub-agents and every process t
 
 test("controlled CLI: a child crashing while its tree stops never keeps its siblings, their processes or any Run alive", async () => {
   test.skip(process.platform === "win32", "Uses POSIX controlled child processes");
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const repository = path.join(desktop.directory, "engine");
     await commitFixture(repository);
     const window = await desktop.launch();
@@ -3172,17 +3174,17 @@ test("controlled CLI: a child crashing while its tree stops never keeps its sibl
       "Controlled child crash during the stop.",
     );
 
-    subagentsScript(pi.server, "Start a sibling and a crashing child", tasks);
-    pi.server.script(subagentPrompt(tasks[0]), (_turn, step) =>
+    subagentsScript(fixture.server, "Start a sibling and a crashing child", tasks);
+    fixture.server.script(subagentPrompt(tasks[0]), (_turn, step) =>
       step === 0 ? stuckShell(pidFile, "Child working until stopped.") : undefined,
     );
 
-    const crashing = pi.server.script(subagentPrompt(tasks[1]), (_turn, step) =>
+    const crashing = fixture.server.script(subagentPrompt(tasks[1]), (_turn, step) =>
       step === 0 ? crash.turn : undefined,
     );
 
-    subagentsScript(pi.server, "Start a fresh child", ["A fresh child"]);
-    pi.server.script(subagentPrompt("A fresh child"), approvalScript("printf fresh"));
+    subagentsScript(fixture.server, "Start a fresh child", ["A fresh child"]);
+    fixture.server.script(subagentPrompt("A fresh child"), approvalScript("printf fresh"));
 
     const missionId = await start(window, selected, "Start a sibling and a crashing child", [
       selected.repositories[0]!.id,
@@ -3194,8 +3196,8 @@ test("controlled CLI: a child crashing while its tree stops never keeps its sibl
 
     expect(tree.size).toBeGreaterThanOrEqual(2);
 
-    await pi.server.waiting("crash");
-    pi.server.release("crash");
+    await fixture.server.waiting("crash");
+    fixture.server.release("crash");
 
     expect(await request(window, { type: "cancel-run", missionId })).toMatchObject({
       type: "thread-ack",
@@ -3298,7 +3300,7 @@ async function approveAll(window: Page, missionId: string, count: number) {
     .toBe(count);
 }
 
-function stuckShell(pidFile: string, text: string): PiTurn {
+function stuckShell(pidFile: string, text: string): ModelTurn {
   return {
     text,
     toolCall: {
@@ -3364,12 +3366,12 @@ function survivors(tree: ReadonlyMap<number, string>): number[] {
 
 test("controlled CLI: a Run tree keeps working with the window closed, and reopening shows its history then its live events without a gap or duplicate", async () => {
   test.skip(process.platform === "win32", "Uses POSIX controlled child processes");
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const repository = path.join(desktop.directory, "engine");
     await commitFixture(repository);
     const task = "Gated child";
-    subagentsScript(pi.server, "Start the gated child", [task]);
-    const gated = pi.server.script(subagentPrompt(task), (_turn, step) =>
+    subagentsScript(fixture.server, "Start the gated child", [task]);
+    const gated = fixture.server.script(subagentPrompt(task), (_turn, step) =>
       step === 0
         ? {
             chunks: [
@@ -3400,11 +3402,11 @@ test("controlled CLI: a Run tree keeps working with the window closed, and reope
 
     await expectSubagentShows(row, "before-close");
 
-    await pi.server.waiting("closed");
+    await fixture.server.waiting("closed");
     const [childTurn] = gated.requests;
 
     await desktop.close();
-    pi.server.release("closed");
+    fixture.server.release("closed");
 
     const recordedWhileClosed = () =>
       Number(
@@ -3444,7 +3446,7 @@ test("controlled CLI: a Run tree keeps working with the window closed, and reope
 
     expect(childTurn!.aborted).toBe(false);
 
-    pi.server.release("reopened");
+    fixture.server.release("reopened");
 
     await expect(row.filter({ hasText: "Completed" })).toBeVisible();
 
@@ -3484,13 +3486,13 @@ test("controlled CLI: a Run tree keeps working with the window closed, and reope
 for (const stop of ["SIGTERM", "SIGKILL"] as const) {
   test(`controlled CLI: after a daemon ${stop}, a reopened Run tree shows its stopped Runs as interrupted, never as running`, async () => {
     test.skip(process.platform === "win32", "Uses POSIX controlled child processes");
-    await withPiDesktop(async (desktop, pi) => {
+    await withModelDesktop(async (desktop, fixture) => {
       const repository = path.join(desktop.directory, "engine");
       await commitFixture(repository);
       const task = "Stuck child";
       const pidFile = path.join(desktop.directory, "stuck-child.pid");
-      subagentsScript(pi.server, "Start the stuck child", [task]);
-      pi.server.script(subagentPrompt(task), (_turn, step) =>
+      subagentsScript(fixture.server, "Start the stuck child", [task]);
+      fixture.server.script(subagentPrompt(task), (_turn, step) =>
         step === 0 ? stuckShell(pidFile, "Child working until stopped.") : undefined,
       );
 
@@ -3633,15 +3635,15 @@ for (const stop of ["SIGTERM", "SIGKILL"] as const) {
 
 test("controlled CLI: actual process-tree cancellation and bounded durable replay preserve partial output", async () => {
   test.skip(process.platform === "win32", "Uses POSIX controlled child processes");
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const pidFile = path.join(desktop.directory, "waiting-shell.pid");
     const eventsFile = path.join(desktop.directory, "many-events.txt");
     await writeFile(eventsFile, "Many events fixture\n");
-    const waiting = pi.server.script("Wait for cancellation", (_turn, step) =>
+    const waiting = fixture.server.script("Wait for cancellation", (_turn, step) =>
       step === 0 ? stuckShell(pidFile, "Fixture waiting for cancellation.") : undefined,
     );
 
-    const manyEvents: PiTurn[] = [
+    const manyEvents: ModelTurn[] = [
       ...Array.from({ length: 150 }, (_, index) => ({
         text: `chunk-${index} `,
         toolCall: { name: "read", arguments: { path: eventsFile } },
@@ -3649,7 +3651,7 @@ test("controlled CLI: actual process-tree cancellation and bounded durable repla
       { text: "Fixture long event stream" },
     ];
 
-    pi.server.script("Stream many events", (_turn, step) => manyEvents[step]);
+    fixture.server.script("Stream many events", (_turn, step) => manyEvents[step]);
     const window = await desktop.launch();
 
     const selected = await project(window, []);
@@ -3836,7 +3838,7 @@ test("released historical Mission migration preserves Project, route, Session id
 
 test("New Mission onboarding and restored empty Mission offer real recovery destinations", async () => {
   test.skip(process.platform === "win32", "Uses the isolated POSIX controlled native CLI");
-  await withPiDesktop(async (desktop) => {
+  await withModelDesktop(async (desktop) => {
     const bin = await isolatedBin(desktop.directory);
     await symlink(
       execFileSync("which", ["git"], { encoding: "utf8" }).trim(),
@@ -4060,7 +4062,7 @@ test("New Mission onboarding and restored empty Mission offer real recovery dest
 
 test("Mission Refresh preserves Git inspection errors but uses only global Reconnect when an in-flight inspection disconnects", async () => {
   test.skip(process.platform === "win32", "Uses the isolated POSIX controlled native CLI");
-  await withPiDesktop(async (desktop) => {
+  await withModelDesktop(async (desktop) => {
     const repository = path.join(desktop.directory, "refresh-recovery");
     await commitFixture(repository);
     const movedRepository = `${repository}-moved`;
@@ -4198,7 +4200,7 @@ test("Mission Refresh preserves Git inspection errors but uses only global Recon
 });
 
 test("sidebar Missions show last activity and unread state, rename from the context menu, and archive to Settings until restored", async () => {
-  await withPiDesktop(async (desktop) => {
+  await withModelDesktop(async (desktop) => {
     const window = await desktop.launch();
 
     const empty = await project(window, []);
@@ -4305,7 +4307,7 @@ test("sidebar Missions show last activity and unread state, rename from the cont
 });
 
 test("the configured modifier+click archives without confirmation while a plain click still asks", async () => {
-  await withPiDesktop(async (desktop) => {
+  await withModelDesktop(async (desktop) => {
     const window = await desktop.launch();
     const mac = process.platform === "darwin";
 
@@ -4435,7 +4437,7 @@ test("the configured modifier+click archives without confirmation while a plain 
 
 test("controlled CLI: Prune deletes only missions archived longer ago than the chosen hours, with their worktrees", async () => {
   test.skip(process.platform === "win32", "Uses an isolated POSIX controlled CLI");
-  await withPiDesktop(async (desktop) => {
+  await withModelDesktop(async (desktop) => {
     const repository = path.join(desktop.directory, "kitchen");
     await commitFixture(repository);
     let window = await desktop.launch();
@@ -4524,7 +4526,7 @@ test("controlled CLI: Prune deletes only missions archived longer ago than the c
 });
 
 test("Archived missions: select several missions and restore them together", async () => {
-  await withPiDesktop(async (desktop) => {
+  await withModelDesktop(async (desktop) => {
     const window = await desktop.launch();
 
     const empty = await project(window, []);
@@ -4590,7 +4592,7 @@ test("Archived missions: select several missions and restore them together", asy
 
 test("the sidebar's Archived section starts collapsed, scrolls, opens missions read-only, and unarchives or deletes them", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop) => {
+  await withModelDesktop(async (desktop) => {
     const window = await desktop.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
@@ -4749,7 +4751,7 @@ test("the sidebar's Archived section starts collapsed, scrolls, opens missions r
 });
 
 test("right-clicking an archived mission in the sidebar or Settings opens a menu that restores or deletes it", async () => {
-  await withPiDesktop(async (desktop) => {
+  await withModelDesktop(async (desktop) => {
     const window = await desktop.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
@@ -4823,7 +4825,7 @@ test("right-clicking an archived mission in the sidebar or Settings opens a menu
 });
 
 test("controlled CLI: Archived missions deletes the selected missions with their worktrees and keeps running ones", async () => {
-  await withPiDesktop(async (desktop) => {
+  await withModelDesktop(async (desktop) => {
     const repository = path.join(desktop.directory, "kitchen");
     await commitFixture(repository);
     const window = await desktop.launch();
@@ -4919,7 +4921,7 @@ test("controlled CLI: Archived missions deletes the selected missions with their
 });
 
 test("Git panel stages, discards, commits, publishes and pulls a Mission workspace", async () => {
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const repository = path.join(desktop.directory, "app");
     const remote = path.join(desktop.directory, "app-remote.git");
 
@@ -4987,7 +4989,7 @@ test("Git panel stages, discards, commits, publishes and pulls a Mission workspa
     const message = changes.getByRole("textbox", { name: "Commit message", exact: true });
     const generate = changes.getByRole("button", { name: "Generate commit message", exact: true });
     const commitPrompts = () =>
-      pi.server.requests
+      fixture.server.requests
         .filter((turn) => turn.kind === "commit-message")
         .map((turn) => firstUserText(turn));
 
@@ -5069,7 +5071,7 @@ test("Git panel stages, discards, commits, publishes and pulls a Mission workspa
 });
 
 test("an archived Mission is deleted permanently from Settings after confirmation", async () => {
-  await withPiDesktop(async (desktop) => {
+  await withModelDesktop(async (desktop) => {
     const window = await desktop.launch();
 
     const empty = await project(window, []);
@@ -5121,7 +5123,7 @@ test("an archived Mission is deleted permanently from Settings after confirmatio
 });
 
 test("a sidebar Mission is deleted permanently from its context menu and leaves its page", async () => {
-  await withPiDesktop(async (desktop) => {
+  await withModelDesktop(async (desktop) => {
     const window = await desktop.launch();
 
     const empty = await project(window, []);
@@ -5250,7 +5252,7 @@ async function deleteSidebarMission(window: Page, name: string) {
 }
 
 test("deleting a sidebar Mission hides it before the delete-mission reply arrives", async () => {
-  await withPiDesktop(async (desktop) => {
+  await withModelDesktop(async (desktop) => {
     const window = await desktop.launch();
 
     const empty = await project(window, []);
@@ -5294,7 +5296,7 @@ test("deleting a sidebar Mission hides it before the delete-mission reply arrive
 });
 
 test("deleting three Missions in quick succession hides all three right away and keeps them hidden", async () => {
-  await withPiDesktop(async (desktop) => {
+  await withModelDesktop(async (desktop) => {
     const window = await desktop.launch();
 
     const empty = await project(window, []);
@@ -5370,7 +5372,7 @@ test("deleting three Missions in quick succession hides all three right away and
 });
 
 test("a failed deletion brings the Mission back and shows the error toast without restoring other pending deletions", async () => {
-  await withPiDesktop(async (desktop) => {
+  await withModelDesktop(async (desktop) => {
     const window = await desktop.launch();
 
     const empty = await project(window, []);
@@ -5422,7 +5424,7 @@ test("a failed deletion brings the Mission back and shows the error toast withou
 });
 
 test("sidebar Mission rows keep hover actions clear of their title and hide a collapsed Project's count", async () => {
-  await withPiDesktop(async (desktop) => {
+  await withModelDesktop(async (desktop) => {
     const window = await desktop.launch();
 
     const empty = await project(window, []);

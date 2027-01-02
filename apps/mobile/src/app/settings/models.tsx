@@ -9,6 +9,7 @@ import {
   routeOf,
 } from "@chef/client-runtime/model-accounts";
 import { plural } from "@chef/client-runtime/plural";
+import { isInstalled } from "@chef/client-runtime/provider-setup";
 import {
   type AgentAccountSettings,
   defaultAutoEffortCeiling,
@@ -246,6 +247,7 @@ function Models({
                 : []),
             ],
       )}
+      noAgent={remote.value !== undefined && !providers.some(isInstalled)}
       onAddAccount={() => setLogin({ kind: "add" })}
       policies={policies.map((policy) => (
         <PolicyRowView
@@ -404,7 +406,9 @@ function Models({
                   media: <ProviderLogo provider={providerIdOf(model.id)} />,
                 })),
             ]}
-            empty={catalog.error ?? "No models. Add an account first."}
+            empty={
+              catalog.error ?? "No models. Sign in to Claude Code, Codex or another agent first."
+            }
             onClose={() => setPicking(null)}
             onPick={(id) => {
               setPicking(null);

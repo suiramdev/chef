@@ -5,7 +5,7 @@ import { expect, test } from "@playwright/test";
 import { Schema } from "effect";
 
 import { startMcpOAuthServer } from "./mcp-oauth-server";
-import { withPiDesktop } from "./pi-fixture";
+import { withModelDesktop } from "./model-fixture";
 
 const decodeAddress = Schema.decodeUnknownSync(Schema.Struct({ port: Schema.Number }));
 
@@ -56,13 +56,13 @@ test("a connected service follows the hosted catalog, waits for consent before a
     connector("context7", "Context7", before.openUrl, false),
   ]);
 
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const environment = {
       CHEF_CONNECTOR_CATALOG_URL: catalog.url,
       CHEF_CONNECTOR_CATALOG_INTERVAL_MS: "200",
     };
 
-    const { window } = await pi.launch(environment);
+    const { window } = await fixture.launch(environment);
     const shot = (name: string) => desktop.screenshot(test.info().outputPath(`${name}.png`));
     const page = window.getByRole("tabpanel", { name: "Marketplace" });
     const nav = window.getByRole("navigation", { name: "Marketplace", exact: true });
@@ -157,7 +157,7 @@ test("a connected service follows the hosted catalog, waits for consent before a
       connector("notion", "Notion", before.protectedUrl, true),
     ]);
 
-    const reopened = (await pi.launch(environment)).window;
+    const reopened = (await fixture.launch(environment)).window;
 
     await reopened.evaluate(() => {
       location.hash = "/marketplace/connectors?view=installed";

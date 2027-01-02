@@ -67,7 +67,7 @@ export function cookAssistantAccount(
       : accounts.find((account) => account.id === bot.agentAccountId)
     : undefined;
 
-  return preferred ?? accounts.find((account) => account.harnessId === "pi") ?? null;
+  return preferred ?? accounts.find((account) => account.harnessId === "chef") ?? null;
 }
 
 const ProposedSheet = Schema.Struct({

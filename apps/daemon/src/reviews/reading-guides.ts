@@ -504,7 +504,7 @@ export class ReadingGuides {
     return runAgent({
       ...request,
       harnessId: agent.account.harnessId,
-      pi: agent.pi,
+      runtime: agent.runtime,
       environment: agent.environment,
       model: writer.model ?? agent.defaultModel,
       effort: writer.effort ?? (writer.model === null ? agent.defaultEffort : null),

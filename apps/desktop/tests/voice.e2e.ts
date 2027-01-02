@@ -4,8 +4,8 @@ import type { AddressInfo } from "node:net";
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { createTeam, withPiDesktop } from "./pi-fixture";
-import { lastUserText, steps } from "./pi-model-server";
+import { createTeam, withModelDesktop } from "./model-fixture";
+import { lastUserText, steps } from "./model-server";
 
 function beep(seconds: number): Buffer {
   const rate = 16_000;
@@ -115,8 +115,8 @@ test("Dictation fills the message box without sending it, and a conversation sen
     "Thank you. fixture:thanks",
   ]);
 
-  await withPiDesktop(async (desktop, pi) => {
-    pi.server.script(
+  await withModelDesktop(async (desktop, fixture) => {
+    fixture.server.script(
       "fixture:voice",
       steps(
         {
@@ -127,9 +127,9 @@ test("Dictation fills the message box without sending it, and a conversation sen
       ),
     );
 
-    pi.server.script("fixture:thanks", steps({ text: "" }));
+    fixture.server.script("fixture:thanks", steps({ text: "" }));
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     await createTeam(window);
 
@@ -187,7 +187,7 @@ test("Dictation fills the message box without sending it, and a conversation sen
     await expect(prompt).toHaveText("Check the shelf");
     await expect(window.getByRole("button", { name: "Dictate", exact: true })).toBeVisible();
 
-    expect(pi.server.requests.some((sent) => sent.kind === "conversation")).toBe(false);
+    expect(fixture.server.requests.some((sent) => sent.kind === "conversation")).toBe(false);
 
     const lead = await window.evaluate(async () => {
       const reply = await globalThis.window.chef.request({ type: "snapshot" });
@@ -214,12 +214,12 @@ test("Dictation fills the message box without sending it, and a conversation sen
 
     await expect(log).toContainText("Stock the shelf.");
 
-    await pi.server.waiting("voice");
+    await fixture.server.waiting("voice");
 
     await expect(window.getByRole("status").filter({ hasText: "Lead is working" })).toBeVisible();
 
     await desktop.screenshot(test.info().outputPath("conversation-working.png"));
-    pi.server.release("voice");
+    fixture.server.release("voice");
 
     const speaking = window.getByRole("status").filter({ hasText: "Lead is speaking" });
 
@@ -237,7 +237,7 @@ test("Dictation fills the message box without sending it, and a conversation sen
 
     await expect(log).toContainText("Thank you.");
 
-    const interruption = pi.server.requests.findLast((sent) => sent.kind === "conversation");
+    const interruption = fixture.server.requests.findLast((sent) => sent.kind === "conversation");
 
     expect(interruption && lastUserText(interruption)).toContain("They interrupted you.");
 

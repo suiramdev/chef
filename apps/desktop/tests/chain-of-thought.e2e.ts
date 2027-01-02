@@ -5,8 +5,8 @@ import path from "node:path";
 import type { Command, Reply } from "@chef/protocol";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { choosePi, createTeam, withPiDesktop } from "./pi-fixture";
-import { steps } from "./pi-model-server";
+import { chooseModel, createTeam, fixtureModel, withModelDesktop } from "./model-fixture";
+import { steps } from "./model-server";
 import { openAgentWork, peekedThoughts, typingBubble } from "./thinking";
 
 function request(window: Page, command: Command): Promise<Reply> {
@@ -38,25 +38,25 @@ async function commitRepository(repository: string, files: Record<string, string
 
 test("the chat shows only bubbles while an agent works: hovering over the typing bubble, or over an answer's thoughts button, peeks at the thinking, and the sidebar keeps every step", async () => {
   test.setTimeout(180_000);
-  await withPiDesktop(
-    async (desktop, pi) => {
+  await withModelDesktop(
+    async (desktop, fixture) => {
       const repository = path.join(desktop.directory, "workspace");
 
       const shelf = path.join(repository, "shelf.txt");
 
       await commitRepository(repository, { "shelf.txt": "flour\nsugar\n" });
 
-      pi.server.decide((choices) => (choices.includes("high") ? "high" : (choices[0] ?? "")));
+      fixture.server.decide((choices) => (choices.includes("high") ? "high" : (choices[0] ?? "")));
 
-      pi.server.script(
-        "fixture:pi-check",
+      fixture.server.script(
+        "fixture:default-check",
         steps(
           { toolCall: { name: "bash", arguments: { command: "true" } } },
-          { text: "Pi checked." },
+          { text: "Default agent checked." },
         ),
       );
 
-      pi.server.script(
+      fixture.server.script(
         "fixture:cot",
         steps(
           {
@@ -79,7 +79,7 @@ test("the chat shows only bubbles while an agent works: hovering over the typing
         ),
       );
 
-      const { window } = await pi.launch({ OPENAI_API_KEY: "sk-fixture" });
+      const { window } = await fixture.launch();
 
       await createTeam(window);
 
@@ -94,23 +94,27 @@ test("the chat shows only bubbles while an agent works: hovering over the typing
       if (project.type !== "project-created") throw new Error("Expected a Project");
 
       await window.getByRole("link", { name: "New mission", exact: true }).click();
-      await choosePi(window, window, pi.modelName);
-      await window.getByLabel("Prompt", { exact: true }).fill("Check the shelf. fixture:pi-check");
+      await chooseModel(window, window, fixture.modelName);
+      await window
+        .getByLabel("Prompt", { exact: true })
+        .fill("Check the shelf. fixture:default-check");
+
       await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
-      const piLog = window.getByRole("log", { name: "Messages", exact: true });
-      const piReply = piLog.locator('article[data-from="assistant"]').last();
+      const chefLog = window.getByRole("log", { name: "Messages", exact: true });
+      const chefReply = chefLog.locator('article[data-from="assistant"]').last();
 
-      await expect(piReply).toContainText("Pi checked.", { timeout: 30_000 });
+      await expect(chefReply).toContainText("Default agent checked.", { timeout: 30_000 });
 
-      await expect(piLog.getByText(/^Thought for /)).toHaveCount(0);
+      await expect(chefLog.getByText(/^Thought for /)).toHaveCount(0);
 
       await desktop.screenshot(test.info().outputPath("chain-of-thought-bubble.png"));
 
       const lead = project.snapshot.bots.find((bot) => bot.name === "Lead");
-      const account = project.snapshot.agentAccounts.find((item) => item.harnessId === "pi");
+      const account = project.snapshot.agentAccounts.find((item) => item.harnessId === "chef");
 
-      if (!lead || !account) throw new Error("Expected the created Lead agent and Pi");
+      if (!lead || !account)
+        throw new Error("Expected the created Lead agent and the Chef account");
 
       const started = await request(window, {
         type: "start-mission",
@@ -120,7 +124,7 @@ test("the chat shows only bubbles while an agent works: hovering over the typing
         mode: "checkout",
         prompt: "Stock the shelf. fixture:cot",
         context: { mentions: [], attachmentIds: [] },
-        model: pi.model,
+        model: fixture.model,
         effort: null,
         effortAuto: true,
         approvalMode: "auto",
@@ -136,7 +140,7 @@ test("the chat shows only bubbles while an agent works: hovering over the typing
       const typing = typingBubble(log);
       const peek = peekedThoughts(window);
 
-      await pi.server.waiting("cot");
+      await fixture.server.waiting("cot");
 
       await expect(typing).toHaveAccessibleName("Lead is working: Thinking. Show thoughts");
       await expect(log).not.toContainText("Thinking");
@@ -163,7 +167,7 @@ test("the chat shows only bubbles while an agent works: hovering over the typing
 
       await expect(peek).toHaveCount(0);
 
-      pi.server.release("cot");
+      fixture.server.release("cot");
 
       const entries = log.locator(":scope > article");
 
@@ -260,6 +264,6 @@ test("the chat shows only bubbles while an agent works: hovering over the typing
       await expect(worked).toHaveAttribute("aria-expanded", "false");
       await expect(rows.first()).toBeHidden();
     },
-    { classifier: true },
+    { models: [fixtureModel, { id: "fixture-haiku", name: "Fixture Haiku" }] },
   );
 });

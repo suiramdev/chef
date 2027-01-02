@@ -26,7 +26,7 @@ try {
 
   try {
     const agentAccountId = (await database.snapshot()).agentAccounts.find(
-      (account) => account.harnessId === "pi",
+      (account) => account.harnessId === "chef",
     )?.id;
 
     assert.ok(agentAccountId);
@@ -34,7 +34,7 @@ try {
     const mission = {
       id: randomUUID(),
       projectId: null,
-      harnessId: "pi",
+      harnessId: "chef",
       agentAccountId,
       model: null,
       effort: null,

@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
 import { withDesktop } from "./desktop-fixture";
-import { startPiModelServer } from "./pi-model-server";
+import { startModelServer } from "./model-server";
 import { openAgentWork } from "./thinking";
 
 const request = (window: Page, command: Command): Promise<Reply> =>
@@ -11,33 +11,28 @@ const request = (window: Page, command: Command): Promise<Reply> =>
 
 test("A used-up account hands over to the next one, and Models shows who is in use", async () => {
   test.setTimeout(180_000);
-  const server = await startPiModelServer({
-    headers: {
-      "anthropic-ratelimit-unified-5h-utilization": "0.35",
-      "anthropic-ratelimit-unified-7d-utilization": "0.86",
-    },
+  const server = await startModelServer({
+    quota: () => [
+      { meterId: "5h", label: "5-hour", usedPercent: 35 },
+      { meterId: "week", label: "Weekly", usedPercent: 86 },
+    ],
     respond: ({ authorization }) =>
       authorization === "Bearer sk-lab-personal-key"
         ? {
             httpFailure: {
               status: 429,
-              body: JSON.stringify({
-                error: { message: "You have hit your usage limit. Try again in 90 min." },
-              }),
+              body: "You have hit your usage limit.",
+              resetsAt: new Date(Date.now() + 90 * 60_000).toISOString(),
             },
           }
         : { text: "Answered from Work." },
   });
 
   await withDesktop(async (desktop) => {
-    await server.writeModelsJson(desktop.dataDirectory, {
-      provider: "local",
-      name: "Local Lab",
-      models: [
-        { id: "lab-large", name: "Lab Large", reasoning: true },
-        { id: "lab-small", name: "Lab Small" },
-      ],
-    });
+    await server.installAgent(desktop.dataDirectory, [
+      { id: "lab-large", name: "Lab Large", reasoning: true },
+      { id: "lab-small", name: "Lab Small" },
+    ]);
 
     const window = await desktop.launch();
 
@@ -52,7 +47,9 @@ test("A used-up account hands over to the next one, and Models shows who is in u
     const connect = async (name: string, key: string) => {
       await dialog.getByLabel("Name", { exact: true }).fill(name);
       await dialog.getByRole("button", { name: "Continue", exact: true }).click();
-      await dialog.getByLabel("Enter API key", { exact: true }).fill(key);
+      await dialog.getByRole("radio", { name: "OpenRouter", exact: true }).click();
+      await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+      await dialog.getByLabel("Paste your OpenRouter API key", { exact: true }).fill(key);
       await dialog.getByRole("button", { name: "Continue", exact: true }).click();
 
       await expect(dialog).toHaveCount(0, { timeout: 20_000 });
@@ -62,20 +59,18 @@ test("A used-up account hands over to the next one, and Models shows who is in u
       .getByRole("button", { name: "Add account", exact: true })
       .click({ timeout: 20_000 });
 
-    await dialog.getByRole("combobox", { name: "Provider", exact: true }).fill("Local Lab");
-    await window.getByRole("option", { name: "Local Lab", exact: true }).click();
+    await dialog.getByRole("combobox", { name: "Agent", exact: true }).fill("OpenCode");
+    await window.getByRole("option", { name: "OpenCode", exact: true }).click();
     await connect("Personal", "sk-lab-personal-key");
 
-    await window
-      .getByRole("button", { name: "Add another Local Lab account", exact: true })
-      .click();
+    await window.getByRole("button", { name: "Add another OpenCode account", exact: true }).click();
 
-    await expect(dialog).toContainText("You already have 1 Local Lab account");
+    await expect(dialog).toContainText("You already have 1 OpenCode account");
 
     await desktop.screenshot(test.info().outputPath("add-account.png"));
     await connect("Work", "sk-lab-company-key");
 
-    const accounts = window.getByRole("list", { name: "Local Lab accounts", exact: true });
+    const accounts = window.getByRole("list", { name: "OpenCode accounts", exact: true });
     const order = window.getByRole("region", { name: "Model order", exact: true });
     const models = order.getByRole("listitem");
 
@@ -129,7 +124,7 @@ test("A used-up account hands over to the next one, and Models shows who is in u
     await openAgentWork(window);
 
     await expect(
-      window.getByText(/^Personal \(Local Lab\) is used up until .* Chef continues with Work/),
+      window.getByText(/^Personal \(OpenCode\) is used up until .* Chef continues with Work/),
     ).toBeVisible();
 
     await desktop.screenshot(test.info().outputPath("conversation.png"));

@@ -102,6 +102,7 @@ await Effect.runPromise(
         const environment: NodeJS.ProcessEnv = {
           ...process.env,
           CHEF_SECRET_STORE: "file",
+          CHEF_OPENCODE_PATH: process.execPath,
           PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
           FAKE_GH_ROUTES: ghRoutes,
           FAKE_GH_LOG: ghLog,
@@ -161,7 +162,7 @@ await Effect.runPromise(
             const phone = yield* pairPhone(daemon, desktop, address, ["read", "operate", "git"]);
             const reader = yield* pairPhone(daemon, desktop, address, ["read"]);
 
-            yield* desktop.request({ type: "install-pi-package", source: root });
+            yield* desktop.request({ type: "install-plugin-package", source: root });
 
             const { projectId } = reply(
               yield* desktop.request({

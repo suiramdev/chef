@@ -5,7 +5,7 @@ import { expect, type Page, test } from "@playwright/test";
 
 import { openInstalled } from "./desktop-fixture";
 import { missionSidebar, openMissionTool } from "./mission-sidebar";
-import { fixtureGenerations, withPiDesktop } from "./pi-fixture";
+import { fixtureGenerations, withModelDesktop } from "./model-fixture";
 import { install, writePlugin } from "./plugin-fixture";
 import {
   createRepository,
@@ -137,9 +137,9 @@ async function pair(window: Page, server: Server, name: string): Promise<void> {
 
 test("a plug-in lists missions of every server live, and starts, opens, messages and archives them where they live", async () => {
   test.setTimeout(240_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const directory = path.join(desktop.directory, "kitchen");
-    const kitchen = await standaloneServer(directory, pi.server);
+    const kitchen = await standaloneServer(directory, fixture.server);
 
     const use = async () => {
       await kitchen.start();
@@ -148,11 +148,11 @@ test("a plug-in lists missions of every server live, and starts, opens, messages
 
       await startRemoteMission(kitchen, "Kitchen stew", "Make a stew.");
       await kitchen.request({
-        type: "install-pi-package",
+        type: "install-plugin-package",
         source: await writePlugin(directory, { id: "rules", name: "House rules", daemon: rules }),
       });
 
-      const { window } = await pi.launch();
+      const { window } = await fixture.launch();
 
       await window.emulateMedia({ reducedMotion: "reduce" });
       await desktop.resize(1440, 900);
@@ -235,26 +235,26 @@ test("a plug-in lists missions of every server live, and starts, opens, messages
 
 test("a plug-in sees a mission being prepared and how each run ends, live, on every server", async () => {
   test.setTimeout(240_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const directory = path.join(desktop.directory, "kitchen");
-    const kitchen = await standaloneServer(directory, pi.server);
+    const kitchen = await standaloneServer(directory, fixture.server);
 
-    pi.server.generate("title", (request) => {
+    fixture.server.generate("title", (request) => {
       const title = fixtureGenerations.title(request);
 
       return { ...title, chunks: [{ hold: "title" }] };
     });
 
-    pi.server.script("Cook the rice", () => ({
+    fixture.server.script("Cook the rice", () => ({
       httpFailure: { status: 400, body: "The stove is off" },
     }));
 
-    pi.server.script("Light the stove", () => ({ chunks: [{ hold: "stove" }, "Lit."] }));
-    pi.server.script("Stir it", () => ({ chunks: [{ hold: "stir" }, "Stirred."] }));
-    pi.server.script("Simmer it", () => ({ chunks: [{ hold: "simmer" }, "Simmered."] }));
+    fixture.server.script("Light the stove", () => ({ chunks: [{ hold: "stove" }, "Lit."] }));
+    fixture.server.script("Stir it", () => ({ chunks: [{ hold: "stir" }, "Stirred."] }));
+    fixture.server.script("Simmer it", () => ({ chunks: [{ hold: "simmer" }, "Simmered."] }));
 
     const use = async () => {
-      const { window } = await pi.launch();
+      const { window } = await fixture.launch();
       const request = (command: Command) =>
         window.evaluate((value) => globalThis.window.chef.request(value), command);
 
@@ -262,7 +262,7 @@ test("a plug-in sees a mission being prepared and how each run ends, live, on ev
         type: "send-message",
         missionId,
         prompt,
-        model: pi.model,
+        model: fixture.model,
         effort: null,
         approvalMode: "auto",
         context: { mentions: [], attachmentIds: [] },
@@ -299,7 +299,7 @@ test("a plug-in sees a mission being prepared and how each run ends, live, on ev
       await expect(state).toHaveText("working · preparing · null");
 
       await desktop.screenshot(test.info().outputPath("preparing.png"));
-      pi.server.release("title");
+      fixture.server.release("title");
 
       await expect(state).toHaveText("idle · failed");
 
@@ -307,16 +307,16 @@ test("a plug-in sees a mission being prepared and how each run ends, live, on ev
       const mission = snapshot.type === "snapshot" ? (snapshot.snapshot.missions[0]?.id ?? "") : "";
 
       await request(message(mission, "Light the stove"));
-      await pi.server.waiting("stove");
+      await fixture.server.waiting("stove");
 
       await expect(state).toHaveText("working · failed");
 
-      pi.server.release("stove");
+      fixture.server.release("stove");
 
       await expect(state).toHaveText("idle · completed");
 
       await request(message(mission, "Stir it"));
-      await pi.server.waiting("stir");
+      await fixture.server.waiting("stir");
 
       await expect(state).toHaveText("working · completed");
 
@@ -336,7 +336,7 @@ test("a plug-in sees a mission being prepared and how each run ends, live, on ev
       await expect(there).toContainText("idle · completed");
 
       await kitchen.request(message(soup, "Simmer it"));
-      await pi.server.waiting("simmer");
+      await fixture.server.waiting("simmer");
 
       await expect(there).toContainText("working · completed");
 

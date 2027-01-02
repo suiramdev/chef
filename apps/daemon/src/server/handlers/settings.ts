@@ -27,7 +27,7 @@ export const settingCommand: Handler<CommandOf<(typeof types)[number]>> = (
       yield* attempt(() => store.setRephraseSettings(command.settings));
     } else if (command.type === "save-credential" || command.type === "update-credential") {
       const agents = yield* attempt(() => bots.list());
-      const known = new Set(["all", "pi", ...agents.map((agent) => agent.id)]);
+      const known = new Set(["all", "assistant", ...agents.map((agent) => agent.id)]);
 
       if (!command.holderIds.every((holderId) => known.has(holderId)))
         return yield* Effect.fail(new CredentialError("One of these agents no longer exists."));

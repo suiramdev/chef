@@ -6,8 +6,8 @@ import { expect, test } from "@playwright/test";
 
 import { openInstalled } from "./desktop-fixture";
 import { missionSidebar, openMissionTool } from "./mission-sidebar";
+import { chooseModel, withModelDesktop } from "./model-fixture";
 import { pairPhone } from "./phone-fixture";
-import { choosePi, withPiDesktop } from "./pi-fixture";
 import { install, writePlugin } from "./plugin-fixture";
 
 const banner = `
@@ -36,7 +36,7 @@ export default definePlugin((chef) => {
 
 test("the desktop follows a phone that turns a plug-in off and on, and keeps unsent text and open files", async () => {
   test.setTimeout(240_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const repository = path.join(desktop.directory, "pantry");
     const git = (...args: string[]) =>
       execFileSync("git", [
@@ -63,7 +63,7 @@ test("the desktop follows a phone that turns a plug-in off and on, and keeps uns
       app: banner,
     });
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
     const stirred = window.getByRole("button", { name: /^Stirred/ });
     const enabled = window.getByRole("switch", { name: "Enable Banner", exact: true });
 
@@ -116,7 +116,7 @@ test("the desktop follows a phone that turns a plug-in off and on, and keeps uns
       location.hash = "/";
     });
 
-    await choosePi(window);
+    await chooseModel(window);
     await window.getByRole("combobox", { name: "Prompt", exact: true }).fill("Look at the jam");
     await window.getByRole("button", { name: "Start mission", exact: true }).click();
 

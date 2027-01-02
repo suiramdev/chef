@@ -8,6 +8,7 @@ import Sqlite from "better-sqlite3";
 import { Effect } from "effect";
 
 import { attempt, runPromise } from "../../src/shared/errors";
+import { restoreVersion31 } from "./version-31";
 
 const missionId = "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d";
 
@@ -30,6 +31,8 @@ const exercise = (filename: string) =>
     assert.ok(inspect(filename).columns.includes("owner_bot_id"));
 
     const version20 = new Sqlite(filename);
+
+    restoreVersion31(version20);
 
     version20.exec("ALTER TABLE missions DROP COLUMN owner_bot_id; PRAGMA user_version = 20;");
     version20

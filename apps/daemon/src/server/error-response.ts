@@ -4,10 +4,9 @@ import { AgentAccountError } from "../agents/accounts";
 import { BotError } from "../agents/bots";
 import { CredentialError } from "../agents/credentials";
 import { EngineOptionUnsupported } from "../engines/options";
-import { PiExtensionError } from "../engines/pi/extensions";
 import { ToolError } from "../forge/cli-tools";
 import { McpServerError } from "../mcp/errors";
-import { PluginError } from "../plugins/errors";
+import { PluginError, PluginPackageError } from "../plugins/errors";
 import { RepositoryError } from "../projects/repositories";
 import { RemoteAccessError } from "../remote/devices";
 import { SkillError } from "../skills/catalog";
@@ -29,7 +28,7 @@ export function failureResponse(id: string, cause: unknown): Response {
       cause instanceof BotError ||
       cause instanceof CredentialError ||
       cause instanceof McpServerError ||
-      cause instanceof PiExtensionError ||
+      cause instanceof PluginPackageError ||
       cause instanceof PluginError ||
       cause instanceof SpeechError ||
       cause instanceof RemoteAccessError
@@ -51,7 +50,7 @@ export function failureResponse(id: string, cause: unknown): Response {
       cause instanceof BotError ||
       cause instanceof CredentialError ||
       cause instanceof McpServerError ||
-      cause instanceof PiExtensionError ||
+      cause instanceof PluginPackageError ||
       cause instanceof PluginError ||
       cause instanceof SpeechError ||
       cause instanceof RemoteAccessError
@@ -64,7 +63,7 @@ export function failureResponse(id: string, cause: unknown): Response {
       cause instanceof AgentAccountError ||
       cause instanceof BotError ||
       cause instanceof McpServerError ||
-      cause instanceof PiExtensionError
+      cause instanceof PluginPackageError
         ? cause.field
         : undefined,
     sourceIndex: cause instanceof RepositoryError ? cause.sourceIndex : undefined,

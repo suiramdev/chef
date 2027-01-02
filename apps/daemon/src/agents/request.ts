@@ -11,8 +11,8 @@ import type {
   ToolActivity,
 } from "@chef/domain";
 
-import type { PiAccountRuntime } from "../engines/pi/account-runtime";
-import type { McpScope } from "../engines/pi/mcp";
+import type { McpScope } from "../engines/adapter/mcp";
+import type { AccountRuntime } from "../engines/adapter/runtime";
 import type { AgentCredentials } from "./credentials";
 import type { SessionKeep } from "./live-sessions";
 
@@ -161,14 +161,15 @@ export interface AgentImage {
 
 export interface AgentRequest {
   harnessId: HarnessId;
-  pi: PiAccountRuntime;
+  runtime: AccountRuntime;
+  transcript?: () => Promise<string>;
   environment: Readonly<Record<string, string | undefined>>;
   model: string | null;
   effort: EffortLevel | null;
   approvalMode?: ApprovalMode;
   prompt: string;
   standingContext?: string;
-  // SAFETY: the user's own text, before Chef wraps it with context; an engine reads it only to recognize its own commands (a Pi extension's /name), never as the turn's prompt.
+  // SAFETY: the user's own text, before Chef wraps it with context; an engine reads it only to recognize its own commands, never as the turn's prompt.
   userPrompt?: string;
   images?: ReadonlyArray<AgentImage>;
   cwd: string;

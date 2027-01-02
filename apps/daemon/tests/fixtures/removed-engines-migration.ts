@@ -80,6 +80,7 @@ const Count = Schema.decodeUnknownSync(Schema.Number);
 // SAFETY: reproduces the version 8 schema (custom ACP column and index predicate) with accounts, Missions, bots and settings of engines Chef no longer runs.
 function seedVersion8(filename: string) {
   const db = new Sqlite(filename);
+
   const claudeAccountId = restoreVersion12(db);
 
   db.exec(`ALTER TABLE agent_accounts ADD COLUMN engine_config TEXT;
@@ -302,7 +303,7 @@ await runPromise(
 
         assert.deepEqual(
           migrated.agentAccounts.map(({ harnessId }) => harnessId),
-          ["pi"],
+          ["chef"],
         );
 
         const piAccountId = migrated.agentAccounts[0]!.id;
@@ -324,7 +325,7 @@ await runPromise(
               approvalMode: mission(id)?.approvalMode,
             },
             {
-              harnessId: "pi",
+              harnessId: "chef",
               agentAccountId: piAccountId,
               model: null,
               effort: null,
@@ -346,7 +347,7 @@ await runPromise(
 
         const moved = (seeded: typeof codexBot) => ({
           ...seeded,
-          harnessId: "pi",
+          harnessId: "chef",
           agentAccountId: piAccountId,
           model: null,
           effort: null,

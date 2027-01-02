@@ -17,7 +17,7 @@ const archived = "00000000-0000-4000-8000-000000000007";
 const mission = {
   id: waiting,
   projectId: project,
-  harnessId: "pi",
+  harnessId: "chef",
   agentAccountId: account,
   model: null,
   effort: null,
@@ -96,7 +96,7 @@ test("what Chef stores becomes the data plug-ins are promised", () => {
         instructions: "Cook.",
         image: null,
         avatar: null,
-        harnessId: "pi",
+        harnessId: "chef",
         agentAccountId: null,
         model: null,
         effort: null,
@@ -197,7 +197,7 @@ test("a message keeps who wrote it and which server has it", () => {
     sentAt: "2026-10-12T10:00:00.000Z",
   });
 
-  expect(sentBy({ type: "pi" })).toEqual({ type: "agent", agentId: null });
+  expect(sentBy({ type: "assistant" })).toEqual({ type: "agent", agentId: null });
   expect(sentBy({ type: "chef" })).toEqual({ type: "chef" });
 });
 

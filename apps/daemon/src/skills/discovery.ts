@@ -28,7 +28,6 @@ export interface RepositoryRoot {
 export const userSkillDirectories = (home: string): readonly string[] => [
   join(home, ".agents", "skills"),
   join(home, ".claude", "skills"),
-  join(home, ".pi", "agent", "skills"),
 ];
 
 const projectSkillFolders = [

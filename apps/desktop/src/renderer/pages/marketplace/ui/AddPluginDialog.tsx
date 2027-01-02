@@ -1,5 +1,5 @@
-import { packageName } from "@chef/client-runtime/pi-package-name";
-import { isPiPackageSource } from "@chef/domain";
+import { packageName } from "@chef/client-runtime/plugin-package-name";
+import { isPluginPackageSource } from "@chef/domain";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -17,7 +17,7 @@ export function AddPluginDialog({ onClose }: { onClose(): void }) {
   async function submit() {
     if (pending) return;
 
-    if (!isPiPackageSource(trimmed)) {
+    if (!isPluginPackageSource(trimmed)) {
       setInvalid("Enter npm:name, an npmjs.com or Git link, or the full path to a folder.");
 
       return;
@@ -31,7 +31,7 @@ export function AddPluginDialog({ onClose }: { onClose(): void }) {
       await useMarketplaceStore
         .getState()
         .changePlugins(() =>
-          desktop.changePiPackages({ type: "install-pi-package", source: trimmed }),
+          desktop.changePluginPackages({ type: "install-plugin-package", source: trimmed }),
         );
 
       setPending(false);

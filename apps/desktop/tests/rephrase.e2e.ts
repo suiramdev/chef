@@ -4,8 +4,8 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 
 import { openFooterLink } from "./desktop-fixture";
-import { createTeam, fixtureGenerations, withPiDesktop } from "./pi-fixture";
-import { firstUserText, images, lastUserText } from "./pi-model-server";
+import { createTeam, fixtureGenerations, withModelDesktop } from "./model-fixture";
+import { firstUserText, images, lastUserText } from "./model-server";
 
 const pixel = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
@@ -13,16 +13,16 @@ const pixel = Buffer.from(
 );
 
 test("Rephrase rewrites the prompt with its image and mentions, can be stopped and undone, and follows Settings", async () => {
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const repository = path.join(desktop.directory, "frontend");
     execFileSync("git", ["init", "--initial-branch=main", repository]);
 
-    pi.server.generate("rephrase", (sent) => ({
+    fixture.server.generate("rephrase", (sent) => ({
       ...fixtureGenerations.rephrase(sent),
       chunks: [{ hold: "rephrase" }],
     }));
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     const project = await window.evaluate(
       (repositoryPath) =>
@@ -43,7 +43,7 @@ test("Rephrase rewrites the prompt with its image and mentions, can be stopped a
       .locator('[data-slot="composer-mention"]')
       .filter({ hasText: "frontend" });
 
-    await expect(form.getByRole("button", { name: /^Model: Fixture Lab/ })).toBeVisible();
+    await expect(form.getByRole("button", { name: /^Model: OpenCode/ })).toBeVisible();
     await expect(rephrase).toBeDisabled();
 
     await prompt.pressSequentially("tidy the readme in @front");
@@ -73,16 +73,16 @@ test("Rephrase rewrites the prompt with its image and mentions, can be stopped a
 
     await desktop.screenshot(test.info().outputPath("rephrase-glow.png"));
 
-    await pi.server.waiting("rephrase");
+    await fixture.server.waiting("rephrase");
     await stop.press("Escape");
 
     await expect(prompt).not.toHaveAttribute("aria-busy");
     await expect(prompt).toHaveText(original!);
     await expect
-      .poll(() => pi.server.requests.filter((sent) => sent.kind === "rephrase")[0]?.aborted)
+      .poll(() => fixture.server.requests.filter((sent) => sent.kind === "rephrase")[0]?.aborted)
       .toBe(true);
 
-    pi.server.release("rephrase");
+    fixture.server.release("rephrase");
     await form.getByRole("button", { name: "Rephrase prompt", exact: true }).click();
 
     await expect(prompt).toHaveText(
@@ -92,7 +92,7 @@ test("Rephrase rewrites the prompt with its image and mentions, can be stopped a
     await expect(mention).toBeVisible();
     await expect(prompt).toBeFocused();
 
-    const sent = pi.server.requests.findLast((request) => request.kind === "rephrase");
+    const sent = fixture.server.requests.findLast((request) => request.kind === "rephrase");
 
     expect(sent && firstUserText(sent)).toContain("tidy the readme in ⟦1⟧ please");
     expect(sent && images(sent)).toHaveLength(1);
@@ -136,13 +136,13 @@ test("Rephrase rewrites the prompt with its image and mentions, can be stopped a
 });
 
 test("With Rephrase when you send on, Send rewrites the message first, and stopping keeps your words", async () => {
-  await withPiDesktop(async (desktop, pi) => {
-    pi.server.generate("rephrase", (sent) => ({
+  await withModelDesktop(async (desktop, fixture) => {
+    fixture.server.generate("rephrase", (sent) => ({
       ...fixtureGenerations.rephrase(sent),
       chunks: [{ hold: "rephrase" }],
     }));
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     await window.evaluate(() => {
       location.hash = "/settings/rephrase";
@@ -173,7 +173,7 @@ test("With Rephrase when you send on, Send rewrites the message first, and stopp
     const form = window.getByRole("form", { name: "Message Dev", exact: true });
     const message = form.getByLabel("Message", { exact: true });
     const sent = (text: string) =>
-      pi.server.requests.filter(
+      fixture.server.requests.filter(
         (request) => request.kind !== "rephrase" && lastUserText(request).includes(text),
       );
 
@@ -182,13 +182,13 @@ test("With Rephrase when you send on, Send rewrites the message first, and stopp
 
     const stop = form.getByRole("button", { name: "Stop rephrasing", exact: true });
 
-    await pi.server.waiting("rephrase");
+    await fixture.server.waiting("rephrase");
     await stop.press("Escape");
 
     await expect(message).toHaveText("tidy the notes");
     await expect(message).toBeFocused();
 
-    pi.server.release("rephrase");
+    fixture.server.release("rephrase");
     await message.fill("tidy the shelves");
     await message.press("Enter");
 
@@ -204,9 +204,9 @@ test("With Rephrase when you send on, Send rewrites the message first, and stopp
     expect(sent("tidy the shelves")).toHaveLength(0);
 
     await message.fill("tidy the jars");
-    pi.server.generate("rephrase", () => ({ chunks: [{ hold: "again" }], text: "" }));
+    fixture.server.generate("rephrase", () => ({ chunks: [{ hold: "again" }], text: "" }));
     await message.press("Enter");
-    await pi.server.waiting("again");
+    await fixture.server.waiting("again");
     await stop.press("Escape");
 
     await expect(message).toBeFocused();
@@ -224,14 +224,14 @@ test("With Rephrase when you send on, Send rewrites the message first, and stopp
         location.hash = path;
       }, path);
 
-    pi.server.generate("rephrase", (request) => ({
+    fixture.server.generate("rephrase", (request) => ({
       ...fixtureGenerations.rephrase(request),
       chunks: [{ hold: "away" }],
     }));
 
     await message.fill("tidy the pans");
     await message.press("Enter");
-    await pi.server.waiting("away");
+    await fixture.server.waiting("away");
     await goTo("/settings/general");
 
     await expect(form).toBeHidden();
@@ -241,11 +241,11 @@ test("With Rephrase when you send on, Send rewrites the message first, and stopp
     await expect(message).toHaveText("");
 
     await goTo("/settings/general");
-    pi.server.release("away");
+    fixture.server.release("away");
 
     await expect.poll(() => sent("clean up the pans").length).toBeGreaterThan(0);
 
-    pi.server.generate("rephrase", () => ({ chunks: [{ hold: "failing" }], text: "No." }));
+    fixture.server.generate("rephrase", () => ({ chunks: [{ hold: "failing" }], text: "No." }));
     await goTo(`/agents/${dev.id}`);
 
     await expect(
@@ -256,25 +256,25 @@ test("With Rephrase when you send on, Send rewrites the message first, and stopp
 
     await message.fill("tidy the knives");
     await message.press("Enter");
-    await pi.server.waiting("failing");
+    await fixture.server.waiting("failing");
     await goTo("/settings/general");
 
     await expect(form).toBeHidden();
 
-    pi.server.release("failing");
+    fixture.server.release("failing");
 
     await expect.poll(() => sent("tidy the knives").length).toBeGreaterThan(0);
   });
 });
 
 test("A mission still starts when you leave while its prompt is rephrased", async () => {
-  await withPiDesktop(async (_desktop, pi) => {
-    pi.server.generate("rephrase", (sent) => ({
+  await withModelDesktop(async (_desktop, fixture) => {
+    fixture.server.generate("rephrase", (sent) => ({
       ...fixtureGenerations.rephrase(sent),
       chunks: [{ hold: "rephrase" }],
     }));
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     await window.evaluate(() => {
       location.hash = "/settings/rephrase";
@@ -291,18 +291,18 @@ test("A mission still starts when you leave while its prompt is rephrased", asyn
     const form = window.getByRole("form", { name: "New mission", exact: true });
     const prompt = form.getByLabel("Prompt", { exact: true });
 
-    await expect(form.getByRole("button", { name: /^Model: Fixture Lab/ })).toBeVisible();
+    await expect(form.getByRole("button", { name: /^Model: OpenCode/ })).toBeVisible();
 
     await prompt.fill("tidy the cellar");
     await prompt.press("Enter");
-    await pi.server.waiting("rephrase");
+    await fixture.server.waiting("rephrase");
     await window.evaluate(() => {
       location.hash = "/settings/general";
     });
 
     await expect(form).toBeHidden();
 
-    pi.server.release("rephrase");
+    fixture.server.release("rephrase");
 
     await expect(window.getByText("Mission started", { exact: true })).toBeVisible();
     await expect(window).toHaveURL(/settings\/general/);
@@ -316,8 +316,8 @@ test("A mission still starts when you leave while its prompt is rephrased", asyn
 });
 
 test("The Rephrase model is chosen with the composer's model picker", async () => {
-  await withPiDesktop(async (desktop, pi) => {
-    const { window } = await pi.launch();
+  await withModelDesktop(async (desktop, fixture) => {
+    const { window } = await fixture.launch();
 
     await window.evaluate(() => {
       location.hash = "/settings/rephrase";
@@ -325,7 +325,7 @@ test("The Rephrase model is chosen with the composer's model picker", async () =
 
     const model = window.getByRole("button", { name: /^Model Model: / });
 
-    await expect(model).toHaveAccessibleName("Model Model: Fixture Lab, Default (Fixture Opus)");
+    await expect(model).toHaveAccessibleName("Model Model: OpenCode, Default (Fixture Opus)");
 
     await model.click();
     await window
@@ -333,7 +333,7 @@ test("The Rephrase model is chosen with the composer's model picker", async () =
       .getByRole("option", { name: "Fixture Opus", exact: true })
       .click();
 
-    await expect(model).toHaveAccessibleName("Model Model: Fixture Lab, Fixture Opus");
+    await expect(model).toHaveAccessibleName("Model Model: OpenCode, Fixture Opus");
 
     await desktop.screenshot(test.info().outputPath("rephrase-model.png"));
   });

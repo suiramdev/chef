@@ -118,7 +118,7 @@ function CredentialEditor({
 
   const holders: ReadonlyArray<HolderChoice> = [
     { value: "all", label: "All agents", avatar: null },
-    { value: "pi", label: "No agent", avatar: null },
+    { value: "assistant", label: "No agent", avatar: null },
     ...(snapshot?.bots ?? [])
       .filter((bot) => bot.archivedAt === null || edited?.holderIds.includes(bot.id))
       .map((bot) => ({ value: bot.id, label: bot.name, avatar: botAvatar(bot) })),

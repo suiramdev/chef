@@ -1,4 +1,4 @@
-import { lastUserText, type PiChunk, type PiModelServer, type PiReply } from "../pi-model-server";
+import { lastUserText, type ModelChunk, type ModelServer, type ModelReply } from "../model-server";
 
 export type StreamShape = {
   steps: number;
@@ -44,8 +44,8 @@ export const doneGate = (tag: string) => `${tag}:done`;
 
 export const endMarker = (tag: string) => `BENCH-END-${tag}`;
 
-function body(shape: StreamShape, step: number): PiChunk[] {
-  const chunks: PiChunk[] = [];
+function body(shape: StreamShape, step: number): ModelChunk[] {
+  const chunks: ModelChunk[] = [];
 
   for (let delta = 0; delta < shape.deltasPerStep; delta++) {
     const index = step * shape.deltasPerStep + delta;
@@ -59,8 +59,8 @@ function body(shape: StreamShape, step: number): PiChunk[] {
   return chunks;
 }
 
-export function turn(shape: StreamShape, tag: string, step: number): PiReply {
-  const gate: PiChunk[] = step === 0 && shape.gate ? [{ hold: startGate(tag) }] : [];
+export function turn(shape: StreamShape, tag: string, step: number): ModelReply {
+  const gate: ModelChunk[] = step === 0 && shape.gate ? [{ hold: startGate(tag) }] : [];
 
   if (step < shape.steps - 1)
     return {
@@ -84,7 +84,7 @@ export function turn(shape: StreamShape, tag: string, step: number): PiReply {
 }
 
 export function serveBenchTurns(
-  server: PiModelServer,
+  server: ModelServer,
   shape: (tag: string) => StreamShape,
 ): { turns: Map<string, number> } {
   const turns = new Map<string, number>();

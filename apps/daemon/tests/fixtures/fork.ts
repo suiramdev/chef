@@ -7,7 +7,6 @@ import { promisify } from "node:util";
 
 import { openDatabase } from "@chef/database";
 import { withoutRewoundRuns, type Mission } from "@chef/domain";
-import type { FauxResponseStep, Message } from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 
 import { attempt, runPromise } from "../../src/shared/errors";
@@ -15,13 +14,14 @@ import { ThreadError } from "../../src/threads/errors";
 import {
   Threads,
   createPantry,
-  fauxModel,
+  fakeModel,
   isolate,
-  piAccounts,
+  agentAccounts,
   reply,
   said,
-  scriptedPi,
-} from "../controlled-pi";
+  scriptedAgent,
+} from "../controlled-agent";
+import type { ModelStep, Message } from "../fake-agent/model";
 
 const execute = promisify(execFile);
 const prompts = ["Taste one.", "Taste two.", "Taste three.", "Taste four.", "Taste five."] as const;
@@ -59,13 +59,18 @@ await runPromise(
         await runPromise(
           attempt(async () => {
             const projectId = await database.createProject("Pantry", [repository]);
-            const pi = scriptedPi();
-            const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
+            const agent = scriptedAgent();
+            const { accounts, agentAccountId } = await agentAccounts(
+              database,
+              dataDirectory,
+              agent,
+            );
+
             const threads = new Threads(database, dataDirectory, accounts);
             const seen: string[][] = [];
 
             const answer =
-              (text: string): FauxResponseStep =>
+              (text: string): ModelStep =>
               (context) => {
                 seen.push(
                   prompts.filter((prompt) =>
@@ -79,12 +84,12 @@ await runPromise(
             const run = async (mission: Pick<Mission, "id">, prompt: string, text: string) => {
               const after = threads.events.length;
 
-              pi.script(answer(text));
+              agent.script(answer(text));
               await threads.manager.send({
                 type: "send-message",
                 missionId: mission.id,
                 prompt,
-                model: fauxModel,
+                model: fakeModel,
                 effort: null,
                 approvalMode: "auto",
                 context: { mentions: [], attachmentIds: [] },
@@ -96,7 +101,7 @@ await runPromise(
               return status.runId;
             };
 
-            pi.script(answer("One."));
+            agent.script(answer("One."));
             const mission = await threads.start(projectId, agentAccountId, "auto", prompts[0]);
             const firstStatus = await threads.ended(mission.id);
             assert.equal(firstStatus.status, "completed", firstStatus.message ?? undefined);
@@ -259,14 +264,14 @@ await runPromise(
 
             assert.equal((await transcript(mission.id)).length, 8);
             assert.deepEqual(threads.failures, []);
-            assert.equal(pi.unanswered(), 0);
+            assert.equal(agent.unanswered(), 0);
 
             await threads.manager.close();
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
         );
 
         process.stdout.write(
-          "Fork copied the thread up to the response and branched the Pi session.\n",
+          "Fork copied the thread up to the response and branched the Chef session.\n",
         );
       }),
     (directory) =>

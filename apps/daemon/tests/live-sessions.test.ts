@@ -6,9 +6,9 @@ import { Effect, Option, Stream } from "effect";
 
 import { LiveSessions } from "../src/agents/live-sessions";
 import type { AgentManager } from "../src/agents/request";
+import { adapterDriver } from "../src/engines/adapter/driver";
+import type { AccountRuntime } from "../src/engines/adapter/runtime";
 import type { EngineDriver, EngineSession, OpenSessionInput } from "../src/engines/engine";
-import type { PiAccountRuntime } from "../src/engines/pi/account-runtime";
-import { piDriver } from "../src/engines/pi/driver";
 import { runPromise } from "../src/shared/errors";
 
 const idleSession: EngineSession = {
@@ -31,7 +31,7 @@ const manager: AgentManager = {
 test("a kept session reopens when the run's skill scope or agent tools change", async () => {
   const opened: OpenSessionInput[] = [];
   const driver: EngineDriver = {
-    ...piDriver,
+    ...adapterDriver,
     openSession: (input) =>
       Effect.sync(() => {
         opened.push(input);
@@ -42,9 +42,9 @@ test("a kept session reopens when the run's skill scope or agent tools change", 
 
   const sessions = new LiveSessions();
   const owner = { threadId: "thread", missionId: "mission", agent: "bot" };
-  // SAFETY: the fingerprint reads only the account id, and the fake driver never touches Pi.
+  // SAFETY: the fingerprint reads only the account id, and the fake driver never touches the runtime.
   const input = (overrides: Partial<OpenSessionInput>): OpenSessionInput => ({
-    pi: { agentAccountId: "account" } as PiAccountRuntime,
+    runtime: { agentAccountId: "account" } as AccountRuntime,
     environment: {},
     workspace: { cwd: "/kitchen" },
     options: { model: null, effort: null },
@@ -77,7 +77,7 @@ test("idle sessions close largest first once their transcripts outgrow the limit
   const steps: string[] = [];
   const sizes: Record<string, number> = { broth: 30, feast: 80, salad: 15 };
   const driver: EngineDriver = {
-    ...piDriver,
+    ...adapterDriver,
     openSession: (input) =>
       Effect.gen(function* () {
         const name = input.workspace.cwd;
@@ -97,15 +97,15 @@ test("idle sessions close largest first once their transcripts outgrow the limit
   };
 
   const sessions = new LiveSessions({ idleTranscriptBytes: 50 });
-  // SAFETY: the fingerprint reads only the account id, and the fake driver never touches Pi.
-  const pi = { agentAccountId: "account" } as PiAccountRuntime;
+  // SAFETY: the fingerprint reads only the account id, and the fake driver never touches the runtime.
+  const runtime = { agentAccountId: "account" } as AccountRuntime;
 
   const run = (name: string) =>
     runPromise(
       Effect.scoped(
         Effect.asVoid(
           sessions.lease({ threadId: name, missionId: name }, driver, {
-            pi,
+            runtime,
             environment: {},
             workspace: { cwd: name },
             options: { model: null, effort: null },

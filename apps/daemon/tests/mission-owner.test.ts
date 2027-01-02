@@ -13,7 +13,7 @@ import { Effect } from "effect";
 import { attempt, runPromise } from "../src/shared/errors";
 import { externalFlags } from "./node-externals";
 
-test("a mission has one owner agent or none: plain Pi answers without one, the owner answers every message with its own settings unless the mission sets its own, the owner survives a restart, and deleting it leaves the mission with no agent", async () => {
+test("a mission has one owner agent or none: plain Chef answers without one, the owner answers every message with its own settings unless the mission sets its own, the owner survives a restart, and deleting it leaves the mission with no agent", async () => {
   const execute = promisify(execFile);
 
   await runPromise(

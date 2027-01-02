@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
-import { createTeam, withPiDesktop } from "./pi-fixture";
-import { systemText } from "./pi-model-server";
+import { createTeam, withModelDesktop } from "./model-fixture";
+import { systemText } from "./model-server";
 
 async function storedMissions(window: Page) {
   const reply = await window.evaluate(() => globalThis.window.chef.request({ type: "snapshot" }));
@@ -39,8 +39,8 @@ async function startMission(window: Page, prompt: string) {
 
 test("Missions with and without a Project share one sidebar section sorted by project or activity", async () => {
   test.setTimeout(150_000);
-  await withPiDesktop(async (desktop, pi) => {
-    let { window } = await pi.launch();
+  await withModelDesktop(async (desktop, fixture) => {
+    let { window } = await fixture.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     let side = sidebar(window);
@@ -56,7 +56,7 @@ test("Missions with and without a Project share one sidebar section sorted by pr
     expect(dinner.projectId).toBeNull();
     expect(dinner.workspaces).toEqual([]);
 
-    const prompt = pi.server.requests.findLast((request) => request.kind === "conversation");
+    const prompt = fixture.server.requests.findLast((request) => request.kind === "conversation");
 
     expect(prompt && systemText(prompt)).toContain("this Mission isn't attached to any Project");
 
@@ -163,7 +163,7 @@ test("Missions with and without a Project share one sidebar section sorted by pr
     await desktop.screenshot(test.info().outputPath("missions-by-activity.png"));
     await desktop.close();
     await desktop.stopDaemon();
-    ({ window } = await pi.launch());
+    ({ window } = await fixture.launch());
     side = sidebar(window);
 
     await expect(side.byActivity.getByRole("link")).toHaveCount(2);
@@ -208,8 +208,8 @@ test("Missions with and without a Project share one sidebar section sorted by pr
 });
 
 test("The Missions More menu starts a mission, adds a project and sorts the missions", async () => {
-  await withPiDesktop(async (desktop, pi) => {
-    const { window } = await pi.launch();
+  await withModelDesktop(async (desktop, fixture) => {
+    const { window } = await fixture.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     const side = sidebar(window);
@@ -273,8 +273,8 @@ test("The Missions More menu starts a mission, adds a project and sorts the miss
 
 test("The Missions More menu hides and shows agent missions and each project, and remembers the choice", async () => {
   test.setTimeout(150_000);
-  await withPiDesktop(async (desktop, pi) => {
-    let { window } = await pi.launch();
+  await withModelDesktop(async (desktop, fixture) => {
+    let { window } = await fixture.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     await createTeam(window);
@@ -368,7 +368,7 @@ test("The Missions More menu hides and shows agent missions and each project, an
 
     await desktop.close();
     await desktop.stopDaemon();
-    ({ window } = await pi.launch());
+    ({ window } = await fixture.launch());
     side = sidebar(window);
 
     await expect(side.mission(dinner.id)).toBeVisible();
@@ -394,8 +394,8 @@ test("The Missions More menu hides and shows agent missions and each project, an
 
 test("Hide in a project's menus removes it from the sidebar, and the Projects menu stays usable with dozens of projects", async () => {
   test.setTimeout(150_000);
-  await withPiDesktop(async (desktop, pi) => {
-    const { window } = await pi.launch();
+  await withModelDesktop(async (desktop, fixture) => {
+    const { window } = await fixture.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     const side = sidebar(window);

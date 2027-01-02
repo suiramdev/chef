@@ -84,7 +84,7 @@ function SkillForm({
     if (description.trim().length === 0)
       return {
         field: "description",
-        message: "Describe when Pi should use this skill.",
+        message: "Describe when agents should use this skill.",
       };
 
     return undefined;

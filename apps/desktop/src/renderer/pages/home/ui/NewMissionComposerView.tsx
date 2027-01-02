@@ -126,7 +126,10 @@ export function ProviderProblem({
       <Alert id={id} variant="warning">
         <AlertTitle>Connect a provider to start</AlertTitle>
         <AlertDescription>
-          <p>Your first mission needs a model. What you wrote stays here while you connect one.</p>
+          <p>
+            Your first mission needs a coding agent, such as Claude Code or Codex. What you wrote
+            stays here while you connect one.
+          </p>
           <Button type="button" size="sm" variant="outline" onClick={onConnect}>
             Connect a provider
           </Button>

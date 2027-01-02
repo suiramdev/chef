@@ -357,12 +357,19 @@ export type StoredRemoteListener = {
   readonly publicUrl: string | null;
 };
 
-const PiCredentialTypeSchema = Schema.Literals(["api_key", "oauth"]);
+const savedAuthorColumns = [
+  ["held_messages", "context_json"],
+  ["held_messages", "request_json"],
+  ["agent_messages", "context_json"],
+  ["missions", "handoff_json"],
+] as const;
 
-export type PiCredentialType = typeof PiCredentialTypeSchema.Type;
+const ProviderCredentialTypeSchema = Schema.Literals(["api_key", "oauth"]);
+
+export type ProviderCredentialType = typeof ProviderCredentialTypeSchema.Type;
 
 const ProviderSecretSchema = Schema.Struct({
-  type: PiCredentialTypeSchema,
+  type: ProviderCredentialTypeSchema,
   sealed: Schema.String,
   sealedFor: Schema.Literals(["provider", "account"]),
 });
@@ -380,7 +387,7 @@ export type StoredProviderAccount = {
   readonly agentAccountId: string;
   readonly providerId: string;
   readonly name: string;
-  readonly type: PiCredentialType;
+  readonly type: ProviderCredentialType;
   readonly paused: boolean;
   readonly signedOut: boolean;
   readonly hint: string | null;
@@ -391,7 +398,7 @@ export type StoredProviderAccount = {
 };
 
 export type StoredProviderSecret = {
-  readonly type: PiCredentialType;
+  readonly type: ProviderCredentialType;
   readonly sealed: string;
   readonly sealedFor: "provider" | "account";
 };
@@ -407,7 +414,7 @@ export type StoredMcpServer = {
   readonly connector: ConnectorLink | null;
 };
 
-// SAFETY: `sealed` is the SecretStore envelope of Pi's whole OAuth state for the server at that URL.
+// SAFETY: `sealed` is the SecretStore envelope of the whole OAuth state for the server at that URL.
 export type StoredMcpOAuthCredential = {
   readonly serverName: string;
   readonly serverUrl: string;
@@ -432,11 +439,6 @@ export type StoredPlugin = {
   readonly root: string;
   readonly enabled: boolean;
   readonly parts: ReadonlyArray<PluginPart> | null;
-};
-
-export type StoredPiExtension = {
-  readonly path: string;
-  readonly enabled: boolean;
 };
 
 export class BotNameTakenError extends Error {
@@ -567,6 +569,8 @@ export interface Database {
     providerId: string,
     ids: ReadonlyArray<string>,
   ): Promise<boolean>;
+  modelsInUse(): Promise<ReadonlyArray<string>>;
+  replaceModels(replacements: ReadonlyMap<string, string | null>): Promise<void>;
   deleteProviderAccount(agentAccountId: string, id: string): Promise<void>;
   hasSealedSecrets(): Promise<boolean>;
   mcpServers(): Promise<ReadonlyArray<StoredMcpServer>>;
@@ -585,7 +589,6 @@ export interface Database {
     supersedes: CredentialHolder | null,
   ): Promise<void>;
   deleteCredential(sharedId: string): Promise<boolean>;
-  piExtensions(): Promise<ReadonlyArray<StoredPiExtension>>;
   plugins(): Promise<ReadonlyArray<StoredPlugin>>;
   savePlugins(plugins: ReadonlyArray<StoredPlugin>): Promise<void>;
   pluginData(plugin: string, kind: PluginDataKind, key: string): Promise<string | undefined>;
@@ -593,12 +596,11 @@ export interface Database {
   savePluginData(plugin: string, kind: PluginDataKind, key: string, value: string): Promise<void>;
   deletePluginData(plugin: string, entry?: { kind: PluginDataKind; key: string }): Promise<void>;
   pluginsWithData(): Promise<ReadonlySet<string>>;
-  setPiExtensionEnabled(path: string, enabled: boolean): Promise<void>;
   skillStates(): Promise<ReadonlyMap<string, boolean>>;
   setSkillEnabled(directory: string, enabled: boolean): Promise<void>;
-  piPackages(): Promise<ReadonlyArray<string>>;
-  addPiPackage(source: string, replacing: ReadonlyArray<string>): Promise<void>;
-  removePiPackage(source: string): Promise<void>;
+  pluginPackages(): Promise<ReadonlyArray<string>>;
+  addPluginPackage(source: string, replacing: ReadonlyArray<string>): Promise<void>;
+  removePluginPackage(source: string): Promise<void>;
   marketplaceInstalls(): Promise<ReadonlyArray<StoredMarketplaceInstall>>;
   saveMarketplaceInstall(install: StoredMarketplaceInstall): Promise<void>;
   deleteMarketplaceInstall(kind: MarketplaceKind, slug: string): Promise<void>;
@@ -1170,7 +1172,7 @@ const retiredStarterInstructions: ReadonlyArray<readonly [string, string]> = [
 ];
 
 // SAFETY: the highest user_version this build's migrations write; bump it with every new versioned step.
-export const schemaVersion = 31;
+export const schemaVersion = 32;
 
 export const agentChatPageRuns = 20;
 
@@ -2719,6 +2721,51 @@ export async function openDatabase(filename: string): Promise<Database> {
               yield* sql`PRAGMA user_version = 31`;
             }
 
+            if ((named?.user_version ?? 0) < 32) {
+              yield* sql`UPDATE agent_accounts SET name = 'Chef'
+                WHERE harness_id = 'pi' AND name = 'Pi'`;
+
+              yield* sql`UPDATE agent_accounts SET harness_id = 'chef' WHERE harness_id = 'pi'`;
+              yield* sql`UPDATE missions SET harness_id = 'chef' WHERE harness_id = 'pi'`;
+              yield* sql`UPDATE bots SET harness_id = 'chef' WHERE harness_id = 'pi'`;
+              yield* sql`UPDATE threads SET resume_token = NULL WHERE resume_token IS NOT NULL`;
+              yield* sql`UPDATE thread_events SET event = replace(event, '"type":"pi"', '"type":"assistant"')
+                WHERE instr(event, '"type":"pi"') > 0`;
+
+              const [credentials] =
+                yield* sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'agent_credentials'`;
+
+              if (credentials)
+                yield* sql`UPDATE agent_credentials SET holder = 'assistant' WHERE holder = 'pi'`;
+
+              for (const [table, column] of savedAuthorColumns) {
+                const columns = (yield* sql.unsafe<{ name: string }>(
+                  `PRAGMA table_info(${table})`,
+                )).map(({ name }) => name);
+
+                if (columns.includes(column))
+                  yield* sql.unsafe(
+                    `UPDATE ${table} SET ${column} = replace(${column}, '"type":"pi"', '"type":"assistant"')
+                      WHERE instr(${column}, '"type":"pi"') > 0`,
+                  );
+              }
+
+              const [agentSessions] =
+                yield* sql`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'thread_agent_sessions'`;
+
+              if (agentSessions) yield* sql`DELETE FROM thread_agent_sessions`;
+
+              yield* sql`DROP TABLE IF EXISTS pi_extensions`;
+              yield* sql`DROP TABLE IF EXISTS plugin_packages`;
+              yield* sql`ALTER TABLE pi_packages RENAME TO plugin_packages`;
+              yield* sql`DROP INDEX IF EXISTS pi_credentials_order`;
+              yield* sql`ALTER TABLE pi_credentials RENAME TO provider_accounts`;
+              yield* sql`CREATE INDEX provider_accounts_order
+                ON provider_accounts(agent_account_id, provider_id, position)`;
+
+              yield* sql`PRAGMA user_version = 32`;
+            }
+
             const accountSettingsColumns = yield* sql<{
               name: string;
             }>`PRAGMA table_info(agent_account_settings)`;
@@ -2742,7 +2789,7 @@ export async function openDatabase(filename: string): Promise<Database> {
             if (!missionColumns.includes("number"))
               yield* sql`ALTER TABLE missions ADD COLUMN number INTEGER`;
 
-            // SAFETY: a run's checkpoint is where its engine session stood when it ended, so rewinding the thread can resume the session there. Version 13 dropped the column with the engines that wrote it; Pi writes it again. Idempotent and after every versioned step, so no earlier step drops it again and it never competes for a version number with another branch.
+            // SAFETY: a run's checkpoint is where its engine session stood when it ended, so rewinding the thread can resume the session there. Idempotent and after every versioned step, so no earlier step drops it again and it never competes for a version number with another branch.
             const runColumnsNow = (yield* sql<{
               name: string;
             }>`PRAGMA table_info(thread_runs)`).map((column) => column.name);
@@ -3962,13 +4009,13 @@ export async function openDatabase(filename: string): Promise<Database> {
             limitedUntil: number | null;
           }>`SELECT id, provider_id AS providerId, name, type, paused, signed_out AS signedOut, hint, plan,
               usage, limited, limited_until AS limitedUntil
-            FROM pi_credentials WHERE agent_account_id = ${agentAccountId}
+            FROM provider_accounts WHERE agent_account_id = ${agentAccountId}
             ORDER BY provider_id, position, rowid`;
 
           return rows.map((row) => ({
             ...row,
             agentAccountId,
-            type: Schema.decodeUnknownSync(PiCredentialTypeSchema)(row.type),
+            type: Schema.decodeUnknownSync(ProviderCredentialTypeSchema)(row.type),
             paused: row.paused === 1,
             signedOut: row.signedOut === 1,
             limited: row.limited === 1,
@@ -3981,7 +4028,7 @@ export async function openDatabase(filename: string): Promise<Database> {
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           const [row] = yield* sql`SELECT type, sealed, sealed_for AS sealedFor
-            FROM pi_credentials WHERE id = ${id}`;
+            FROM provider_accounts WHERE id = ${id}`;
 
           return row ? Schema.decodeUnknownSync(ProviderSecretSchema)(row) : null;
         }),
@@ -3990,10 +4037,10 @@ export async function openDatabase(filename: string): Promise<Database> {
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const rows = yield* sql`INSERT INTO pi_credentials
+          const rows = yield* sql`INSERT INTO provider_accounts
             (id, agent_account_id, provider_id, name, position, type, sealed, updated_at)
             SELECT ${account.id}, id, ${account.providerId}, ${account.name},
-              (SELECT COALESCE(MAX(position) + 1, 0) FROM pi_credentials
+              (SELECT COALESCE(MAX(position) + 1, 0) FROM provider_accounts
                 WHERE agent_account_id = ${account.agentAccountId} AND provider_id = ${account.providerId}),
               ${account.type}, ${account.sealed}, ${new Date().toISOString()}
             FROM agent_accounts WHERE id = ${account.agentAccountId}
@@ -4010,7 +4057,7 @@ export async function openDatabase(filename: string): Promise<Database> {
           const sql = yield* SqlClient.SqlClient;
           const paused = change.paused === undefined ? null : change.paused ? 1 : 0;
           const rows =
-            yield* sql`UPDATE pi_credentials SET name = COALESCE(${change.name ?? null}, name),
+            yield* sql`UPDATE provider_accounts SET name = COALESCE(${change.name ?? null}, name),
               paused = COALESCE(${paused}, paused)
             WHERE id = ${id} AND agent_account_id = ${agentAccountId} RETURNING id`;
 
@@ -4023,20 +4070,20 @@ export async function openDatabase(filename: string): Promise<Database> {
           const sql = yield* SqlClient.SqlClient;
 
           if (state.signedOut !== undefined)
-            yield* sql`UPDATE pi_credentials SET signed_out = ${state.signedOut ? 1 : 0} WHERE id = ${id}`;
+            yield* sql`UPDATE provider_accounts SET signed_out = ${state.signedOut ? 1 : 0} WHERE id = ${id}`;
 
           if (state.hint !== undefined)
-            yield* sql`UPDATE pi_credentials SET hint = ${state.hint} WHERE id = ${id}`;
+            yield* sql`UPDATE provider_accounts SET hint = ${state.hint} WHERE id = ${id}`;
 
           if (state.plan !== undefined)
-            yield* sql`UPDATE pi_credentials SET plan = ${state.plan} WHERE id = ${id}`;
+            yield* sql`UPDATE provider_accounts SET plan = ${state.plan} WHERE id = ${id}`;
 
           if (state.usage !== undefined)
-            yield* sql`UPDATE pi_credentials
+            yield* sql`UPDATE provider_accounts
               SET usage = ${state.usage === null ? null : encodeUsage(state.usage)} WHERE id = ${id}`;
 
           if (state.limited !== undefined)
-            yield* sql`UPDATE pi_credentials SET limited = ${state.limited ? 1 : 0},
+            yield* sql`UPDATE provider_accounts SET limited = ${state.limited ? 1 : 0},
               limited_until = ${state.limitedUntil ?? null} WHERE id = ${id}`;
         }),
       ),
@@ -4068,7 +4115,7 @@ export async function openDatabase(filename: string): Promise<Database> {
 
           return yield* sql.withTransaction(
             Effect.gen(function* () {
-              const stored = yield* sql<{ id: string }>`SELECT id FROM pi_credentials
+              const stored = yield* sql<{ id: string }>`SELECT id FROM provider_accounts
                 WHERE agent_account_id = ${agentAccountId} AND provider_id = ${providerId}`;
 
               if (
@@ -4079,9 +4126,80 @@ export async function openDatabase(filename: string): Promise<Database> {
                 return false;
 
               for (const [position, id] of ids.entries())
-                yield* sql`UPDATE pi_credentials SET position = ${position} WHERE id = ${id}`;
+                yield* sql`UPDATE provider_accounts SET position = ${position} WHERE id = ${id}`;
 
               return true;
+            }),
+          );
+        }),
+      ),
+    modelsInUse: () =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const rows = yield* sql<{ model: string }>`
+            SELECT model FROM missions WHERE model IS NOT NULL
+            UNION SELECT model FROM bots WHERE model IS NOT NULL
+            UNION SELECT default_model FROM agent_account_settings WHERE default_model IS NOT NULL
+            UNION SELECT title_model FROM agent_account_settings WHERE title_model IS NOT NULL
+            UNION SELECT exploration_model FROM agent_account_settings
+              WHERE exploration_model IS NOT NULL
+            UNION SELECT model_id FROM agent_account_models
+            UNION SELECT json_extract(item.value, '$.model') FROM agent_account_settings,
+              json_each(agent_account_settings.fallbacks, '$.models') AS item
+              WHERE fallbacks IS NOT NULL`;
+
+          return rows.map(({ model }) => model);
+        }),
+      ),
+    replaceModels: (replacements) =>
+      runtime.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+
+          yield* sql.withTransaction(
+            Effect.gen(function* () {
+              for (const [model, next] of replacements) {
+                yield* sql`UPDATE missions SET model = ${next} WHERE model = ${model}`;
+                yield* sql`UPDATE bots SET model = ${next} WHERE model = ${model}`;
+                yield* sql`UPDATE agent_account_settings SET default_model = ${next}
+                  WHERE default_model = ${model}`;
+
+                yield* sql`UPDATE agent_account_settings SET title_model = ${next}
+                  WHERE title_model = ${model}`;
+
+                yield* sql`UPDATE agent_account_settings SET exploration_model = ${next}
+                  WHERE exploration_model = ${model}`;
+
+                if (next !== null)
+                  yield* sql`UPDATE OR IGNORE agent_account_models SET model_id = ${next}
+                    WHERE model_id = ${model}`;
+
+                yield* sql`DELETE FROM agent_account_models WHERE model_id = ${model}`;
+              }
+
+              const saved = yield* sql<{ id: string; fallbacks: string }>`
+                SELECT agent_account_id AS id, fallbacks FROM agent_account_settings
+                WHERE fallbacks IS NOT NULL`;
+
+              for (const { id, fallbacks } of saved) {
+                const settings = decodeFallbacks(fallbacks);
+                const models = settings.models.flatMap((item) => {
+                  const next = replacements.has(item.model)
+                    ? replacements.get(item.model)
+                    : item.model;
+
+                  return next ? [{ ...item, model: next }] : [];
+                });
+
+                const unique = models.filter(
+                  ({ model }, index) => models.findIndex((item) => item.model === model) === index,
+                );
+
+                yield* sql`UPDATE agent_account_settings
+                  SET fallbacks = ${encodeFallbacks({ ...settings, models: unique })}
+                  WHERE agent_account_id = ${id}`;
+              }
             }),
           );
         }),
@@ -4090,7 +4208,7 @@ export async function openDatabase(filename: string): Promise<Database> {
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`DELETE FROM pi_credentials
+          yield* sql`DELETE FROM provider_accounts
             WHERE id = ${id} AND agent_account_id = ${agentAccountId}`;
         }),
       ),
@@ -4098,7 +4216,7 @@ export async function openDatabase(filename: string): Promise<Database> {
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const [row] = yield* sql`SELECT 1 FROM pi_credentials
+          const [row] = yield* sql`SELECT 1 FROM provider_accounts
             UNION ALL SELECT 1 FROM mcp_servers WHERE secrets_sealed IS NOT NULL
             UNION ALL SELECT 1 FROM mcp_oauth_credentials
             UNION ALL SELECT 1 FROM plugin_data WHERE kind = 'secret'
@@ -4299,26 +4417,6 @@ export async function openDatabase(filename: string): Promise<Database> {
           return rows.length !== 0;
         }),
       ),
-    piExtensions: () =>
-      runtime.runPromise(
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          const rows = yield* sql<{ path: string; enabled: number }>`SELECT path, enabled
-            FROM pi_extensions ORDER BY path`;
-
-          return rows.map(({ path, enabled }) => ({ path, enabled: enabled !== 0 }));
-        }),
-      ),
-    setPiExtensionEnabled: (path, enabled) =>
-      runtime.runPromise(
-        Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          yield* sql`INSERT INTO pi_extensions (path, enabled, updated_at)
-            VALUES (${path}, ${enabled ? 1 : 0}, ${new Date().toISOString()})
-            ON CONFLICT(path) DO UPDATE SET enabled = excluded.enabled,
-              updated_at = excluded.updated_at`;
-        }),
-      ),
     plugins: () =>
       runtime.runPromise(
         Effect.gen(function* () {
@@ -4423,36 +4521,36 @@ export async function openDatabase(filename: string): Promise<Database> {
               updated_at = excluded.updated_at`;
         }),
       ),
-    piPackages: () =>
+    pluginPackages: () =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          const rows = yield* sql<{ source: string }>`SELECT source FROM pi_packages
+          const rows = yield* sql<{ source: string }>`SELECT source FROM plugin_packages
             ORDER BY installed_at, source`;
 
           return rows.map(({ source }) => source);
         }),
       ),
-    addPiPackage: (source, replacing) =>
+    addPluginPackage: (source, replacing) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
           yield* sql.withTransaction(
             Effect.gen(function* () {
               for (const replaced of replacing)
-                yield* sql`DELETE FROM pi_packages WHERE source = ${replaced}`;
+                yield* sql`DELETE FROM plugin_packages WHERE source = ${replaced}`;
 
-              yield* sql`INSERT OR IGNORE INTO pi_packages (source, installed_at)
+              yield* sql`INSERT OR IGNORE INTO plugin_packages (source, installed_at)
                 VALUES (${source}, ${new Date().toISOString()})`;
             }),
           );
         }),
       ),
-    removePiPackage: (source) =>
+    removePluginPackage: (source) =>
       runtime.runPromise(
         Effect.gen(function* () {
           const sql = yield* SqlClient.SqlClient;
-          yield* sql`DELETE FROM pi_packages WHERE source = ${source}`;
+          yield* sql`DELETE FROM plugin_packages WHERE source = ${source}`;
         }),
       ),
     marketplaceInstalls: () =>

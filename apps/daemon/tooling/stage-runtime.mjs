@@ -107,13 +107,12 @@ export async function stageDaemonRuntime(resourcesDir, manifest = { type: "modul
   ])
     await cp(directory, path.join(modulesDir, name), { recursive: true, dereference: true });
 
-  let piPackages = 0;
+  let adapterPackages = 0;
 
-  // SAFETY: the daemon resolves the Anthropic auth extension at runtime, so it ships beside Pi rather than inside the bundle.
-  for (const name of ["@earendil-works/pi-coding-agent", "@gotgenes/pi-anthropic-auth"])
-    piPackages += await copyPackageClosure(daemonDir, name, modulesDir);
+  for (const name of ["@agentclientprotocol/claude-agent-acp", "@agentclientprotocol/codex-acp"])
+    adapterPackages += await copyPackageClosure(daemonDir, name, modulesDir);
 
-  console.log(`Bundled Pi with ${piPackages} packages.`);
+  console.log(`Bundled the agent adapters with ${adapterPackages} packages.`);
 
   await cp(path.resolve(daemonDir, "../../marketplace"), path.join(resourcesDir, "marketplace"), {
     recursive: true,

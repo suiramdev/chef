@@ -90,19 +90,6 @@
       "matchPackageNames": ["@types/node"],
       "matchUpdateTypes": ["major"],
       "enabled": false
-    },
-    {
-      "description": "One pull request moves Pi in every workspace, as soon as a version is released.",
-      "matchPackageNames": ["@earendil-works/pi-*"],
-      "groupName": "Pi",
-      "rangeStrategy": "pin",
-      "separateMajorMinor": false,
-      "dependencyDashboardApproval": false,
-      "schedule": ["at any time"],
-      "minimumReleaseAge": null,
-      "prHourlyLimit": 0,
-      "prConcurrentLimit": 0,
-      "branchConcurrentLimit": 0
     }
   ]
 }

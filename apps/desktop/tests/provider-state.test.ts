@@ -24,7 +24,7 @@ const state = (overrides: Partial<AgentAccountStatus>) =>
 
 describe("provider state in the model picker", () => {
   test("an engine ready on its own sign-in shows no billing warning", () => {
-    expect(state({ message: "Sign-in managed by Pi." })).toEqual({
+    expect(state({ message: "Sign-in managed by the agent." })).toEqual({
       disabled: false,
     });
   });

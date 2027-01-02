@@ -1,5 +1,7 @@
 # RFC 0002 : orchestrateur multi-moteurs
 
+> **Remplacée.** Pi a été retiré de Chef. Une couche d'adaptateurs, `apps/daemon/src/engines/adapter`, pilote à sa place les CLI de l'utilisateur (Claude Code, Codex, OpenCode et Antigravity) par ACP.
+
 - Statut : brouillon. Ce document décrit un design, il ne contient pas de code.
 - Périmètre : `apps/daemon/src` (orchestrateur, comptes agent, harness), `packages/domain`, `packages/protocol` et `packages/database`.
 - RFC liée : [RFC 0001, environnements distants](https://github.com/Romariin/chef/pull/126). Cette RFC-ci suppose ce qui y est décidé : un daemon headless par environnement, plusieurs environnements par client et un protocole commun à desktop et mobile.

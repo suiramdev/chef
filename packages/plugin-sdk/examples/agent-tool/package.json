@@ -11,20 +11,11 @@
     "skills"
   ],
   "type": "module",
-  "devDependencies": {
-    "@earendil-works/pi-coding-agent": "^1.10.0",
-    "typebox": "^1.3.0"
-  },
   "chef": {
     "id": "decisions",
     "name": "Decisions",
     "sdk": "^0.1.7",
     "app": "dist/app.js",
     "daemon": "dist/daemon.js"
-  },
-  "pi": {
-    "extensions": [
-      "./src/pi.ts"
-    ]
   }
 }

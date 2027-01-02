@@ -1,6 +1,9 @@
-import type { ProviderAccountDatabase } from "../src/engines/pi/provider-accounts";
+import type { MigrationDatabase } from "../src/engines/adapter/migrate";
+import type { ProviderAccountDatabase } from "../src/engines/adapter/provider-accounts";
 
-export const noProviderAccounts: ProviderAccountDatabase = {
+export const noProviderAccounts: ProviderAccountDatabase & MigrationDatabase = {
+  modelsInUse: async () => [],
+  replaceModels: async () => undefined,
   agentAccountSettings: async (agentAccountId) => ({
     agentAccountId,
     models: [],

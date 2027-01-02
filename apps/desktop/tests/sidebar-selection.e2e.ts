@@ -2,7 +2,7 @@ import type { Command, Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
-import { createTeam, withPiDesktop } from "./pi-fixture";
+import { createTeam, withModelDesktop } from "./model-fixture";
 
 async function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
@@ -18,8 +18,8 @@ async function snapshot(window: Page) {
 
 test("Shift+click selects sidebar rows of every type, and the context menu acts on all of them while a single row keeps its own menu", async () => {
   test.setTimeout(150_000);
-  await withPiDesktop(async (desktop, pi) => {
-    const { window, account } = await pi.launch();
+  await withModelDesktop(async (desktop, fixture) => {
+    const { window, account } = await fixture.launch();
 
     await createTeam(window);
 
@@ -59,7 +59,7 @@ test("Shift+click selects sidebar rows of every type, and the context menu acts 
         projectId,
         prompt: name,
         agentAccountId: account.id,
-        model: pi.model,
+        model: fixture.model,
         effort: null,
         mode: "checkout",
         approvalMode: "auto",

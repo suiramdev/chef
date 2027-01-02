@@ -1,8 +1,6 @@
 # Chef plug-ins
 
-A Chef plug-in adds to Chef, or changes it: pages, tabs and buttons of its own, any component, button or function Chef's interface already has, and the daemon, the background process that runs missions. This page is for people who write one.
-
-A plug-in that changes how agents work is a Pi extension instead: see [Pi extensions in Chef](extensions.md). One package can hold both, and the two can talk: see [Add a tool for agents](#add-a-tool-for-agents).
+A Chef plug-in adds to Chef, or changes it: pages, tabs and buttons of its own, any component, button or function Chef's interface already has, and the daemon, the background process that runs missions. It can also [give agents tools](#add-a-tool-for-agents) and skills. This page is for people who write one.
 
 > The plug-in API is new. It is at version 0.1, and can change until 1.0. [#308](https://github.com/suiramdev/chef/issues/308) lists what comes next.
 
@@ -324,18 +322,20 @@ export default definePlugin((chef) => {
 });
 ```
 
-| Call                                      | Effect                                                                                                                       |
-| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `chef.operation(name, override)`          | Wraps a [named operation](#named-operations). Its name, input and result stay the same within a major version                |
-| `chef.function(address, override)`        | Runs `override(next, ...args)` instead of a daemon function or a service's method                                            |
-| `chef.method(name, run, { access })`      | A method your interface part can call                                                                                        |
-| `chef.emit(name, data)`                   | Sends an event to your interface part                                                                                        |
-| `chef.storage`                            | `get`, `set`, `delete` and `keys`. Holds anything JSON can                                                                   |
-| `chef.secrets`                            | `get`, `set` and `delete`. Holds text, encrypted with the same key as Chef's own secrets                                     |
-| `chef.background(run, { everyMs })`       | Runs `run(signal)` once the plug-in has started, and again `everyMs` after each run if you set it. Stop when `signal` aborts |
-| `chef.onDispose(callback)`, `chef.signal` | Clean up when the plug-in is turned off or replaced                                                                          |
+| Call                                                | Effect                                                                                                                       |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `chef.operation(name, override)`                    | Wraps a [named operation](#named-operations). Its name, input and result stay the same within a major version                |
+| `chef.function(address, override)`                  | Runs `override(next, ...args)` instead of a daemon function or a service's method                                            |
+| `chef.method(name, run, { access })`                | A method your interface part can call                                                                                        |
+| `chef.emit(name, data)`                             | Sends an event to your interface part                                                                                        |
+| `chef.tool({ name, description, parameters, run })` | A tool for agents. See [Add a tool for agents](#add-a-tool-for-agents)                                                       |
+| `chef.skills(folder)`                               | A folder of skills for agents. See [Bring a skill for agents](#bring-a-skill-for-agents)                                     |
+| `chef.storage`                                      | `get`, `set`, `delete` and `keys`. Holds anything JSON can                                                                   |
+| `chef.secrets`                                      | `get`, `set` and `delete`. Holds text, encrypted with the same key as Chef's own secrets                                     |
+| `chef.background(run, { everyMs })`                 | Runs `run(signal)` once the plug-in has started, and again `everyMs` after each run if you set it. Stop when `signal` aborts |
+| `chef.onDispose(callback)`, `chef.signal`           | Clean up when the plug-in is turned off or replaced                                                                          |
 
-Call `operation`, `function`, `method` and `background` while the plug-in is being set up. Setup has 5 seconds: move slow work to `chef.background`.
+Call `operation`, `function`, `method`, `tool`, `skills` and `background` while the plug-in is being set up. Setup has 5 seconds: move slow work to `chef.background`.
 
 ### Read missions, projects and agents
 
@@ -435,40 +435,41 @@ Storage and secrets belong to the plug-in's `id`. They survive restarts and upda
 
 ## Add a tool for agents
 
-A package can also hold a Pi extension, in the `pi` section of `package.json`. `@usechef/plugin-sdk/pi` connects it to the daemon part:
-
-```json
-{
-  "pi": { "extensions": ["./dist/pi.js"] },
-  "chef": { "id": "pot", "sdk": "^0.1.7", "app": "dist/app.js", "daemon": "dist/daemon.js" }
-}
-```
+The daemon part can give agents tools. They work whichever coding CLI runs the agent:
 
 ```js
-// dist/pi.js
-import { connectToChef } from "@usechef/plugin-sdk/pi";
+// daemon
+chef.tool({
+  name: "stir_pot",
+  label: "Stir the pot",
+  description: "Stir the pot.",
+  parameters: { type: "object", properties: { by: { type: "number" } }, required: ["by"] },
+  async run({ by }, { signal }) {
+    const total = await pot.stir(Number(by), signal);
 
-export default function (pi) {
-  const chef = connectToChef("pot");
+    chef.emit("stirred", total);
 
-  pi.registerTool({
-    name: "stir_pot",
-    label: "Stir the pot",
-    description: "Stir the pot.",
-    parameters: { type: "object", properties: { by: { type: "number" } }, required: ["by"] },
-    async execute(_id, { by }) {
-      const total = await chef.call("stir", by);
-
-      return { content: [{ type: "text", text: `Stirred ${total} times` }], details: undefined };
-    },
-  });
-}
+    return `Stirred ${total} times`;
+  },
+});
 ```
 
-- `connectToChef(id)` takes the `id` of the `chef` section. In TypeScript, `connectToChef<PotApi>("pot")` checks the calls. It can call every method, whatever its `access`. So the tool decides what agents may do with the plug-in, including in missions started from a paired device or by a member.
-- When the method calls `chef.emit`, every open page that listens is updated.
-- In Chef, the import works as it is, in JavaScript and TypeScript. For your extension to load in plain Pi too, bundle the helper into it, as you do for `dist/app.js` but without leaving it out. There, `chef.inChef` is `false` and a call fails with an explanation. Check `inChef` to leave a tool out instead.
-- The Pi extension has its own switch in Marketplace › Plug-ins, named after the plug-in, such as **Pot (Pi extension)**. If a package has several, each one shows its file instead. If only the daemon part is off, a call fails with an error that tells the agent why, and to tell the user instead of trying again. If only the Pi extension is off, agents don't have the tool, and the rest works.
+| Field         | Meaning                                                                                                                       |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `name`        | Lowercase letters, digits and `_`, starting with a letter, 64 characters at most. A plug-in can't have two with the same name |
+| `label`       | A short title for people. Optional                                                                                            |
+| `description` | What the tool does. Agents read it to decide when to call it                                                                  |
+| `parameters`  | A JSON Schema of the input                                                                                                    |
+| `run`         | Gets the input and `{ signal }`, and returns the answer. Stop when `signal` aborts                                            |
+
+- The agent gets what `run` returns as text: a string as it is, anything else as JSON. If `run` throws, it gets the error's message.
+- Calls follow the mission's approval mode: in **Ask** mode, Chef asks the user before it runs the tool. In the other modes the tool itself decides what agents may do with the plug-in, including in missions started from a paired device or by a member.
+- Chef doesn't check the input against `parameters`, so check it yourself. In TypeScript, `chef.tool<Input>` gives it a type.
+- `run` doesn't know which mission calls it. If that matters, ask for it in `parameters`, such as the folder the agent works in.
+- When the tool calls `chef.emit`, every open page that listens is updated.
+- If Chef has a tool with the same name, agents get Chef's. Choose a name of your own.
+- Sub-agents don't have it.
+- The tool comes and goes with the plug-in's switch, in new conversations.
 
 ### Draw its calls
 
@@ -488,33 +489,27 @@ A folder on this computer reloads by itself when one of these files changes, or 
 
 ### Bring a skill for agents
 
-A tool's description says what it does. A skill says when to use it, and how your tools work together, so that agents other than the one that wrote the plug-in use it well. Put it in `skills/<name>/SKILL.md`, and announce the folder from the Pi extension:
+A tool's description says what it does. A skill says when to use it, and how your tools work together, so that agents other than the one that wrote the plug-in use it well. Put it in `skills/<name>/SKILL.md`, and announce the folder from the daemon part:
 
 ```js
-import { fileURLToPath } from "node:url";
-
-const skills = fileURLToPath(new URL("../skills", import.meta.url));
-
-export default function (pi) {
-  pi.on("resources_discover", () => ({ skillPaths: [skills] }));
-}
+chef.skills("../skills");
 ```
 
 - Start `SKILL.md` with a `name` and a `description`. Agents see only these two until they read the file, so the description says when the skill applies.
-- Chef doesn't read a `skills` entry in the `pi` section: only `resources_discover` adds the folder.
+- The path starts from the built daemon file, such as `dist/daemon.js`, not from `src`. It can also be a full path or a `file:` URL.
 - If a skill with the same name is already there, that one is used. Choose a name of your own.
-- The skill comes and goes with the Pi extension's switch, in new conversations. It isn't on the Skills page or in the `/` menu, and an agent limited to chosen skills doesn't get it.
+- The skill comes and goes with the plug-in's switch, in new conversations. It isn't on the Skills page or in the `/` menu, and an agent limited to chosen skills doesn't get it.
 - To publish the plug-in, add `skills` to `files` in `package.json`.
 
 ## On the phone
 
 The phone app runs no plug-in code. It sends commands to the servers it is paired with, and plug-ins run there:
 
-| Part           | On the phone                                                                                                                                                       |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Daemon part    | Works. Your overrides apply to what the phone asks for, and what you refuse shows your message with your plug-in's name                                            |
-| Pi extension   | Works. Agents on the server have its tools. Each call is an ordinary step, such as "Used stir_pot", without your card. Opening the step shows its input and output |
-| Interface part | Doesn't show: no pages, mission tabs, buttons, menu items, sections, badges, tool cards, styles or changes to Chef's interface                                     |
+| Part             | On the phone                                                                                                                                                 |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Daemon part      | Works. Your overrides apply to what the phone asks for, and what you refuse shows your message with your plug-in's name                                      |
+| Tools and skills | Work. Agents on the server have them. Each call is an ordinary step, such as "Used stir_pot", without your card. Opening the step shows its input and output |
+| Interface part   | Doesn't show: no pages, mission tabs, buttons, menu items, sections, badges, tool cards, styles or changes to Chef's interface                               |
 
 So that your plug-in is useful there too:
 
@@ -544,7 +539,7 @@ It reads the built code, and doesn't run it. An address put together from pieces
 
 A package from npm or Git updates when the user accepts it. Before that, Chef downloads the new version without running any of its code or install scripts, and shows which parts it adds or removes, which addresses it starts or stops changing, and whether it works in this version of Chef.
 
-A new version that adds an interface or a daemon part leaves that part off. The rest of the plug-in keeps working, and the Installed tab has a **Turn on new part** button. The same goes for a folder on this computer. A Pi extension that an update adds does load in new conversations.
+A new version that adds an interface or a daemon part leaves that part off. The rest of the plug-in keeps working, and the Installed tab has a **Turn on new part** button. The same goes for a folder on this computer.
 
 ## Publish it
 

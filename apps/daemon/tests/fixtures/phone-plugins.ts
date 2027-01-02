@@ -10,7 +10,11 @@ import { Effect, Schedule } from "effect";
 import { type DaemonClient, withDaemon } from "./daemon-client";
 import { greet, pairPhone, reply } from "./phone-client";
 
-const environment: NodeJS.ProcessEnv = { ...process.env, CHEF_SECRET_STORE: "file" };
+const environment: NodeJS.ProcessEnv = {
+  ...process.env,
+  CHEF_SECRET_STORE: "file",
+  CHEF_OPENCODE_PATH: process.execPath,
+};
 
 delete environment.CHEF_DAEMON_TCP;
 
@@ -59,7 +63,6 @@ await Effect.runPromise(
       Effect.gen(function* () {
         const dataDir = path.join(directory, "data");
         const root = path.join(directory, "pot");
-        const extension = path.join(directory, "spoon");
         const stateFile = path.join(directory, "state");
 
         const manifest = (version: string) =>
@@ -81,14 +84,8 @@ await Effect.runPromise(
           });
 
         yield* Effect.promise(async () => {
-          await Promise.all([mkdir(dataDir, { mode: 0o700 }), mkdir(root), mkdir(extension)]);
+          await Promise.all([mkdir(dataDir, { mode: 0o700 }), mkdir(root)]);
           await writeFile(path.join(root, "daemon.js"), pot(stateFile));
-          await writeFile(
-            path.join(extension, "package.json"),
-            JSON.stringify({ name: "spoon", version: "1.0.0", pi: { extensions: ["./spoon.js"] } }),
-          );
-
-          await writeFile(path.join(extension, "spoon.js"), "module.exports = function () {};");
         });
 
         yield* manifest("1.0.0");
@@ -134,7 +131,7 @@ await Effect.runPromise(
                 yield* Effect.all(
                   [desktop, phone].flatMap((reader) => [
                     reader.request({ type: "plugins" }),
-                    reader.request({ type: "pi-extension-catalog" }),
+                    reader.request({ type: "plugin-catalog" }),
                   ]),
                 );
 
@@ -150,18 +147,11 @@ await Effect.runPromise(
             const toggle = (enabled: boolean) =>
               ({ type: "set-plugin-enabled", id: "pot", enabled }) as const;
 
-            yield* changes("a Pi package", 1, desktop, {
-              type: "install-pi-package",
-              source: extension,
+            yield* changes("a plug-in", 1, desktop, {
+              type: "install-plugin-package",
+              source: root,
             });
 
-            yield* changes("a Pi extension turned off", 1, phone, {
-              type: "set-pi-extension-enabled",
-              path: path.join(extension, "spoon.js"),
-              enabled: false,
-            });
-
-            yield* changes("a plug-in", 1, desktop, { type: "install-pi-package", source: root });
             yield* partIs("running");
 
             const { agentAccounts } = yield* snapshotOf(phone);
@@ -214,7 +204,7 @@ await Effect.runPromise(
               toggle(false),
               { type: "set-plugin-order", ids: ["pot"] },
               { type: "set-plugin-safe-mode", on: true },
-              { type: "remove-pi-package", source: root },
+              { type: "remove-plugin-package", source: root },
             ] as const) {
               const refused = reply(yield* guest.request(command), "error");
 
@@ -266,12 +256,12 @@ await Effect.runPromise(
             const [known = 0] = yield* heard;
 
             yield* manifest("2.0.0");
-            yield* desktop.request({ type: "update-pi-packages", sources: [root] });
+            yield* desktop.request({ type: "update-plugin-packages", sources: [root] });
 
             assert.equal(potIn(yield* phone.request({ type: "plugins" }))?.version, "2.0.0");
             assert.deepEqual((yield* heard)[0], known + 1, "an update");
 
-            yield* changes("a removal", 1, phone, { type: "remove-pi-package", source: root });
+            yield* changes("a removal", 1, phone, { type: "remove-plugin-package", source: root });
             yield* partIs("stopped");
           }),
         );

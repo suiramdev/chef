@@ -20,7 +20,7 @@ const newMission = (agentAccountId: string, name: string): Mission => {
   return {
     id: randomUUID(),
     projectId: null,
-    harnessId: "pi",
+    harnessId: "chef",
     agentAccountId,
     model: null,
     effort: null,
@@ -170,7 +170,7 @@ const exercise = (file: string) =>
   attempt(async () => {
     const database = await openDatabase(file);
     const account = (await database.snapshot()).agentAccounts.find(
-      ({ harnessId }) => harnessId === "pi",
+      ({ harnessId }) => harnessId === "chef",
     )?.id;
 
     assert.ok(account);

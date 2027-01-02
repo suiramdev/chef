@@ -1,4 +1,5 @@
 import { plural } from "@chef/client-runtime/plural";
+import { isInstalled } from "@chef/client-runtime/provider-setup";
 import type {
   AgentAccountLogin,
   AgentAccountLoginPrompt,
@@ -172,7 +173,7 @@ export function ProviderLoginSheet({
 
   const listed = providers.filter(
     (entry) =>
-      (entry.oauth || entry.apiKey) &&
+      (entry.oauth || entry.apiKey || !isInstalled(entry)) &&
       entry.name.toLowerCase().includes(query.trim().toLowerCase()),
   );
 
@@ -198,9 +199,16 @@ export function ProviderLoginSheet({
               key={entry.id}
               media={<ProviderLogo provider={entry.id} />}
               title={entry.name}
-              detail={entry.accounts?.length ? plural(entry.accounts.length, "account") : undefined}
-              trail="forward"
-              onPress={() => setProvider(entry)}
+              detail={
+                !isInstalled(entry)
+                  ? "Not installed on the server"
+                  : entry.accounts?.length
+                    ? plural(entry.accounts.length, "account")
+                    : undefined
+              }
+              tone={isInstalled(entry) ? "default" : "dim"}
+              trail={isInstalled(entry) ? "forward" : undefined}
+              onPress={isInstalled(entry) ? () => setProvider(entry) : undefined}
             />
           ))}
         </ProviderSearchView>

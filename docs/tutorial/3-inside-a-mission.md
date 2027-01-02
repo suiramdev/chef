@@ -10,7 +10,7 @@ sequenceDiagram
   participant W as Window
   participant D as Daemon
   participant G as Git
-  participant A as Engine (Pi)
+  participant A as Engine (your CLI)
   participant M as Model
 
   You->>W: Start mission
@@ -56,7 +56,7 @@ It asks a model for a title, a type and a short branch name. Chef builds the bra
 
 A model can only produce text. It can't open a file. What makes it an agent is a loop: the model asks for a tool, a program runs it, and the result goes back to the model.
 
-That program is the **engine**. Chef uses [Pi](https://pi.dev), in `engines/pi/`. Here is the loop for our mission:
+That program is the **engine**. Chef doesn't have one of its own: it runs the coding CLI you chose, such as Claude Code or Codex, as a separate process. The adapter in `engines/adapter/` talks to it with the [Agent Client Protocol](https://agentclientprotocol.com) (ACP). Here is the loop for our mission:
 
 | Turn | The model asks for                                   | It gets back        |
 | ---- | ---------------------------------------------------- | ------------------- |
@@ -66,13 +66,13 @@ That program is the **engine**. Chef uses [Pi](https://pi.dev), in `engines/pi/`
 | 4    | `bash` `git diff --stat`                             | `1 file changed, …` |
 | 5    | `send_message` "You can now pick…", marked final     | The run ends        |
 
-`send_message` is Chef's own tool. What the agent sends with it becomes a chat bubble.
+`send_message` is Chef's own tool. The CLI gets it, and Chef's other tools, from a small MCP server that the daemon opens for the session. What the agent sends with it becomes a chat bubble.
 
-The rest of the daemon doesn't know about Pi. It only sees the neutral events declared in `engines/engine.ts`, such as `message.sent`, `tool.updated` and `approval.requested`. Another engine could be added by translating to the same events.
+The rest of the daemon doesn't know which CLI runs. It only sees the neutral events declared in `engines/engine.ts`, such as `message.sent`, `tool.updated` and `approval.requested`. Each CLI is described in `engines/adapter/agents.ts`: how to find it, start it and sign in.
 
 ## Step 4: may the agent do this?
 
-Before a tool runs, Chef's hook in `engines/pi/chef-tools.ts` stops the call. Reading files in the mission's folder passes straight through. Commands and file edits go to the `ApprovalBroker` (`threads/approvals/approval-broker.ts`):
+Before a tool runs, the CLI asks Chef, in `engines/adapter/session.ts`. Claude Code, Codex and Antigravity ask through a hook that Chef installs for the session, and OpenCode through ACP's permission requests. Reading files in the mission's folder passes straight through. Commands and file edits go to the `ApprovalBroker` (`threads/approvals/approval-broker.ts`):
 
 ```mermaid
 flowchart TD

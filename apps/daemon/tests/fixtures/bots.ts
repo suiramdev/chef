@@ -21,7 +21,7 @@ const developer = {
     "You are a software developer. Read the surrounding code before changing it, keep changes small and focused, match the existing style, and verify your work with the project's own checks before reporting back.",
   image: null,
   avatar: null,
-  harnessId: "pi",
+  harnessId: "chef",
   agentAccountId: null,
   model: null,
   effort: null,
@@ -39,7 +39,7 @@ const devops = {
     "You are a DevOps engineer. Keep infrastructure reproducible and observable, prefer reversible changes, confirm before anything destructive or outward-facing, and never expose secrets in logs or output.",
   image: null,
   avatar: null,
-  harnessId: "pi",
+  harnessId: "chef",
   agentAccountId: null,
   model: null,
   effort: null,
@@ -90,7 +90,7 @@ await Effect.runPromise(
             assert.ok(
               seeded.bots.every(
                 (bot) =>
-                  bot.harnessId === "pi" &&
+                  bot.harnessId === "chef" &&
                   bot.agentAccountId === null &&
                   bot.approvalMode === "auto" &&
                   bot.availability.type === "everywhere" &&

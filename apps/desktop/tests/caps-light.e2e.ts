@@ -4,7 +4,7 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 
 import { openFooterLink, setApprovalMode } from "./desktop-fixture";
-import { choosePi, withPiDesktop } from "./pi-fixture";
+import { chooseModel, withModelDesktop } from "./model-fixture";
 
 test.skip(process.platform === "win32", "The stand-in for the light's helper is a script.");
 
@@ -36,12 +36,12 @@ process.stdin.resume().on("end", () => { write("system"); process.exit(0); });
 test("the Caps Lock light blinks while an agent waits, until the user looks at it", async () => {
   test.setTimeout(120_000);
 
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const { environment, light } = await standInHelper(desktop.directory, true);
-    const { window } = await pi.launch(environment);
+    const { window } = await fixture.launch(environment);
     const prompt = "fixture:needs-approval";
 
-    pi.server.script(prompt, (_sent, step) =>
+    fixture.server.script(prompt, (_sent, step) =>
       step === 0
         ? { chunks: [{ tool: { name: "bash", arguments: { command: "printf hi" } } }] }
         : { text: "All done." },
@@ -68,7 +68,7 @@ test("the Caps Lock light blinks while an agent waits, until the user looks at i
     await window.getByRole("link", { name: "New mission", exact: true }).click();
     const form = window.getByRole("form", { name: "New mission", exact: true });
 
-    await choosePi(window, form);
+    await chooseModel(window, form);
     await setApprovalMode(window, "ask");
     await form.getByLabel("Prompt", { exact: true }).fill(prompt);
     await form.getByRole("button", { name: "Start mission", exact: true }).click();
@@ -110,9 +110,9 @@ test("the Caps Lock light blinks while an agent waits, until the user looks at i
 });
 
 test("the Caps Lock light has no setting on a computer that can't blink it", async () => {
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const { environment } = await standInHelper(desktop.directory, false);
-    const { window } = await pi.launch(environment);
+    const { window } = await fixture.launch(environment);
 
     await openFooterLink(window, "Settings");
     await window.getByRole("link", { name: "Notifications", exact: true }).click();

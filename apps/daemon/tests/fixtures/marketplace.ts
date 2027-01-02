@@ -251,7 +251,7 @@ const freshInstall = (dataDir: string) =>
           title: "Software developer",
           description: "",
           instructions: "",
-          harnessId: "pi",
+          harnessId: "chef",
           approvalMode: "auto",
           availability: { type: "everywhere" },
         });
@@ -308,7 +308,7 @@ const previousStarter = (
   instructions,
   image: null,
   avatar: null,
-  harnessId: "pi",
+  harnessId: "chef",
   agentAccountId: null,
   model: null,
   effort: null,

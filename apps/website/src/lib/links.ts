@@ -4,8 +4,6 @@ export const docs = `${import.meta.env.BASE_URL}docs/`;
 
 export const license = `${repository}/blob/main/LICENSE`;
 
-export const pi = "https://pi.dev";
-
 export const releases = `${repository}/releases`;
 
 export type Platform = "macos" | "windows" | "linux";

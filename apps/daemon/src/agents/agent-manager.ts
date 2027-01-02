@@ -80,7 +80,7 @@ export function botManager(
           availability: { type: "everywhere" },
           ...settings,
           name: settings.name.trim(),
-          harnessId: "pi",
+          harnessId: "chef",
         });
 
         return `Created ${bot.name}: ${JSON.stringify(settingsOf(bot))}`;

@@ -119,7 +119,7 @@ const fingerprintOf = (driver: EngineDriver, input: OpenSessionInput) =>
     .update(
       JSON.stringify({
         engine: driver.kind,
-        account: input.pi.agentAccountId,
+        account: input.runtime.agentAccountId,
         environment: Object.entries(input.environment)
           .filter(([, value]) => value !== undefined)
           .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)),

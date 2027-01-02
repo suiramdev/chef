@@ -1,21 +1,21 @@
 import { expect, test } from "@playwright/test";
 
 import { missionSidebar } from "./mission-sidebar";
-import { choosePi, withPiDesktop } from "./pi-fixture";
-import { lastToolResult, lastUserText, type PiModelRequest } from "./pi-model-server";
+import { chooseModel, withModelDesktop } from "./model-fixture";
+import { lastToolResult, lastUserText, type ModelRequest } from "./model-server";
 import { openAgentWork, typingBubble, unfoldThinking } from "./thinking";
 
-const asked = (tag: string) => (request: PiModelRequest) =>
+const asked = (tag: string) => (request: ModelRequest) =>
   request.kind === "conversation" && lastUserText(request).includes(tag);
 
 test("sub-agents started in a turn show live in the chain of thought with their task and latest step, then fold into it as actions, and their answers reach the agent", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (_desktop, pi) => {
+  await withModelDesktop(async (_desktop, fixture) => {
     const prompt = "fixture:subagents";
     const shelf = "Read the labels on the pantry shelf. [task:shelf]";
     const jars = "Count the jars in the pantry. [task:jars]";
 
-    pi.server.script(asked("[task:shelf]"), (_request, step) =>
+    fixture.server.script(asked("[task:shelf]"), (_request, step) =>
       step === 0
         ? {
             chunks: [
@@ -27,9 +27,9 @@ test("sub-agents started in a turn show live in the chain of thought with their 
         : undefined,
     );
 
-    pi.server.script(asked("[task:jars]"), () => ({ text: "Twelve jars." }));
+    fixture.server.script(asked("[task:jars]"), () => ({ text: "Twelve jars." }));
 
-    pi.server.script(asked(prompt), (request, step) =>
+    fixture.server.script(asked(prompt), (request, step) =>
       step === 0
         ? {
             toolCall: {
@@ -49,17 +49,17 @@ test("sub-agents started in a turn show live in the chain of thought with their 
           },
     );
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     await window.getByRole("link", { name: "New mission", exact: true }).click();
     const form = window.getByRole("form", { name: "New mission", exact: true });
 
-    await choosePi(window, form);
+    await chooseModel(window, form);
     await form.getByLabel("Prompt", { exact: true }).fill(prompt);
     await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
-    await pi.server.waiting("shelf");
+    await fixture.server.waiting("shelf");
 
     const transcript = window.getByRole("log", { name: "Messages", exact: true });
     const work = await openAgentWork(window);
@@ -80,7 +80,7 @@ test("sub-agents started in a turn show live in the chain of thought with their 
 
     await window.screenshot({ path: test.info().outputPath("subagents-running.png") });
 
-    pi.server.release("shelf");
+    fixture.server.release("shelf");
 
     await expect(
       window.getByRole("article", { name: "Agent message", exact: true }).last(),

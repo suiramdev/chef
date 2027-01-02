@@ -19,7 +19,7 @@ const newMission = (agentAccountId: string, name: string, projectId: string | nu
   return {
     id: randomUUID(),
     projectId,
-    harnessId: "pi",
+    harnessId: "chef",
     agentAccountId,
     model: null,
     effort: null,
@@ -98,7 +98,7 @@ const exercise = (file: string) =>
   attempt(async () => {
     const database = await openDatabase(file);
     const account = (await database.snapshot()).agentAccounts.find(
-      ({ harnessId }) => harnessId === "pi",
+      ({ harnessId }) => harnessId === "chef",
     )?.id;
 
     assert.ok(account);
@@ -134,7 +134,7 @@ const exercise = (file: string) =>
     assert.equal(match.name, "Soup");
     assert.equal(match.projectName, "Pantry");
     assert.equal(match.archived, false);
-    assert.equal(match.author.type, "pi");
+    assert.equal(match.author.type, "assistant");
     assert.deepEqual(match.excerpt, [
       { text: "Pick the **", match: false },
       { text: "cardamom", match: true },
@@ -214,7 +214,7 @@ const exercise = (file: string) =>
       instructions: "",
       image: null,
       avatar: null,
-      harnessId: "pi",
+      harnessId: "chef",
       agentAccountId: account,
       model: null,
       effort: null,

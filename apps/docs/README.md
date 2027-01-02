@@ -13,7 +13,7 @@ bun run --cwd apps/docs build
 
 Pages are the `.mdx` files in `content/docs`. Add a new one to `meta.json`, which sets the order of the sidebar. Link to another page by its file, like `[Missions](./missions.mdx)`.
 
-The site is for people who use Chef, and for those who build plug-ins for it. The [daemon guide](../daemon/README.md), [Chef plug-ins](../../docs/plugins.md) and [Pi extensions in Chef](../../docs/extensions.md) keep the complete references, and pages link to them. When you change what a page describes, update the page in the same pull request.
+The site is for people who use Chef, and for those who build plug-ins for it. The [daemon guide](../daemon/README.md) and [Chef plug-ins](../../docs/plugins.md) keep the complete references, and pages link to them. When you change what a page describes, update the page in the same pull request.
 
 ## Publish
 

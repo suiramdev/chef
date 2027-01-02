@@ -94,7 +94,7 @@ export function MissionChat({
   const account = snapshot?.agentAccounts.find((entry) => entry.id === mission.agentAccountId);
   const approval = thread.approvals[0];
   const asking = approval?.asker ?? "current-owner";
-  const asker = asking === "current-owner" ? owner : asking === "pi" ? null : asking;
+  const asker = asking === "current-owner" ? owner : asking === "assistant" ? null : asking;
   const askingBot = snapshot?.bots.find((entry) => entry.id === asker?.botId);
 
   const suggestion = usePromptSuggestion(

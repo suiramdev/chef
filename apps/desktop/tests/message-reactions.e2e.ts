@@ -1,12 +1,12 @@
 import { expect, test } from "@playwright/test";
 
-import { choosePi, withPiDesktop } from "./pi-fixture";
-import { lastUserText } from "./pi-model-server";
+import { chooseModel, withModelDesktop } from "./model-fixture";
+import { lastUserText } from "./model-server";
 
 test("reacting to a message starts the agent, shows on the message and can be taken back", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
-    const { window } = await pi.launch();
+  await withModelDesktop(async (desktop, fixture) => {
+    const { window } = await fixture.launch();
 
     const project = await window.evaluate(() =>
       globalThis.window.chef.request({ type: "create-project", name: "Reactions", sources: [] }),
@@ -14,7 +14,7 @@ test("reacting to a message starts the agent, shows on the message and can be ta
 
     if (project.type !== "project-created") throw new Error("Expected a real Project");
     await window.getByRole("link", { name: "New mission", exact: true }).click();
-    await choosePi(window);
+    await chooseModel(window);
     await window.getByLabel("Prompt", { exact: true }).fill("Where is the flour?");
     await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
@@ -48,11 +48,13 @@ test("reacting to a message starts the agent, shows on the message and can be ta
     await expect(complete).toBeVisible();
     await expect(prompts).toHaveCount(1);
 
-    expect(pi.server.conversationRequests().map((request) => lastUserText(request))).toContainEqual(
+    expect(
+      fixture.server.conversationRequests().map((request) => lastUserText(request)),
+    ).toContainEqual(
       expect.stringContaining("I reacted with 👍 to your message:\n\n> Fixture streamed reply."),
     );
 
-    const asked = pi.server.conversationRequests().length;
+    const asked = fixture.server.conversationRequests().length;
 
     await window.reload();
 
@@ -67,6 +69,6 @@ test("reacting to a message starts the agent, shows on the message and can be ta
 
     await expect(responses).toHaveCount(2);
     await expect(thumb).toHaveCount(0);
-    expect(pi.server.conversationRequests()).toHaveLength(asked);
+    expect(fixture.server.conversationRequests()).toHaveLength(asked);
   });
 });

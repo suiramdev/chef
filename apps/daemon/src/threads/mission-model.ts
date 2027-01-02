@@ -1,10 +1,9 @@
 import { type EffortLevel, type Mission, nameList } from "@chef/domain";
-import { Option } from "effect";
 
 import type { ResolvedAgentAccount } from "../agents/accounts";
 import type { AgentModelRequest } from "../agents/request";
-import { piAgentModel } from "../engines/pi/accounts";
-import { piModelSelection } from "../engines/pi/session-models";
+import { splitModel } from "../engines/adapter/catalog";
+import { judges } from "../engines/adapter/judge";
 import { ThreadError } from "./errors";
 
 export type MissionModel = Pick<Mission, "model" | "effort"> & { readonly effortAuto: boolean };
@@ -12,24 +11,11 @@ export type MissionModel = Pick<Mission, "model" | "effort"> & { readonly effort
 const effortChoices = (levels: ReadonlyArray<EffortLevel>, auto: boolean) =>
   nameList([...levels, ...(auto ? ["auto"] : [])]);
 
-async function availableModels(account: ResolvedAgentAccount) {
-  return (await account.pi.availableModels()).flatMap((native) => {
-    const model = piAgentModel(native);
-
-    return model ? [model] : [];
-  });
-}
-
 async function modelOf(account: ResolvedAgentAccount, model: string) {
-  const selection = Option.getOrUndefined(piModelSelection(model));
-  const native =
-    selection && (await account.pi.availableModel(selection.provider, selection.modelId));
-
-  const found = native ? piAgentModel(native) : null;
+  const models = await account.runtime.availableModels();
+  const found = models.find(({ id }) => id === model);
 
   if (found) return found;
-
-  const models = await availableModels(account);
 
   throw new ThreadError(
     `${model} isn't available on this mission's agent account. ${models.length ? `Choose one of: ${nameList(models.map((item) => item.id))}.` : "It has no models yet."}`,
@@ -53,15 +39,20 @@ export async function chosenModel(
 
   const checked = found ?? (target === null ? undefined : await modelOf(account, target));
   const levels = checked?.effortLevels;
-  const classifier =
-    levels !== undefined && levels.length > 0 && (await account.pi.hasClassifier());
+  const agent = target === null ? undefined : splitModel(target)?.agent;
+  const judged =
+    levels !== undefined &&
+    levels.length > 0 &&
+    (await account.runtime.availableModels()).some(
+      (candidate) => splitModel(candidate.id)?.agent === agent && judges(candidate),
+    );
 
   if (request.effort === "auto") {
-    if (levels !== undefined && !classifier)
+    if (levels !== undefined && !judged)
       throw new ThreadError(
         levels.length === 0
           ? `${target} has no effort levels, so leave effort out.`
-          : `Auto effort needs a classifier model on this mission's agent account, and it has none. Choose one of: ${effortChoices(levels, false)}.`,
+          : `Auto effort needs a small model from the same agent, and it has none. Choose one of: ${effortChoices(levels, false)}.`,
       );
 
     return { model, effort: null, effortAuto: true };
@@ -71,7 +62,7 @@ export async function chosenModel(
     throw new ThreadError(
       levels.length === 0
         ? `${target} has no effort levels, so leave effort out.`
-        : `${target} doesn't support ${request.effort} effort. Choose one of: ${effortChoices(levels, classifier)}.`,
+        : `${target} doesn't support ${request.effort} effort. Choose one of: ${effortChoices(levels, judged)}.`,
     );
 
   return { model, effort: request.effort, effortAuto: false };

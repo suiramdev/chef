@@ -43,8 +43,7 @@ export function AddPluginButtons({ onAdd, onCreate }: { onAdd(): void; onCreate(
 export function OtherPluginsHint() {
   return (
     <p className="text-body text-muted-foreground">
-      Looking for something else? Add any Chef plug-in or Pi package from npm, Git or a folder with
-      Add plug-in.
+      Looking for something else? Add any Chef plug-in from npm, Git or a folder with Add plug-in.
     </p>
   );
 }
@@ -151,7 +150,7 @@ export function InstalledPluginView({
   return (
     <EntryRow
       layout="list"
-      media={<EntryIcon icon={pluginIcon(slug)} />}
+      media={<EntryIcon icon={pluginIcon} />}
       name={name}
       badges={
         <>
@@ -200,17 +199,7 @@ export function NewPartsButtonView({
   );
 }
 
-export function FoldersMenuView({
-  onInspect,
-  onReorder,
-  onShowExtensions,
-  onShowSettings,
-}: {
-  onInspect(): void;
-  onReorder?(): void;
-  onShowExtensions(): void;
-  onShowSettings(): void;
-}) {
+export function ListMenuView({ onInspect, onReorder }: { onInspect(): void; onReorder?(): void }) {
   return (
     <DropdownMenu>
       <WithTooltip label="More plug-in actions">
@@ -238,15 +227,6 @@ export function FoldersMenuView({
             Change order…
           </DropdownMenuItem>
         )}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={onShowExtensions}>
-          <IconFolderOpen aria-hidden="true" />
-          Show extensions folder
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={onShowSettings}>
-          <IconFolderOpen aria-hidden="true" />
-          Show Pi settings folder
-        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

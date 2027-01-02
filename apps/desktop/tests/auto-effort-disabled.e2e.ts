@@ -2,9 +2,8 @@ import type { Command, Reply } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
-import { choosePi, withPiDesktop } from "./pi-fixture";
+import { chooseModel, withModelDesktop } from "./model-fixture";
 
-// SAFETY: no classifier model is configured here (no classifier credential), so Auto must show disabled with a reason rather than apply. Runs offline on the fixture model; no key needed.
 async function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
 }
@@ -12,8 +11,8 @@ async function request(window: Page, command: Command): Promise<Reply> {
 test("Without a classifier model, Auto is shown disabled in the composer and provider settings", async () => {
   test.setTimeout(180_000);
 
-  await withPiDesktop(async (desktop, pi) => {
-    const { window } = await pi.launch();
+  await withModelDesktop(async (desktop, fixture) => {
+    const { window } = await fixture.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
 
@@ -33,7 +32,7 @@ test("Without a classifier model, Auto is shown disabled in the composer and pro
 
     const form = window.getByRole("form", { name: "New mission", exact: true });
 
-    await choosePi(window, form);
+    await chooseModel(window, form);
 
     const model = form.getByRole("button", { name: /^Model: / });
 

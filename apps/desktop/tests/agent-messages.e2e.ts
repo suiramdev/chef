@@ -1,20 +1,20 @@
 import type { Command, Reply } from "@chef/protocol";
 import { expect, test, type Page } from "@playwright/test";
 
-import { createTeam, withPiDesktop } from "./pi-fixture";
-import { messageText, type PiModelRequest, type PiTurn } from "./pi-model-server";
+import { createTeam, withModelDesktop } from "./model-fixture";
+import { messageText, type ModelRequest, type ModelTurn } from "./model-server";
 import { openAgentWork, unfoldThinking } from "./thinking";
 
-const systemOf = (request: PiModelRequest) =>
+const systemOf = (request: ModelRequest) =>
   request.messages
     .filter((message) => message.role === "system" || message.role === "developer")
     .map(messageText)
     .join("\n");
 
-const speaks = (name: string) => (request: PiModelRequest) =>
+const speaks = (name: string) => (request: ModelRequest) =>
   request.kind === "conversation" && systemOf(request).includes(`You are ${name}, `);
 
-const lastPrompt = (request: PiModelRequest) =>
+const lastPrompt = (request: ModelRequest) =>
   messageText(request.messages.findLast((message) => message.role === "user"));
 
 function request(window: Page, command: Command): Promise<Reply> {
@@ -23,10 +23,10 @@ function request(window: Page, command: Command): Promise<Reply> {
 
 test("an agent messages another agent's chat and asks for an answer: the message is an action of its chain of thought, the answer shows in both chats, the names link to each other's chats, and Chef stops a repeated message with a visible reason", async () => {
   test.setTimeout(180_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const question = "fixture:review-hinge Is the pantry hinge safe?";
 
-    const leadTurns: PiTurn[] = [
+    const leadTurns: ModelTurn[] = [
       {
         toolCall: {
           name: "message_agent",
@@ -42,22 +42,22 @@ test("an agent messages another agent's chat and asks for an answer: the message
       { text: "I asked Reviewer about the hinge." },
     ];
 
-    pi.server.script(
+    fixture.server.script(
       (sent) => speaks("Lead")(sent) && lastPrompt(sent).includes("fixture:ask-reviewer"),
       (_sent, step) => leadTurns[step],
     );
 
-    pi.server.script(
+    fixture.server.script(
       (sent) => speaks("Reviewer")(sent) && lastPrompt(sent).includes("fixture:review-hinge"),
       () => ({ text: "The hinge is safe: both screws are tight." }),
     );
 
-    pi.server.script(
+    fixture.server.script(
       (sent) => speaks("Lead")(sent) && lastPrompt(sent).includes("Answer from Reviewer:"),
       () => ({ text: "Thanks, Reviewer. The hinge is fine." }),
     );
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     await createTeam(window);
 
@@ -187,8 +187,8 @@ test("an agent messages another agent's chat and asks for an answer: the message
 
 test("an agent the user mentions in a mission it doesn't own, asked by the mission's agent, answers read-only as a collaborator, under its name, and the mission's agent receives its message", async () => {
   test.setTimeout(180_000);
-  await withPiDesktop(async (desktop, pi) => {
-    pi.server.script(
+  await withModelDesktop(async (desktop, fixture) => {
+    fixture.server.script(
       (sent) =>
         sent.kind === "conversation" &&
         !speaks("Dev")(sent) &&
@@ -199,12 +199,12 @@ test("an agent the user mentions in a mission it doesn't own, asked by the missi
           : { text: "I'll wait for Dev's look at the shelves." },
     );
 
-    pi.server.script(
+    fixture.server.script(
       (sent) => speaks("Dev")(sent) && lastPrompt(sent).includes("fixture:collaborate"),
       () => ({ text: "The shelves are level." }),
     );
 
-    pi.server.script(
+    fixture.server.script(
       (sent) =>
         sent.kind === "conversation" &&
         !speaks("Dev")(sent) &&
@@ -212,7 +212,7 @@ test("an agent the user mentions in a mission it doesn't own, asked by the missi
       () => ({ text: "Thanks, Dev. The shelves are fine." }),
     );
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     await createTeam(window);
 
@@ -225,10 +225,10 @@ test("an agent the user mentions in a mission it doesn't own, asked by the missi
     });
 
     if (project.type !== "project-created") throw new Error("Expected a real Project");
-    const account = project.snapshot.agentAccounts.find((item) => item.harnessId === "pi");
+    const account = project.snapshot.agentAccounts.find((item) => item.harnessId === "chef");
     const dev = project.snapshot.bots.find((bot) => bot.name === "Dev");
 
-    if (!account || !dev) throw new Error("Expected the Pi account and Dev");
+    if (!account || !dev) throw new Error("Expected the Chef account and Dev");
     const prompt = "@Dev are the shelves level? fixture:collaborate";
     const started = await request(window, {
       type: "start-mission",
@@ -276,7 +276,7 @@ test("an agent the user mentions in a mission it doesn't own, asked by the missi
     ).toContainText("Thanks, Dev. The shelves are fine.", { timeout: 30_000 });
 
     expect(
-      pi.server
+      fixture.server
         .conversationRequests()
         .filter(speaks("Dev"))
         .every((sent) => systemOf(sent).includes("a collaborator in this Chef mission")),

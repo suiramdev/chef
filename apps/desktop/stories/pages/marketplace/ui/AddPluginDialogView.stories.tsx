@@ -31,7 +31,7 @@ export const Empty: Story = {
 };
 
 export const Filled: Story = {
-  args: { source: "npm:pi-claude-bridge" },
+  args: { source: "npm:chef-web-access" },
   play: async ({ args }) => {
     await userEvent.click(await screen.findByRole("button", { name: "Install" }));
     await expect(args.onSubmit).toHaveBeenCalledOnce();
@@ -40,7 +40,7 @@ export const Filled: Story = {
 
 export const Invalid: Story = {
   args: {
-    source: "pi claude bridge",
+    source: "chef web access",
     invalid: "Enter npm:name, an npmjs.com or Git link, or the full path to a folder.",
   },
   play: async () => {
@@ -52,10 +52,10 @@ export const Invalid: Story = {
 };
 
 export const Installing: Story = {
-  args: { source: "npm:pi-claude-bridge", pending: true },
+  args: { source: "npm:chef-web-access", pending: true },
   play: async ({ args }) => {
     await expect(await screen.findByRole("status")).toHaveTextContent(
-      "Installing npm:pi-claude-bridge…",
+      "Installing npm:chef-web-access…",
     );
 
     await userEvent.keyboard("{Escape}");
@@ -65,7 +65,7 @@ export const Installing: Story = {
 
 export const Failed: Story = {
   args: {
-    source: "npm:pi-claude-bridge",
-    error: "npm couldn’t find pi-claude-bridge. Check the name, then try again.",
+    source: "npm:chef-web-access",
+    error: "npm couldn’t find chef-web-access. Check the name, then try again.",
   },
 };

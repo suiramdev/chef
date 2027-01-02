@@ -4,7 +4,7 @@ import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 
 import { openInstalled, withDesktop } from "./desktop-fixture";
-import { withPiDesktop } from "./pi-fixture";
+import { withModelDesktop } from "./model-fixture";
 import {
   captureThemes,
   clickAppMenu,
@@ -52,8 +52,8 @@ async function manage(window: Page, desktop: Parameters<typeof clickAppMenu>[0])
 
 test("two plug-ins replace the same areas in the user's order, with Chef's own version inside", async () => {
   test.setTimeout(240_000);
-  await withPiDesktop(async (desktop, pi) => {
-    const { window } = await pi.launch();
+  await withModelDesktop(async (desktop, fixture) => {
+    const { window } = await fixture.launch();
     const main = window.getByRole("navigation", { name: "Main", exact: true });
     const prompt = window.getByLabel("Prompt", { exact: true });
     const basil = areas(window, "Basil");
@@ -187,8 +187,8 @@ export default (chef) => chef.area("home", { component: () => "The home page is 
 
 test("an area that throws shows the next plug-in's version, then Chef's, and its next build shows", async () => {
   test.setTimeout(180_000);
-  await withPiDesktop(async (desktop, pi) => {
-    const { window } = await pi.launch();
+  await withModelDesktop(async (desktop, fixture) => {
+    const { window } = await fixture.launch();
     const basil = areas(window, "Basil");
     const row = window
       .getByRole("tabpanel")

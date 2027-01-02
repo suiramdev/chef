@@ -8,10 +8,10 @@ import { Effect, Schema } from "effect";
 import type { Page } from "playwright";
 
 import { runEffect } from "./effect-runner";
-import { createTeam, withPiDesktop } from "./pi-fixture";
-import { firstUserText, submit, type Json } from "./pi-model-server";
+import { createTeam, withModelDesktop } from "./model-fixture";
+import { firstUserText, submit, type Json } from "./model-server";
 
-type Desktop = Parameters<Parameters<typeof withPiDesktop>[0]>[0];
+type Desktop = Parameters<Parameters<typeof withModelDesktop>[0]>[0];
 
 const repositoryName = "ada/engine";
 const web = `https://github.com/${repositoryName}`;
@@ -351,13 +351,13 @@ async function openContributions(window: Page, engine: string) {
   return window.getByRole("region", { name: "Contributions", exact: true });
 }
 
-const run = (body: Parameters<typeof withPiDesktop>[0]) =>
-  runEffect(Effect.tryPromise({ try: () => withPiDesktop(body), catch: (cause) => cause }));
+const run = (body: Parameters<typeof withModelDesktop>[0]) =>
+  runEffect(Effect.tryPromise({ try: () => withModelDesktop(body), catch: (cause) => cause }));
 
 test("a pull request is found, read, commented on, reviewed on a line and merged from Contributions", () =>
-  run(async (desktop, pi) => {
+  run(async (desktop, fixture) => {
     const forge = await prepare(desktop);
-    const { window } = await pi.launch(forge.environment);
+    const { window } = await fixture.launch(forge.environment);
     await desktop.resize(1440, 900);
     const page = await openContributions(window, forge.engine);
     const row = page
@@ -512,7 +512,7 @@ async function refreshItem(window: Page) {
 test("an agent reviews a pull request, and each finding is published, reviewed, dismissed or fixed in a mission", () => {
   test.setTimeout(120_000);
 
-  return run(async (desktop, pi) => {
+  return run(async (desktop, fixture) => {
     const forge = await prepare(desktop);
     const headCommit = await prepareChange(forge);
     const finding = (severity: string, line: number, title: string) => ({
@@ -530,7 +530,7 @@ test("an agent reviews a pull request, and each finding is published, reviewed, 
       previousId: null,
     });
 
-    pi.server.script(
+    fixture.server.script(
       (sent) => firstUserText(sent).startsWith("Review this change and submit your review."),
       (_sent, step) =>
         step === 0
@@ -557,7 +557,7 @@ test("an agent reviews a pull request, and each finding is published, reviewed, 
             }),
     );
 
-    const { window } = await pi.launch(forge.environment);
+    const { window } = await fixture.launch(forge.environment);
 
     await desktop.resize(1440, 1000);
     await createTeam(window);
@@ -577,14 +577,14 @@ test("an agent reviews a pull request, and each finding is published, reviewed, 
     await expect(card).toContainText("is reading the changes");
     await expect(window.getByRole("button", { name: "Reviewing…" })).toBeVisible();
 
-    await pi.server.waiting("review");
+    await fixture.server.waiting("review");
     await desktop.screenshot(test.info().outputPath("ai-review-running.png"));
     await window.getByRole("link", { name: "Back to contributions" }).click();
     await page.getByRole("link", { name: /Fix cache invalidation/ }).click();
 
     await expect(card).toContainText("is reading the changes");
 
-    pi.server.release("review");
+    fixture.server.release("review");
     const findings = card.getByRole("region", { name: "AI review findings" });
     const row = (title: string) => findings.getByRole("article", { name: title });
 
@@ -715,7 +715,7 @@ test("an agent reviews a pull request, and each finding is published, reviewed, 
 test("a guide explains the changes in order, answers a question and marks what was read", () => {
   test.setTimeout(120_000);
 
-  return run(async (desktop, pi) => {
+  return run(async (desktop, fixture) => {
     const forge = await prepare(desktop);
 
     await prepareChange(forge);
@@ -737,7 +737,7 @@ test("a guide explains the changes in order, answers a question and marks what w
       change,
     });
 
-    pi.server.script(
+    fixture.server.script(
       (sent) => firstUserText(sent).startsWith("Write the reading guide of this change."),
       (_sent, step) =>
         [
@@ -803,12 +803,12 @@ test("a guide explains the changes in order, answers a question and marks what w
         ][step],
     );
 
-    pi.server.script(
+    fixture.server.script(
       (sent) => firstUserText(sent).startsWith("Answer the user's question about this change."),
       () => submit({ answer: "The code gives **no reason**." }),
     );
 
-    const { window } = await pi.launch(forge.environment);
+    const { window } = await fixture.launch(forge.environment);
 
     await desktop.resize(1440, 1000);
     const page = await openContributions(window, forge.engine);
@@ -822,7 +822,7 @@ test("a guide explains the changes in order, answers a question and marks what w
     await expect(window.getByText("Writing section 3 of 3…")).toBeVisible();
 
     await desktop.screenshot(test.info().outputPath("guide-writing.png"));
-    pi.server.release("last-section");
+    fixture.server.release("last-section");
     const steps = window.getByRole("navigation", { name: "Sections of the guide" });
     const section = (title: string) => window.getByRole("region", { name: title });
 
@@ -875,9 +875,9 @@ test("a guide explains the changes in order, answers a question and marks what w
 });
 
 test("an issue starts a mission with the issue tagged, shows it, hands off to an agent, and its branch becomes a pull request", () =>
-  run(async (desktop, pi) => {
+  run(async (desktop, fixture) => {
     const forge = await prepare(desktop);
-    const { window } = await pi.launch(forge.environment);
+    const { window } = await fixture.launch(forge.environment);
     await desktop.resize(1440, 900);
     const page = await openContributions(window, forge.engine);
 
@@ -963,7 +963,7 @@ test("an issue starts a mission with the issue tagged, shows it, hands off to an
 
     await expect(window.getByText("Fixture streamed reply.")).toBeVisible();
 
-    const [asked] = pi.server.conversationRequests();
+    const [asked] = fixture.server.conversationRequests();
     const prompt = JSON.stringify(asked?.messages);
     const document = /[^\s"\\]+forge-mentions[^\s"\\]+issue-7[^\s"\\]*\.md/.exec(prompt)?.[0] ?? "";
 
@@ -1008,7 +1008,7 @@ test("an issue starts a mission with the issue tagged, shows it, hands off to an
       "Handle an empty config",
     );
 
-    pi.server.generate("commit-message", (asking) =>
+    fixture.server.generate("commit-message", (asking) =>
       submit({
         title: "Survive an empty config",
         body: asking.kind === "commit-message" ? "Defaults to an empty object.\n\nCloses #7" : "",

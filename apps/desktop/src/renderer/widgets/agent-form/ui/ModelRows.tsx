@@ -1,12 +1,12 @@
 import { useId } from "react";
 
-import { ModelSelector, usePiAccountModels } from "../../../features/select-model";
+import { ModelSelector, useChefAccountModels } from "../../../features/select-model";
 import type { AgentEditor } from "../model/editor";
 import { EffortRowView, ModelRowView } from "./ModelRowsView";
 
 export function ModelRows({ editor }: { editor: AgentEditor }) {
   const id = useId();
-  const { accountId, catalog } = usePiAccountModels();
+  const { accountId, catalog } = useChefAccountModels();
   const { model, effort } = editor.value;
 
   const selected =
@@ -25,7 +25,7 @@ export function ModelRows({ editor }: { editor: AgentEditor }) {
               effort: effort && next?.effortLevels.includes(effort) ? effort : null,
             })
           }
-          placeholder="Pi account unavailable"
+          placeholder="No model available"
           disabled={editor.disabled || accountId === null}
           triggerProps={{ "aria-labelledby": `${id}-model` }}
         />

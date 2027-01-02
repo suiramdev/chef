@@ -5,18 +5,24 @@ import { ProviderLogo, ProviderMark } from "../../../src/renderer/shared/ui/prov
 const meta = {
   title: "Shared/Provider logo",
   component: ProviderLogo,
-  args: { providerId: "anthropic", name: "Anthropic" },
+  args: { providerId: "claude", name: "Claude Code" },
 } satisfies Meta<typeof ProviderLogo>;
 
 export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-export const Known: Story = {};
+export const ClaudeCode: Story = {};
+
+export const Codex: Story = { args: { providerId: "codex", name: "Codex" } };
+
+export const OpenCode: Story = { args: { providerId: "opencode", name: "OpenCode" } };
+
+export const Antigravity: Story = { args: { providerId: "antigravity", name: "Antigravity" } };
 
 export const Unknown: Story = { args: { providerId: "house-model", name: "House model" } };
 
-export const Mark: Story = { render: () => <ProviderMark providerId="openai" name="OpenAI" /> };
+export const Mark: Story = { render: () => <ProviderMark providerId="codex" name="Codex" /> };
 
 export const UnknownMark: Story = {
   render: () => <ProviderMark providerId="house-model" name="House model" />,

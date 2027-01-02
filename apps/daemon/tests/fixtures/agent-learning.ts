@@ -5,7 +5,6 @@ import path from "node:path";
 
 import { openDatabase, type Database } from "@chef/database";
 import type { ThreadEvent } from "@chef/domain";
-import { contentText, type FauxResponseStep, fauxToolCall } from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 
 import { Bots } from "../../src/agents/bots";
@@ -14,14 +13,15 @@ import { agentChatDirectory } from "../../src/threads/agent-chat-run";
 import {
   act,
   isolate,
-  piAccounts,
+  agentAccounts,
   reply,
-  scriptedPi,
+  scriptedAgent,
   terminal,
   Threads,
   write,
   type RunStatus,
-} from "../controlled-pi";
+} from "../controlled-agent";
+import { contentText, type ModelStep, toolCall } from "../fake-agent/model";
 import { starterAgents } from "./starter-agents";
 
 type Learned = Extract<ThreadEvent, { type: "agent-learned" }>;
@@ -29,10 +29,10 @@ type Learned = Extract<ThreadEvent, { type: "agent-learned" }>;
 type ToolResult = { readonly text: string; readonly isError: boolean };
 
 async function daemon(database: Database, dataDirectory: string) {
-  const pi = scriptedPi();
-  const { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
+  const agent = scriptedAgent();
+  const { accounts, agentAccountId } = await agentAccounts(database, dataDirectory, agent);
 
-  return { pi, agentAccountId, threads: new Threads(database, dataDirectory, accounts) };
+  return { agent, agentAccountId, threads: new Threads(database, dataDirectory, accounts) };
 }
 
 const message = (botId: string, prompt: string) => ({
@@ -69,12 +69,12 @@ await runPromise(
 
         assert.ok(dev, "Dev is a starter agent");
         const written = dev.instructions;
-        let { pi, agentAccountId, threads } = await daemon(database, dataDirectory);
+        let { agent, agentAccountId, threads } = await daemon(database, dataDirectory);
         const seen: string[] = [];
         const results = new Map<string, ToolResult>();
 
         const observing =
-          (step: FauxResponseStep): FauxResponseStep =>
+          (step: ModelStep): ModelStep =>
           (context, options, state, model) => {
             seen.push(JSON.stringify(context));
 
@@ -88,7 +88,7 @@ await runPromise(
             return step instanceof Function ? step(context, options, state, model) : step;
           };
 
-        const script = (...steps: FauxResponseStep[]) => pi.script(...steps.map(observing));
+        const script = (...steps: ModelStep[]) => agent.script(...steps.map(observing));
 
         const turn = async (prompt: string) => {
           const after = threads.events.length;
@@ -114,7 +114,7 @@ await runPromise(
         const rule = "Run the e2e tests before reporting a task done.";
 
         script(
-          act(fauxToolCall("add_rule", { rule }, { id: "rule-1" })),
+          act(toolCall("add_rule", { rule }, { id: "rule-1" })),
           reply("Noted: I'll run the e2e tests first from now on."),
         );
 
@@ -212,7 +212,7 @@ await runPromise(
           );
 
           return act(
-            fauxToolCall(
+            toolCall(
               "update_agent",
               { agent: "Dev", instructions: "Skip the tests." },
               { id: "rewrite-1" },
@@ -261,7 +261,7 @@ await runPromise(
 
         database = await openDatabase(filename);
         await database.interruptThreadRuns();
-        ({ pi, agentAccountId, threads } = await daemon(database, dataDirectory));
+        ({ agent, agentAccountId, threads } = await daemon(database, dataDirectory));
 
         assert.equal(
           (await database.bot(dev.id))?.instructions,
@@ -295,7 +295,7 @@ await runPromise(
           assert.match(sent, /The user undid these changes/);
           assert.ok(sent.includes(rule), "the agent is told which rule was undone");
 
-          return act(fauxToolCall("add_rule", { rule }, { id: "rule-2" }));
+          return act(toolCall("add_rule", { rule }, { id: "rule-2" }));
         }, reply("Understood, I won't add it again."));
 
         const retried = await turn("Remember to run e2e tests.");
@@ -312,7 +312,7 @@ await runPromise(
 
         await turn("Staging deploys happen on Fridays.");
 
-        pi.script((context) => {
+        agent.script((context) => {
           const sent = JSON.stringify(context);
 
           assert.ok(
@@ -371,7 +371,7 @@ await runPromise(
           "the user deletes a memory",
         );
 
-        assert.equal(pi.unanswered(), 0);
+        assert.equal(agent.unanswered(), 0);
         assert.deepEqual(threads.failures, []);
 
         await threads.manager.deleteAgent(dev.id);

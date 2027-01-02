@@ -6,8 +6,8 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
 import { closeMissionSidebar, openMissionTool } from "./mission-sidebar";
-import { choosePi, withPiDesktop } from "./pi-fixture";
-import { lastUserText } from "./pi-model-server";
+import { chooseModel, withModelDesktop } from "./model-fixture";
+import { lastUserText } from "./model-server";
 
 type Frame = {
   thread?: { distance: number; messages: number };
@@ -95,8 +95,8 @@ function expectTerminalAtLatest(frames: Frame[], marker: string) {
 
 test("a reopened Thread or terminal shows its latest content from its first frame, with input ready", async () => {
   test.setTimeout(180_000);
-  await withPiDesktop(async (desktop, pi) => {
-    pi.server.script("Reopen turn ", (request) => ({
+  await withModelDesktop(async (desktop, fixture) => {
+    fixture.server.script("Reopen turn ", (request) => ({
       chunks: [reply(Number(/Reopen turn (\d+)/.exec(lastUserText(request))?.[1]))],
     }));
 
@@ -121,7 +121,7 @@ test("a reopened Thread or terminal shows its latest content from its first fram
     );
 
     const environment = { SHELL: "/bin/sh", ENV: "/dev/null", BASH_ENV: "/dev/null" };
-    let { window } = await pi.launch(environment);
+    let { window } = await fixture.launch(environment);
 
     await window.evaluate(
       (source) =>
@@ -134,7 +134,7 @@ test("a reopened Thread or terminal shows its latest content from its first fram
     );
 
     await window.getByRole("link", { name: "New mission", exact: true }).click();
-    await choosePi(window, window, pi.modelName);
+    await chooseModel(window, window, fixture.modelName);
     await window.getByLabel("Prompt", { exact: true }).fill("Reopen turn 1");
     await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
@@ -200,7 +200,7 @@ test("a reopened Thread or terminal shows its latest content from its first fram
 
     await threadTab().click();
     await desktop.close();
-    ({ window } = await pi.launch(environment));
+    ({ window } = await fixture.launch(environment));
 
     expectThreadAtLatest(await framesAround(window, () => showRoute(missionRoute), "thread"));
     expectTerminalAtLatest(

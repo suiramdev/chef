@@ -109,7 +109,7 @@ export function AddAccountDialogView({
           {showForm && (
             <FieldGroup>
               <Field>
-                <FieldLabel htmlFor={`${id}-provider`}>Provider</FieldLabel>
+                <FieldLabel htmlFor={`${id}-provider`}>Agent</FieldLabel>
                 <Combobox
                   items={providerIds}
                   value={providerId}
@@ -118,11 +118,15 @@ export function AddAccountDialogView({
                 >
                   <ComboboxInput
                     id={`${id}-provider`}
-                    placeholder="Search providers"
+                    placeholder="Search agents"
                     autoComplete="off"
                   />
                   <ComboboxContent>
-                    <ComboboxEmpty>No providers found.</ComboboxEmpty>
+                    <ComboboxEmpty>
+                      {providerIds.length === 0
+                        ? "Install Claude Code, Codex or OpenCode first."
+                        : "No agents found."}
+                    </ComboboxEmpty>
                     <ComboboxList>
                       {(item: string) => (
                         <ComboboxItem key={item} value={item}>
@@ -165,12 +169,12 @@ export function AddAccountDialogView({
                     <ConnectOption
                       value="oauth"
                       label={oauthLabel}
-                      help="Uses the account you already have with them."
+                      help="Uses the plan you already pay for."
                     />
                     <ConnectOption
                       value="api_key"
                       label="Use an API key"
-                      help={`Billed per use by ${providerName}.`}
+                      help="Billed per use by the company that issued the key."
                     />
                   </RadioGroup>
                 </Field>

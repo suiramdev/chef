@@ -14,20 +14,20 @@ import { attempt, runPromise } from "../../src/shared/errors";
 import {
   act,
   bash,
-  fauxModel,
+  fakeModel,
   isolate,
-  piAccounts,
+  agentAccounts,
   read,
   reply,
-  scriptedPi,
-} from "../controlled-pi";
+  scriptedAgent,
+} from "../controlled-agent";
 
 const noContext: ThreadRunContext = {
   mentions: [],
   attachmentIds: [],
 };
 
-function runPi(
+function runOnce(
   database: Database,
   agent: ResolvedAgentAccount,
   missionId: string,
@@ -36,10 +36,10 @@ function runPi(
   tools?: readonly string[],
 ) {
   return runAgent({
-    harnessId: "pi",
-    pi: agent.pi,
+    harnessId: "chef",
+    runtime: agent.runtime,
     environment: agent.environment,
-    model: fauxModel,
+    model: fakeModel,
     effort: null,
     prompt: "Inspect the workspace.",
     cwd,
@@ -78,14 +78,19 @@ function replay() {
             (initial) =>
               attempt(async () => {
                 const projectId = await initial.createProject("Tool activity replay", []);
-                const pi = scriptedPi();
-                const { accounts, agentAccountId } = await piAccounts(initial, dataDirectory, pi);
-                const agent = await accounts.resolve(agentAccountId);
+                const agent = scriptedAgent();
+                const { accounts, agentAccountId } = await agentAccounts(
+                  initial,
+                  dataDirectory,
+                  agent,
+                );
+
+                const resolved = await accounts.resolve(agentAccountId);
 
                 const mission = {
                   id: randomUUID(),
                   projectId,
-                  harnessId: "pi",
+                  harnessId: "chef",
                   agentAccountId,
                   model: null,
                   effort: null,
@@ -136,14 +141,14 @@ function replay() {
                   message: null,
                 });
 
-                pi.script(
-                  ...Array.from({ length: 171 }, (_, index) =>
+                agent.script(
+                  ...Array.from({ length: 257 }, (_, index) =>
                     act(bash(`durable-${index}`, `printf tool-${index}`)),
                   ),
                   reply("Inspected."),
                 );
 
-                await runPi(initial, agent, mission.id, parentRunId, workspace);
+                await runOnce(initial, resolved, mission.id, parentRunId, workspace);
 
                 await initial.beginChildRun(
                   mission.id,
@@ -153,9 +158,9 @@ function replay() {
                   ["Read"],
                 );
 
-                pi.script(act(read("child-read", "/workspace/child.ts")), reply("Unreadable."));
+                agent.script(act(read("child-read", "/workspace/child.ts")), reply("Unreadable."));
 
-                await runPi(initial, agent, mission.id, childRunId, workspace, ["Read"]);
+                await runOnce(initial, resolved, mission.id, childRunId, workspace, ["Read"]);
 
                 await initial.appendThreadEvent({
                   missionId: mission.id,

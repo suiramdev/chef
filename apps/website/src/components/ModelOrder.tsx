@@ -4,11 +4,11 @@ import openrouter from "../assets/logos/openrouter.svg";
 import { ModelOrderView, OrderedModelView } from "./ModelOrderView";
 
 const models = [
-  { name: "Claude Opus 5.5", detail: "Anthropic", state: "Used up", logo: anthropic },
-  { name: "GPT-6.3 Astra", detail: "OpenAI", state: "In use", logo: openai },
+  { name: "Claude Opus 5.5", detail: "Claude Code", state: "Used up", logo: anthropic },
+  { name: "GPT-6.3 Astra", detail: "Codex", state: "In use", logo: openai },
   {
     name: "Claude Sonnet 5.5",
-    detail: "OpenRouter · billed per use, asks first",
+    detail: "OpenRouter in OpenCode · billed per use, asks first",
     state: null,
     logo: openrouter,
   },

@@ -6,9 +6,9 @@ import { expect, type Page, test } from "@playwright/test";
 
 import { openInstalled } from "./desktop-fixture";
 import { missionSidebar, openMissionTool } from "./mission-sidebar";
+import { withModelDesktop } from "./model-fixture";
+import { lastToolResult, type ModelServer } from "./model-server";
 import { withNpmRegistry } from "./npm-registry";
-import { withPiDesktop } from "./pi-fixture";
-import { lastToolResult, type PiModelServer } from "./pi-model-server";
 import { install, writePlugin } from "./plugin-fixture";
 import { type Server, standaloneServer, startRemoteMission } from "./server-fixture";
 import { openAgentWork } from "./thinking";
@@ -82,38 +82,26 @@ export default definePlugin((chef) => {
 });
 `;
 
-const daemon = (version: string) => `
+const daemon = (version: string, stirs: boolean) => `
 import { definePlugin } from "@usechef/plugin-sdk/daemon";
 
 export default definePlugin((chef) => {
   let total = 0;
-  chef.method("stir", ({ by, id }) => {
+  const stir = ({ by, id }) => {
     total += by;
     chef.emit("stirred", { total, id });
     return { from: ${JSON.stringify(version)}, total, id };
-  });
-});
-`;
+  };
 
-const extension = `
-import { connectToChef } from "@usechef/plugin-sdk/pi";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-
-export default function (pi: ExtensionAPI) {
-  const chef = connectToChef("pot");
-
-  pi.registerTool({
+  chef.method("stir", stir);
+  if (${stirs}) chef.tool({
     name: "stir_pot",
     label: "Stir the pot",
     description: "Stir the pot.",
     parameters: { type: "object", properties: { by: { type: "number" } }, required: ["by"] },
-    async execute(_id, params: { by: number }) {
-      const { total } = await chef.call("stir", { by: params.by }) as { total: number };
-
-      return { content: [{ type: "text", text: "Stirred " + total + " times" }], details: undefined };
-    },
+    run: ({ by }) => "Stirred " + stir({ by }).total + " times",
   });
-}
+});
 `;
 
 async function writePot(
@@ -131,19 +119,17 @@ async function writePot(
       name: `chef-${id}`,
       version,
       type: "module",
-      pi: id === "pot" ? { extensions: ["./stir.ts"] } : undefined,
       chef: { id, name: "Pot", sdk: "^0.1.0", app: "app.js", daemon: "daemon.js" },
     }),
   );
 
   await writeFile(path.join(folder, "app.js"), app(loadedFrom));
-  await writeFile(path.join(folder, "daemon.js"), daemon(version));
-  await writeFile(path.join(folder, "stir.ts"), extension);
+  await writeFile(path.join(folder, "daemon.js"), daemon(version, id === "pot"));
 
   return folder;
 }
 
-const stirOnce = (server: PiModelServer) =>
+const stirOnce = (server: ModelServer) =>
   server.script(/Stir the pot|Stir again/, (request) => {
     const result = lastToolResult(request);
 
@@ -175,23 +161,19 @@ const captureThemes = async (
   await window.emulateMedia({ reducedMotion: "reduce", colorScheme: "light" });
 };
 
-test("one package's Pi tool updates its open page through its daemon part, and draws its own card", async () => {
+test("one package's agent tool updates its open page through its daemon part, and draws its own card", async () => {
   test.setTimeout(180_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const folder = await writePot(desktop.directory, "1.0.0", "here");
 
-    stirOnce(pi.server);
+    stirOnce(fixture.server);
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
     const transcript = window.getByRole("log", { name: "Messages", exact: true });
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     await openInstalled(window, "Plug-ins");
     await install(window, folder, "Pot");
-
-    await expect(
-      window.getByRole("switch", { name: "Enable Pot (Pi extension)", exact: true }),
-    ).toBeChecked();
 
     await goTo(window, "/");
     const form = window.getByRole("form", { name: "New mission", exact: true });
@@ -207,7 +189,7 @@ test("one package's Pi tool updates its open page through its daemon part, and d
 
     await expect(window.getByRole("heading", { name: "Pot: cold" })).toBeVisible();
 
-    pi.server.release("stir");
+    fixture.server.release("stir");
 
     await expect(window.getByRole("heading", { name: "Pot: 3" })).toBeVisible();
 
@@ -259,7 +241,7 @@ const ask = (window: Page, serverId: string, command: Command): Promise<Reply | 
 
 test("with servers on different versions, each mission talks to its own server, and no server's code runs here", async () => {
   test.setTimeout(300_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const jar = await writePlugin(desktop.directory, {
       id: "jar",
       name: "Jar",
@@ -275,22 +257,22 @@ test("with servers on different versions, each mission talks to its own server, 
 
       const kitchenDirectory = path.join(desktop.directory, "kitchen");
       const pantryDirectory = path.join(desktop.directory, "pantry");
-      const kitchen = await standaloneServer(kitchenDirectory, pi.server);
-      const pantry = await standaloneServer(pantryDirectory, pi.server, npm);
+      const kitchen = await standaloneServer(kitchenDirectory, fixture.server);
+      const pantry = await standaloneServer(pantryDirectory, fixture.server, npm);
 
       const use = async () => {
         await Promise.all([kitchen.start(), pantry.start()]);
         await kitchen.request({
-          type: "install-pi-package",
+          type: "install-plugin-package",
           source: await writePot(kitchenDirectory, "1.0.0", "kitchen"),
         });
 
         await kitchen.request({
-          type: "install-pi-package",
+          type: "install-plugin-package",
           source: await writePot(kitchenDirectory, "1.0.0", "kitchen", "lid"),
         });
 
-        await pantry.request({ type: "install-pi-package", source: "npm:chef-jar" });
+        await pantry.request({ type: "install-plugin-package", source: "npm:chef-jar" });
         const [served] = (await readdir(pantryDirectory, { recursive: true })).filter((file) =>
           file.endsWith(path.join("chef-jar", "dist", "app.js")),
         );
@@ -302,7 +284,7 @@ test("with servers on different versions, each mission talks to its own server, 
 
         const onKitchen = await startRemoteMission(kitchen, "Kitchen soup", "Make a soup.");
         const onPantry = await startRemoteMission(pantry, "Pantry jam", "Make jam.");
-        const { window } = await pi.launch(npm);
+        const { window } = await fixture.launch(npm);
         const loadedFrom = () => window.evaluate(() => globalThis.loadedFrom);
 
         await window.emulateMedia({ reducedMotion: "reduce" });
@@ -347,7 +329,7 @@ test("with servers on different versions, each mission talks to its own server, 
 
         const source = await writePot(pantryDirectory, "2.1.0", "pantry");
 
-        await pantry.request({ type: "install-pi-package", source });
+        await pantry.request({ type: "install-plugin-package", source });
 
         await expect(notice).toHaveCount(0);
 

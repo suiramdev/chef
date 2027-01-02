@@ -1,24 +1,24 @@
 import type { Command, Reply } from "@chef/protocol";
 import { expect, test, type Page } from "@playwright/test";
 
-import { type PiFixture, piFixtureModel, withPiDesktop } from "./pi-fixture";
-import type { PiModelDefinition } from "./pi-model-server";
+import { type ModelFixture, fixtureModel, withModelDesktop } from "./model-fixture";
+import type { ModelDefinition } from "./model-server";
 
-const windowed: PiModelDefinition = { ...piFixtureModel, contextWindow: 200_000 };
+const windowed: ModelDefinition = { ...fixtureModel, contextWindow: 200_000 };
 
 function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
 }
 
-async function openMission(pi: PiFixture, prompt: string) {
-  const { window } = await pi.launch();
+async function openMission(fixture: ModelFixture, prompt: string) {
+  const { window } = await fixture.launch();
   await window.emulateMedia({ reducedMotion: "reduce" });
   const project = await request(window, { type: "create-project", name: "Context", sources: [] });
 
   if (project.type !== "project-created") throw new Error("Expected a real empty Project");
-  const account = project.snapshot.agentAccounts.find((item) => item.harnessId === "pi");
+  const account = project.snapshot.agentAccounts.find((item) => item.harnessId === "chef");
 
-  if (!account) throw new Error("Expected the seeded Pi account");
+  if (!account) throw new Error("Expected the seeded Chef account");
   const started = await request(window, {
     type: "start-mission",
     projectId: project.projectId,
@@ -42,11 +42,11 @@ async function openMission(pi: PiFixture, prompt: string) {
 
 test("the message box shows how full the context is after each request, mid-turn and after a reload", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(
-    async (_desktop, pi) => {
+  await withModelDesktop(
+    async (_desktop, fixture) => {
       const prompt = "fixture:fill-context";
 
-      pi.server.script(prompt, (_sent, step) =>
+      fixture.server.script(prompt, (_sent, step) =>
         step === 0
           ? {
               toolCall: {
@@ -61,11 +61,11 @@ test("the message box shows how full the context is after each request, mid-turn
             },
       );
 
-      const window = await openMission(pi, prompt);
+      const window = await openMission(fixture, prompt);
       const composer = window.getByRole("form", { name: "Send message", exact: true });
       const usage = composer.getByRole("meter");
 
-      await pi.server.waiting("context");
+      await fixture.server.waiting("context");
 
       await expect(usage).toHaveAccessibleName("Context used: 76k of 200k tokens, 38%");
       await expect(usage).toHaveText("38%");
@@ -79,7 +79,7 @@ test("the message box shows how full the context is after each request, mid-turn
 
       await window.screenshot({ path: test.info().outputPath("context-usage.png") });
 
-      pi.server.release("context");
+      fixture.server.release("context");
 
       await expect(usage).toHaveAccessibleName("Context used: 96k of 200k tokens, 48%");
 
@@ -93,8 +93,8 @@ test("the message box shows how full the context is after each request, mid-turn
 
 test("a model that declares no context window shows no usage", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (_desktop, pi) => {
-    const window = await openMission(pi, "Say hello");
+  await withModelDesktop(async (_desktop, fixture) => {
+    const window = await openMission(fixture, "Say hello");
     const composer = window.getByRole("form", { name: "Send message", exact: true });
 
     await expect(

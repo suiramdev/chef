@@ -95,7 +95,7 @@ export function SkillFormView({
         <DialogDescription>
           {skill
             ? `Saved to ${directory}/SKILL.md.`
-            : "Chef writes a SKILL.md that Pi can use in every project."}
+            : "Chef writes a SKILL.md that your agents can use in every project."}
         </DialogDescription>
       </DialogHeader>
       <FieldGroup>
@@ -136,7 +136,7 @@ export function SkillFormView({
           {descriptionProblem !== undefined ? (
             <FieldError>{descriptionProblem}</FieldError>
           ) : (
-            <FieldDescription>Pi reads this to decide when the skill applies.</FieldDescription>
+            <FieldDescription>Agents read this to decide when the skill applies.</FieldDescription>
           )}
         </Field>
         <Field>

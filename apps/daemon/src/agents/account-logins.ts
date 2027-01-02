@@ -6,10 +6,11 @@ import type {
   AgentAccountProviderLogin,
   ModelProviderLoginMethod,
 } from "@chef/domain";
-import type { AuthEvent, AuthPrompt } from "@earendil-works/pi-ai";
 import { log } from "evlog";
 
-import { withProviderAccount } from "../engines/pi/provider-accounts";
+import { type CliAgent, cliAgent } from "../engines/adapter/agents";
+import type { AccountRuntime } from "../engines/adapter/runtime";
+import { runSignIn } from "../engines/adapter/sign-in";
 import { AgentAccountError, type AgentAccountManager } from "./accounts";
 
 const loginTimeout = 10 * 60 * 1000;
@@ -21,6 +22,29 @@ export interface ProviderLoginRequest {
   readonly account?:
     | { readonly type: "existing"; readonly id: string }
     | { readonly type: "new"; readonly name: string };
+}
+
+type SignInQuestion =
+  | {
+      readonly type: "text" | "secret";
+      readonly message: string;
+      readonly placeholder?: string;
+      readonly signal?: AbortSignal;
+    }
+  | {
+      readonly type: "select";
+      readonly message: string;
+      readonly options: ReadonlyArray<{
+        readonly id: string;
+        readonly label: string;
+        readonly description?: string;
+      }>;
+      readonly signal?: AbortSignal;
+    };
+
+interface SignInTarget {
+  readonly accountId: string;
+  readonly name?: string;
 }
 
 interface PendingPrompt {
@@ -57,9 +81,6 @@ function providerFailure(cause: unknown, flow: ProviderFlow, providerName: strin
     ? `${providerName} sign-in failed: ${reported}`
     : `Sign-in to ${providerName} didn't complete. Try again.`;
 }
-
-const linkable = (url: string): boolean =>
-  URL.canParse(url) && ["https:", "http:"].includes(new URL(url).protocol);
 
 export class AgentAccountLogins {
   private readonly sessions = new Map<string, LoginSession>();
@@ -150,24 +171,27 @@ export class AgentAccountLogins {
     id: string,
     request: ProviderLoginRequest,
   ): Promise<AgentAccountLogin> {
-    const pi = await this.accounts.piAccount(id);
-    const runtime = await pi.models();
-    const provider = runtime.getProvider(request.providerId);
+    const runtime = await this.accounts.accountRuntime(id);
+    const provider = cliAgent(request.providerId);
 
     if (!provider)
       throw new AgentAccountError(
-        "Pi doesn't offer this model provider. Refresh providers and try again.",
+        "Chef doesn't support this agent. Refresh the list and try again.",
       );
 
-    if (!(request.method === "oauth" ? provider.auth.oauth : provider.auth.apiKey)?.login)
+    if (request.method === "oauth" ? provider.login === null : provider.keys.length === 0)
       throw new AgentAccountError(
         request.method === "oauth"
-          ? `${provider.name} has no sign-in. Add an API key instead.`
+          ? `Chef can't sign in to ${provider.name}. Sign in from ${provider.name} itself.`
           : `${provider.name} doesn't take an API key in Chef.`,
       );
 
+    if (!(await runtime.runtime.binary(provider)))
+      throw new AgentAccountError(
+        `${provider.name} isn't installed on this computer. Install it from ${provider.installUrl}, then try again.`,
+      );
+
     const target = await this.target(id, request);
-    const deviceId = await this.accounts.deviceId();
     const previous = this.sessions.get(id);
 
     if (previous) {
@@ -211,22 +235,15 @@ export class AgentAccountLogins {
       void this.stop(session);
     }, loginTimeout);
 
-    session.settled = withProviderAccount(target, () =>
-      runtime.login(
-        provider.id,
-        request.method,
-        {
-          signal: flow.controller.signal,
-          prompt: (prompt) => this.ask(session, flow, prompt),
-          notify: (event) => this.notice(session, event),
-        },
-        { getDeviceId: () => deviceId, agentName: "Chef" },
-      ),
-    )
-      .then(async () => {
-        await pi.providerAccounts.save({ id: target.accountId }, { limited: false });
-        await pi.syncProvider(provider.id);
-        void pi.refreshUsage();
+    session.settled = this.signIn(session, runtime, provider, target)
+      .then(() => {
+        runtime.providerAccounts.touch();
+        void runtime
+          .discoverModels(AbortSignal.timeout(loginTimeout))
+          .then(() => runtime.refreshUsage())
+          .catch((cause: unknown) =>
+            log.warn({ action: "agent_models_failed", error: String(cause) }),
+          );
       })
       .then(
         (): ProviderOutcome => ({ ok: true }),
@@ -238,9 +255,129 @@ export class AgentAccountLogins {
     return session.state;
   }
 
-  private async target(id: string, { providerId, account }: ProviderLoginRequest) {
-    if (account?.type === "new")
-      return { providerId, accountId: randomUUID(), name: account.name.trim() };
+  private async signIn(
+    session: LoginSession,
+    runtime: AccountRuntime,
+    agent: CliAgent,
+    target: SignInTarget,
+  ): Promise<void> {
+    const { flow, request } = session;
+    const { profiles, providerAccounts } = runtime;
+    const stored = await providerAccounts.of(agent.id);
+    const known = stored.find(({ id }) => id === target.accountId);
+    const name = target.name ?? known?.name ?? `Account ${stored.length + 1}`;
+    const ready = { signedOut: false, limited: false, limitedUntil: null };
+
+    if (request.method === "api_key") {
+      const chosen =
+        agent.keys.length === 1
+          ? agent.keys[0]?.variable
+          : await this.ask(session, flow, {
+              type: "select",
+              message: "Which provider is the key for?",
+              options: agent.keys.map(({ variable, label }) => ({ id: variable, label })),
+            });
+
+      const key = agent.keys.find(({ variable }) => variable === chosen);
+
+      if (!key) throw new AgentAccountError("Choose a provider from the list.");
+
+      const value = await this.ask(session, flow, {
+        type: "secret",
+        message: `Paste your ${key.label} API key`,
+      });
+
+      if (!value) throw new AgentAccountError("Enter an API key.");
+
+      flow.controller.signal.throwIfAborted();
+
+      const id = await profiles.save(
+        agent,
+        { id: target.accountId, name: target.name ?? known?.name ?? key.label },
+        { type: "api_key", key: value, variable: key.variable },
+      );
+
+      await providerAccounts.save({ id }, ready);
+
+      return;
+    }
+
+    const args = [...(agent.login ?? [])];
+
+    if (agent.id === "codex") {
+      const way = await this.ask(session, flow, {
+        type: "select",
+        message: "How do you want to sign in?",
+        options: [
+          { id: "browser", label: "In the browser", description: "On the computer running Chef" },
+          { id: "device", label: "With a code", description: "From any device" },
+        ],
+      });
+
+      if (way === "device") args.push("--device-auth");
+    }
+
+    const existing = known ? await profiles.read(known) : undefined;
+    const kept = existing?.type === "oauth" ? existing : undefined;
+    const profile = kept
+      ? { directory: kept.directory, variables: {} }
+      : await profiles.prepare(agent, target.accountId);
+
+    this.revise(session, { progress: `Starting ${agent.name}'s sign-in…` });
+
+    try {
+      await runSignIn(
+        agent,
+        {
+          binary: await runtime.runtime.requireBinary(agent),
+          args,
+          profile,
+          environment: runtime.runtime.environment(),
+        },
+        {
+          signal: flow.controller.signal,
+          link: (url) => {
+            session.state = { ...session.state, url };
+            this.revise(session, {
+              progress: null,
+              instructions: "Finish signing in on the page that opens.",
+            });
+          },
+          deviceCode: (userCode, verificationUri) =>
+            this.revise(session, { progress: null, deviceCode: { userCode, verificationUri } }),
+          code: (signal) =>
+            this.ask(session, flow, {
+              type: "text",
+              message: "If the page shows a code, paste it here",
+              signal,
+            }),
+        },
+      );
+
+      const status = await runtime.signInStatus(agent, profile);
+
+      if (!status.signedIn)
+        throw new AgentAccountError(`${agent.name} didn't keep the sign-in. Try again.`);
+
+      const id = await profiles.save(
+        agent,
+        { id: target.accountId, name: target.name ?? known?.name ?? status.email ?? name },
+        { type: "oauth", directory: profile.directory },
+      );
+
+      await providerAccounts.save({ id }, { ...ready, plan: status.plan });
+    } catch (cause) {
+      if (!known) await profiles.discard(agent, target.accountId);
+
+      throw cause;
+    }
+  }
+
+  private async target(
+    id: string,
+    { providerId, account }: ProviderLoginRequest,
+  ): Promise<SignInTarget> {
+    if (account?.type === "new") return { accountId: randomUUID(), name: account.name.trim() };
 
     if (account) {
       const existing = await this.accounts.providerAccount(id, account.id);
@@ -248,16 +385,16 @@ export class AgentAccountLogins {
       if (existing.account.providerId !== providerId)
         throw new AgentAccountError("This account belongs to another provider.");
 
-      return { providerId, accountId: account.id };
+      return { accountId: account.id };
     }
 
-    const { providerAccounts } = await this.accounts.piAccount(id);
+    const { providerAccounts } = await this.accounts.accountRuntime(id);
     const current = providerAccounts.preferred(await providerAccounts.of(providerId));
 
-    return { providerId, accountId: current?.id ?? randomUUID() };
+    return { accountId: current?.id ?? randomUUID() };
   }
 
-  private ask(session: LoginSession, flow: ProviderFlow, prompt: AuthPrompt): Promise<string> {
+  private ask(session: LoginSession, flow: ProviderFlow, prompt: SignInQuestion): Promise<string> {
     const signal = prompt.signal
       ? AbortSignal.any([flow.controller.signal, prompt.signal])
       : flow.controller.signal;
@@ -302,35 +439,6 @@ export class AgentAccountLogins {
     });
 
     return promise;
-  }
-
-  private notice(session: LoginSession, event: AuthEvent): void {
-    switch (event.type) {
-      case "auth_url":
-        if (!linkable(event.url)) return;
-        session.state = { ...session.state, url: event.url };
-        this.revise(session, { instructions: event.instructions ?? null });
-
-        return;
-      case "device_code":
-        if (!linkable(event.verificationUri)) return;
-        this.revise(session, {
-          deviceCode: { userCode: event.userCode, verificationUri: event.verificationUri },
-        });
-
-        return;
-      case "info":
-        this.revise(session, {
-          progress: event.message,
-          links: (event.links ?? []).flatMap((link) =>
-            linkable(link.url) ? [{ url: link.url, label: link.label ?? null }] : [],
-          ),
-        });
-
-        return;
-      case "progress":
-        this.revise(session, { progress: event.message });
-    }
   }
 
   private revise(session: LoginSession, change: Partial<AgentAccountProviderLogin>): void {
@@ -388,7 +496,7 @@ export class AgentAccountLogins {
 
     if (this.sessions.get(id) === session) this.sessions.delete(id);
     log.info({
-      action: "pi_provider_login",
+      action: "agent_sign_in",
       agentAccountId: id,
       providerId: provider.providerId,
       method: provider.method,

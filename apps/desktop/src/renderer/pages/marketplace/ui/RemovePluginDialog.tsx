@@ -1,6 +1,5 @@
-import { listNames } from "@chef/client-runtime/marketplace-entries";
-import { packageName } from "@chef/client-runtime/pi-package-name";
-import type { InstalledPlugin, PiExtensionEntry, PiPackage } from "@chef/domain";
+import { packageName } from "@chef/client-runtime/plugin-package-name";
+import type { InstalledPlugin, PluginPackage } from "@chef/domain";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -10,31 +9,30 @@ import { RemovePluginDialogView } from "./RemovePluginDialogView";
 
 export function RemovePluginDialog({
   pkg,
-  extensions,
   plugin,
   onClose,
 }: {
-  pkg: PiPackage;
+  pkg: PluginPackage;
   plugin: InstalledPlugin | null;
-  extensions: ReadonlyArray<PiExtensionEntry>;
   onClose(): void;
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deleteData, setDeleteData] = useState(false);
   const name = packageName(pkg.source);
-  const names = extensions.map((extension) => extension.name);
 
   const confirm = async () => {
     setPending(true);
     setError(null);
 
     try {
-      await useMarketplaceStore
-        .getState()
-        .changePlugins(() =>
-          desktop.changePiPackages({ type: "remove-pi-package", source: pkg.source, deleteData }),
-        );
+      await useMarketplaceStore.getState().changePlugins(() =>
+        desktop.changePluginPackages({
+          type: "remove-plugin-package",
+          source: pkg.source,
+          deleteData,
+        }),
+      );
 
       toast.success(`Removed ${name}`);
       onClose();
@@ -49,11 +47,9 @@ export function RemovePluginDialog({
       name={name}
       description={[
         plugin?.enabled && "Its changes to Chef go away.",
-        names.length > 0 &&
-          `Its ${names.length === 1 ? "extension" : `${names.length} extensions`}, ${listNames(names)}, stop loading. Open conversations that use them reload.`,
         pkg.local
           ? "Chef stops loading this folder; nothing in it is deleted."
-          : "Chef deletes the package from its Pi folder.",
+          : "Chef deletes the package from its folder.",
       ]
         .filter(Boolean)
         .join(" ")}

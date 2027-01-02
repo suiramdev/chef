@@ -1,8 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { missionTitle } from "./mission-sidebar";
-import { choosePi, createTeam, withPiDesktop } from "./pi-fixture";
-import { lastUserText } from "./pi-model-server";
+import { chooseModel, createTeam, withModelDesktop } from "./model-fixture";
+import { lastUserText } from "./model-server";
 
 const settled = (window: Page) =>
   window.waitForFunction(() =>
@@ -19,13 +19,13 @@ const request = async (window: Page, command: Parameters<Window["chef"]["request
 
 test("a mission's sidebar row and header show its owner agent, open the owner's page, and follow the owner live when it is renamed or archived", async () => {
   test.setTimeout(120_000);
-  await withPiDesktop(async (desktop, pi) => {
-    pi.server.script(
+  await withModelDesktop(async (desktop, fixture) => {
+    fixture.server.script(
       (sent) => sent.kind === "conversation" && lastUserText(sent).includes("fixture:owner-row"),
       () => ({ text: "Shelves sorted." }),
     );
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     await createTeam(window);
 
@@ -43,7 +43,7 @@ test("a mission's sidebar row and header show its owner agent, open the owner's 
     if (!dev) throw new Error("Expected the Dev agent");
 
     await window.getByRole("link", { name: "New mission", exact: true }).click();
-    await choosePi(window);
+    await chooseModel(window);
 
     await window.getByRole("combobox", { name: "Prompt", exact: true }).click();
     await window.keyboard.type("sort the shelves fixture:owner-row");

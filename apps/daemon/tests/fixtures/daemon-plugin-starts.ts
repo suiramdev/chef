@@ -47,9 +47,9 @@ await Effect.runPromise(
         yield* withDaemon(dataDir, environment, (daemon) =>
           Effect.gen(function* () {
             const owner = yield* daemon.unix();
-            const reply = yield* owner.request({ type: "install-pi-package", source: root });
+            const reply = yield* owner.request({ type: "install-plugin-package", source: root });
 
-            assert.ok(reply.type === "pi-extension-catalog", JSON.stringify(reply));
+            assert.ok(reply.type === "plugin-catalog", JSON.stringify(reply));
             assert.equal(endlessOf(reply.catalog.plugins)?.daemon?.running, true);
           }),
         );

@@ -288,9 +288,9 @@ export function sentMention(
   if (target.type === "message")
     return messageMention(target, target.role === "user" ? "you" : "the agent");
 
-  if (target.type === "pi")
+  if (target.type === "assistant")
     return {
-      key: "agent:pi",
+      key: "agent:assistant",
       kind: "agent",
       text,
       label: unnamedAgent,

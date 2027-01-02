@@ -54,7 +54,7 @@ await Effect.runPromise(
             assert.equal(hello.capabilities["tcp-listener"], false);
             assert.deepEqual(
               Object.keys(hello.capabilities).filter((key) => key.startsWith("engine:")),
-              ["engine:pi"],
+              ["engine:chef"],
             );
 
             assert.equal(typeof hello.capabilities["request-payload-limit"], "number");

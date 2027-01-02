@@ -13,7 +13,7 @@ import { Effect } from "effect";
 import { attempt, runPromise } from "../src/shared/errors";
 import { externalFlags } from "./node-externals";
 
-test("forking a mission copies its thread up to a response, its workspace with uncommitted changes, and branches the Pi session", async () => {
+test("forking a mission copies its thread up to a response, its workspace with uncommitted changes, and branches the Chef session", async () => {
   const execute = promisify(execFile);
 
   await runPromise(

@@ -17,7 +17,7 @@ type Recording =
     };
 
 export type Generation = Recording & {
-  readonly agent: Pick<ResolvedAgentAccount, "pi" | "environment"> & {
+  readonly agent: Pick<ResolvedAgentAccount, "runtime" | "environment"> & {
     readonly account: Pick<ResolvedAgentAccount["account"], "harnessId">;
   };
   readonly model: string | null;
@@ -64,7 +64,7 @@ export const makeGenerate =
         Effect.flatMap((driver) =>
           driver.generate({
             kind: generation.kind,
-            pi: agent.pi,
+            runtime: agent.runtime,
             environment: agent.environment,
             workspace: { cwd: generation.cwd },
             options: { model: generation.model, effort: generation.effort },

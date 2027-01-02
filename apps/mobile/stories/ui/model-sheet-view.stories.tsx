@@ -20,12 +20,12 @@ const meta = {
         <ModelRowView
           name="Claude Opus 5.5"
           detail="For the hardest work"
-          provider="anthropic"
+          provider="claude"
           favorite
           chosen
           onPress={fn()}
         />
-        <ModelRowView name="GPT-6.3 Astra" detail="openai" provider="openai" onPress={pick} />
+        <ModelRowView name="GPT-6.3 Astra" detail="codex" provider="codex" onPress={pick} />
       </>
     ),
   },

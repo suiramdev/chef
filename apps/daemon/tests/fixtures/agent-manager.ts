@@ -47,7 +47,7 @@ async function exercise(database: Database) {
       title: "Wine pairing",
       description: "",
       instructions: "",
-      harnessId: "pi",
+      harnessId: "chef",
       model: null,
       effort: null,
       approvalMode: "auto",
@@ -62,12 +62,12 @@ async function exercise(database: Database) {
     isError: true,
   });
 
-  assert.deepEqual(await manager.create({ name: "pi", title: "Impostor" }), {
-    text: "Pi is Chef's default agent. Pick another name.",
+  assert.deepEqual(await manager.create({ name: "chef", title: "Impostor" }), {
+    text: "Chef is Chef's default agent. Pick another name.",
     isError: true,
   });
 
-  assert.equal((await manager.update("Pi", { title: "Boss" })).isError, true);
+  assert.equal((await manager.update("Chef", { title: "Boss" })).isError, true);
   assert.equal(changes, 1);
 
   assert.deepEqual(await manager.update("Ghost", { title: "Boo" }), {

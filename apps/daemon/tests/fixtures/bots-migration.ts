@@ -21,7 +21,7 @@ const developer = {
     "You are a software developer. Read the surrounding code before changing it, keep changes small and focused, match the existing style, and verify your work with the project's own checks before reporting back.",
   image: null,
   avatar: null,
-  harnessId: "pi",
+  harnessId: "chef",
   model: null,
   effort: null,
   approvalMode: "ask",
@@ -98,7 +98,7 @@ await runPromise(
 
         assert.deepEqual(
           before.agentAccounts.map(({ harnessId }) => harnessId),
-          ["pi"],
+          ["chef"],
           "the migrated database runs only on its Pi account",
         );
 

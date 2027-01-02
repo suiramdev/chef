@@ -7,13 +7,13 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
 import { setApprovalMode, withDesktop } from "./desktop-fixture";
-import { lastToolResult, lastUserText, startPiModelServer } from "./pi-model-server";
+import { lastToolResult, lastUserText, startModelServer } from "./model-server";
 
 async function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
 }
 
-test("Marketplace > Connectors adds a stdio server whose tool a Pi Thread calls after approval", async () => {
+test("Marketplace > Connectors adds a stdio server whose tool a Thread calls after approval", async () => {
   test.skip(process.platform === "win32", "The fixture MCP server is started with a POSIX node");
   test.setTimeout(150_000);
 
@@ -21,16 +21,11 @@ test("Marketplace > Connectors adds a stdio server whose tool a Pi Thread calls 
   const serverScript = path.join(process.cwd(), "tests", "fixtures", "mcp-echo-server.mjs");
   const secret = `mcp-${randomBytes(12).toString("hex")}`;
   const prompt = "Plate it with @pantry-tools";
-  const tool = "mcp__pantry_tools__echo";
-  const server = await startPiModelServer();
+  const tool = "mcp_pantry-tools_echo";
+  const server = await startModelServer();
 
   await withDesktop(async (desktop) => {
-    await server.writeModelsJson(desktop.dataDirectory, {
-      provider: "local",
-      name: "Local Lab",
-      apiKey: "sk-local-models-json",
-      models: [{ id: "tiny", name: "Tiny Local" }],
-    });
+    await server.installAgent(desktop.dataDirectory, [{ id: "tiny", name: "Tiny Local" }]);
 
     server.enqueue(
       { toolCall: { name: tool, arguments: { text: "plating" } } },
@@ -123,7 +118,7 @@ test("Marketplace > Connectors adds a stdio server whose tool a Pi Thread calls 
     const picker = window.getByRole("dialog", { name: "Choose model", exact: true });
     await picker.getByRole("option", { name: /^Tiny Local/ }).click();
 
-    await expect(thread.getByRole("button", { name: /^Model: Local Lab/ })).toBeVisible();
+    await expect(thread.getByRole("button", { name: /^Model: OpenCode/ })).toBeVisible();
 
     await setApprovalMode(window, "ask");
 

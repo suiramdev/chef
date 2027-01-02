@@ -1,10 +1,10 @@
 import type { Command, Reply } from "@chef/protocol";
 import { expect, test, type Page } from "@playwright/test";
 
-import { createTeam, withPiDesktop } from "./pi-fixture";
-import { lastToolResult, lastUserText, messageText, type PiModelRequest } from "./pi-model-server";
+import { createTeam, withModelDesktop } from "./model-fixture";
+import { lastToolResult, lastUserText, messageText, type ModelRequest } from "./model-server";
 
-const systemOf = (request: PiModelRequest) =>
+const systemOf = (request: ModelRequest) =>
   request.messages
     .filter((message) => message.role === "system" || message.role === "developer")
     .map(messageText)
@@ -16,8 +16,8 @@ function request(window: Page, command: Command): Promise<Reply> {
 
 test("a mission owned by an agent waits on the user in the agent's chat, where its approval is answered, and its result stays in the mission until the user asks", async () => {
   test.setTimeout(150_000);
-  await withPiDesktop(async (desktop, pi) => {
-    pi.server.script("fixture:owned-approval", (sent, step) =>
+  await withModelDesktop(async (desktop, fixture) => {
+    fixture.server.script("fixture:owned-approval", (sent, step) =>
       step === 0
         ? { toolCall: { name: "bash", arguments: { command: "printf pantry-stocked" } } }
         : {
@@ -27,7 +27,7 @@ test("a mission owned by an agent waits on the user in the agent's chat, where i
           },
     );
 
-    pi.server.script(
+    fixture.server.script(
       (sent) =>
         sent.kind === "conversation" &&
         systemOf(sent).includes("You are Dev, ") &&
@@ -35,7 +35,7 @@ test("a mission owned by an agent waits on the user in the agent's chat, where i
       () => ({ text: "Your pantry mission is done: the pantry is stocked." }),
     );
 
-    const { window, account } = await pi.launch();
+    const { window, account } = await fixture.launch();
 
     await createTeam(window);
 
@@ -126,7 +126,7 @@ test("a mission owned by an agent waits on the user in the agent's chat, where i
     );
 
     expect(
-      pi.server
+      fixture.server
         .conversationRequests()
         .some(
           (sent) =>

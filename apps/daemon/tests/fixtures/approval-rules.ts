@@ -15,11 +15,11 @@ import {
   createPantry,
   edit,
   isolate,
-  piAccounts,
+  agentAccounts,
   reply,
-  scriptedPi,
+  scriptedAgent,
   write,
-} from "../controlled-pi";
+} from "../controlled-agent";
 
 const answered: ReadonlySet<string> = new Set([
   "log-remembered",
@@ -50,16 +50,16 @@ await runPromise(
         await mkdir(path.dirname(stock));
         await writeFile(stock, "export const stock = 'flour';\n");
 
-        const pi = scriptedPi();
+        const agent = scriptedAgent();
         let database = await openDatabase(filename);
         const projectId = await database.createProject("Pantry", [repository]);
 
         await runPromise(
           attempt(async () => {
-            let { accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi);
+            let { accounts, agentAccountId } = await agentAccounts(database, dataDirectory, agent);
             let threads = new Threads(database, dataDirectory, accounts, { answered });
 
-            pi.script(
+            agent.script(
               act(bash("log-remembered", "git log --oneline")),
               act(bash("log-variant", "git log -n 1 --format=%H")),
               act(bash("log-piped", "git log --oneline | cat")),
@@ -148,7 +148,7 @@ await runPromise(
               code: "ENOENT",
             });
 
-            pi.script(
+            agent.script(
               act(bash("diff-first", "git diff"), bash("diff-second", "git diff --stat")),
               reply("No changes staged."),
             );
@@ -162,12 +162,13 @@ await runPromise(
             await threads.completed(second);
             assert.deepEqual(threads.requestedCallIds(second.id), ["diff-first"]);
 
+            await threads.manager.close();
             await database.close();
             database = await openDatabase(filename);
-            ({ accounts, agentAccountId } = await piAccounts(database, dataDirectory, pi));
+            ({ accounts, agentAccountId } = await agentAccounts(database, dataDirectory, agent));
             threads = new Threads(database, dataDirectory, accounts, { answered });
 
-            pi.script(
+            agent.script(
               act(bash("log-after-restart", "git log --oneline -n 3")),
               act(bash("status-again", "git status")),
               act(
@@ -190,7 +191,8 @@ await runPromise(
               "export {};",
             );
 
-            assert.equal(pi.unanswered(), 0);
+            assert.equal(agent.unanswered(), 0);
+            await threads.manager.close();
           }).pipe(Effect.ensuring(attempt(() => database.close()).pipe(Effect.orDie))),
         );
 

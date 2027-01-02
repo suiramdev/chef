@@ -81,7 +81,7 @@ function RephraseForm({ settings }: { settings: Settings }) {
                     : null,
               });
           }}
-          placeholder="Pi account unavailable"
+          placeholder="No model available"
           disabled={saving || !settings.enabled || !account}
           triggerProps={{
             id: `${id}-model`,

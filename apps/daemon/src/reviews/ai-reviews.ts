@@ -468,7 +468,7 @@ export class AiReviews {
 
     const { structuredOutput } = await runAgent({
       harnessId: agent.account.harnessId,
-      pi: agent.pi,
+      runtime: agent.runtime,
       environment: agent.environment,
       model,
       effort: run.model.effort ?? (model === agent.defaultModel ? agent.defaultEffort : null),

@@ -3,59 +3,53 @@ title: Give agents tools
 description: Add tools and skills that agents can use in their conversations.
 ---
 
-Agents in Chef run on [Pi](https://pi.dev), so what you give them is a Pi extension. It can be a package of its own, or one part of a Chef plug-in.
+The daemon part of a plug-in can give agents tools and skills. They work whichever coding CLI runs the agent, such as Claude Code or Codex.
 
 ## Add a tool
 
-This example adds a tool to the counter from [Talk to your interface](./plugin-daemon.mdx#talk-to-your-interface). Install what it imports:
+This example adds a tool to the counter from [Talk to your interface](./plugin-daemon.mdx#talk-to-your-interface):
 
-```bash
-npm install --save-dev @earendil-works/pi-coding-agent typebox
-```
-
-Then write the extension:
-
-```ts title="src/pi.ts"
-import { connectToChef } from "@usechef/plugin-sdk/pi";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { Type } from "typebox";
+```ts title="src/daemon.ts"
+import { definePlugin } from "@usechef/plugin-sdk/daemon";
 
 import type { CounterApi } from "./api";
 
-export default function (pi: ExtensionAPI) {
-  const chef = connectToChef<CounterApi>("hello");
+export default definePlugin<CounterApi>((chef) => {
+  const add = async (by: number) => {
+    const total = ((await chef.storage.get<number>("total")) ?? 0) + by;
 
-  pi.registerTool({
+    await chef.storage.set("total", total);
+    chef.emit("changed", total);
+
+    return total;
+  };
+
+  chef.method("add", add, { access: "operate" });
+
+  chef.tool({
     name: "add_to_counter",
     label: "Add to the counter",
     description: "Add a number to the user's counter, when they ask for it.",
-    parameters: Type.Object({ by: Type.Number() }),
-    async execute(_id, { by }) {
-      const total = await chef.call("add", by);
+    parameters: {
+      type: "object",
+      properties: { by: { type: "number" } },
+      required: ["by"],
+    },
+    async run({ by }) {
+      if (typeof by !== "number") throw new Error("Say how much to add, as a number.");
 
-      return {
-        content: [{ type: "text", text: `The counter is at ${total}.` }],
-        details: undefined,
-      };
+      return `The counter is at ${await add(by)}.`;
     },
   });
-}
+});
 ```
 
-`"hello"` is the `id` in the `chef` section. Name the file in `package.json`:
-
-```json title="package.json"
-{
-  "files": ["dist", "src"],
-  "pi": { "extensions": ["./src/pi.ts"] }
-}
-```
-
-Agents get the tool in new conversations. The Pi extension has its own switch in the **Installed** tab.
+`parameters` is a [JSON Schema](https://json-schema.org). Use lowercase letters, digits and `_` in the name. Agents get the tool in new conversations.
 
 - **Write a clear `description`.** Agents read it to decide when to use the tool.
-- **Return a full sentence.** It's what the agent reads, and what the phone shows.
-- **Choose what the tool may do.** It can call every method of your daemon part, whatever its `access`.
+- **Return a full sentence.** It's what the agent reads, and what the phone shows. Anything that isn't text is sent as JSON.
+- **Check the input.** Chef doesn't compare it with `parameters`. If you throw an error, the agent reads its message.
+- **Choose what the tool may do.** Calls follow the mission's approval mode: Chef asks before it runs in **Ask** mode. In the other modes, the tool runs without asking.
 
 ## Show what the tool did
 
@@ -87,20 +81,18 @@ description: Keep the user's counter up to date. Use when the user finishes some
 Call `add_to_counter` once for each thing the user finished. Tell them the new total.
 ```
 
-Then announce the folder from the extension, and add `skills` to `files` in `package.json`:
+Then announce the folder from the daemon part, and add `skills` to `files` in `package.json`:
 
-```ts title="src/pi.ts"
-import { fileURLToPath } from "node:url";
+```ts title="src/daemon.ts"
+import { definePlugin } from "@usechef/plugin-sdk/daemon";
 
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-
-const skills = fileURLToPath(new URL("../skills", import.meta.url));
-
-export default function (pi: ExtensionAPI) {
-  pi.on("resources_discover", () => ({ skillPaths: [skills] }));
-}
+export default definePlugin((chef) => {
+  chef.skills("../skills");
+});
 ```
+
+The path starts from the built file, `dist/daemon.js`.
 
 ## Go further
 
-[Pi extensions in Chef](https://github.com/suiramdev/chef/blob/main/docs/extensions.md) lists the Pi APIs that Chef supports, including commands and model providers.
+The reference covers [every field of a tool](https://github.com/suiramdev/chef/blob/main/docs/plugins.md#add-a-tool-for-agents) and [how skills load](https://github.com/suiramdev/chef/blob/main/docs/plugins.md#bring-a-skill-for-agents).

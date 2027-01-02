@@ -4,7 +4,7 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 
 import { openInstalled } from "./desktop-fixture";
-import { choosePi, withPiDesktop } from "./pi-fixture";
+import { chooseModel, withModelDesktop } from "./model-fixture";
 
 const app = `
 import { definePlugin } from "@usechef/plugin-sdk/app";
@@ -60,7 +60,7 @@ export default definePlugin((chef) => {
 
 test("a plug-in's daemon part answers its interface, stops a mission by name, and its data is deleted on request", async () => {
   test.setTimeout(180_000);
-  await withPiDesktop(async (desktop, pi) => {
+  await withModelDesktop(async (desktop, fixture) => {
     const folder = path.join(desktop.directory, "pot");
 
     await mkdir(folder);
@@ -77,7 +77,7 @@ test("a plug-in's daemon part answers its interface, stops a mission by name, an
     await writeFile(path.join(folder, "app.js"), app);
     await writeFile(path.join(folder, "daemon.js"), daemon);
 
-    const { window } = await pi.launch();
+    const { window } = await fixture.launch();
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     await openInstalled(window, "Plug-ins");
@@ -107,7 +107,7 @@ test("a plug-in's daemon part answers its interface, stops a mission by name, an
     await window.getByRole("tab", { name: "New mission", exact: true }).click();
     const form = window.getByRole("form", { name: "New mission", exact: true });
 
-    await choosePi(window, form);
+    await chooseModel(window, form);
     await form.getByLabel("Prompt", { exact: true }).fill("Please burn the toast");
     await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
