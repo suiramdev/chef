@@ -8,7 +8,7 @@ import {
   DialogTitle,
 } from "@chef/ui/components/dialog";
 import { Input } from "@chef/ui/components/input";
-import { Spinner } from "@chef/ui/components/spinner";
+import { Skeleton } from "@chef/ui/components/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@chef/ui/components/tabs";
 import { IconFile } from "@pixilui/icons/react/file";
 import { Link } from "@tanstack/react-router";
@@ -60,7 +60,7 @@ export function InstalledSkillActions({
 }) {
   return (
     <>
-      {upToDate && <span className="text-sm text-muted-foreground">Installed</span>}
+      {upToDate && <span className="text-body text-muted-foreground">Installed</span>}
       {children}
     </>
   );
@@ -129,7 +129,7 @@ export function SkillDetailsView({
       }
     >
       <DetailSection title={kind === "pack" ? "What’s in it" : "What it does"}>
-        <p className="text-sm">{description}</p>
+        <p className="text-body">{description}</p>
       </DetailSection>
       {children}
     </DetailPage>
@@ -211,7 +211,7 @@ export function PackSkillsView({
         />
       </div>
       {count === 0 ? (
-        <p className="text-sm text-muted-foreground">Nothing in this pack matches “{typed}”.</p>
+        <p className="text-body text-muted-foreground">Nothing in this pack matches “{typed}”.</p>
       ) : (
         <EntrySection title={typed ? "Matches" : (section ?? "Skills")} count={count} layout="list">
           {children}
@@ -277,14 +277,22 @@ export function SkillFileDialogView({
           <DialogTitle>{file}</DialogTitle>
           <DialogDescription>From {skill}</DialogDescription>
         </DialogHeader>
+        <p role="status" className="sr-only">
+          {!error && content === undefined ? "Loading the file…" : ""}
+        </p>
         {error ? (
           <CommandError message={error} />
         ) : content === undefined ? (
-          <Spinner aria-label="Loading the file" />
+          <div aria-busy="true" className="flex flex-col gap-2 rounded-control border bg-muted p-3">
+            <Skeleton className="h-3 w-1/2" />
+            <Skeleton className="h-3 w-2/3" />
+            <Skeleton className="h-3 w-3/4" />
+            <Skeleton className="h-3 w-1/3" />
+          </div>
         ) : (
           <pre
             tabIndex={0}
-            className="max-h-96 overflow-auto rounded-md border bg-muted/50 p-3 font-mono text-xs whitespace-pre-wrap focus-visible:outline-2 focus-visible:outline-ring"
+            className="max-h-96 overflow-auto rounded-control border bg-muted/50 p-3 font-mono text-caption whitespace-pre-wrap focus-visible:outline-2 focus-visible:outline-ring"
           >
             {content}
           </pre>

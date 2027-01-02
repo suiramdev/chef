@@ -1,6 +1,11 @@
 import { clockTime, describeAccount } from "@chef/client-runtime/model-accounts";
 import { formatCompactRelativeTime } from "@chef/client-runtime/relative-time";
-import type { AgentAccountProvider, ProviderAccount } from "@chef/domain";
+import {
+  type AgentAccountProvider,
+  limitStatus,
+  type ProviderAccount,
+  type ProviderUsage,
+} from "@chef/domain";
 import { SortableList } from "@chef/ui/components/sortable-list";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -40,7 +45,9 @@ export function ProviderAccounts({
 
   const readAt = Math.max(
     0,
-    ...providers.flatMap(({ accounts }) => (accounts ?? []).map(({ usage }) => usage?.readAt ?? 0)),
+    ...providers.flatMap(({ accounts, usage }) =>
+      [usage, ...(accounts ?? []).map((account) => account.usage)].map((read) => read?.readAt ?? 0),
+    ),
   );
 
   const attempt = (change: Promise<void>) =>
@@ -121,6 +128,11 @@ export function ProviderAccounts({
             name={provider.name}
             accounts={accounts.length}
             source={provider.source ?? "Configured"}
+            usage={
+              provider.usage && provider.usage.windows.length > 0 ? (
+                <UsageMeters usage={provider.usage} now={now} />
+              ) : undefined
+            }
             onAdd={provider.oauth || provider.apiKey ? () => onAdd(provider.id) : undefined}
           >
             <SortableList
@@ -180,19 +192,22 @@ function accountStatus(account: ProviderAccount, now: number): string | null {
   }
 }
 
+function UsageMeters({ usage, now }: { usage: ProviderUsage; now: number }) {
+  return usage.windows.map((window) => (
+    <UsageMeter
+      key={window.label}
+      label={window.label}
+      usedPercent={window.usedPercent}
+      status={limitStatus(window)}
+      resetsAt={window.resetsAt}
+      now={now}
+    />
+  ));
+}
+
 function AccountUsage({ account, now }: { account: ProviderAccount; now: number }) {
   if (account.usage && account.usage.windows.length > 0)
-    return account.usage.windows
-      .slice(0, 2)
-      .map(({ label, usedPercent, resetsAt }) => (
-        <UsageMeter
-          key={label}
-          label={label}
-          usedPercent={usedPercent}
-          resetsAt={resetsAt}
-          now={now}
-        />
-      ));
+    return <UsageMeters usage={account.usage} now={now} />;
 
   return account.billed ? "Billed per use, no quota" : "No usage reported";
 }

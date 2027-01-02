@@ -5,6 +5,7 @@ import {
   AgentExchangeMessage,
   AgentExchangeTrigger,
 } from "@chef/ui/components/agent-exchange";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
@@ -52,7 +53,7 @@ export function AgentExchangeMessageView({
   children,
 }: {
   kind: "sent" | "received" | "hand-off" | "report";
-  avatar: ReactNode;
+  avatar?: ReactNode;
   sender: ReactNode;
   recipient?: ReactNode;
   sentAt: string;
@@ -67,9 +68,9 @@ export function AgentExchangeMessageView({
       recipient={recipient}
       time={
         time === null ? undefined : (
-          <time dateTime={sentAt} title={formatFullDate(sentAt)}>
-            {time}
-          </time>
+          <WithTooltip label={formatFullDate(sentAt)}>
+            <time dateTime={sentAt}>{time}</time>
+          </WithTooltip>
         )
       }
     >
@@ -93,7 +94,9 @@ export function AgentExchangeBlockView({
 }) {
   return (
     <AgentExchange open={open} onOpenChange={onOpenChange}>
-      <AgentExchangeTrigger avatars={avatars}>{summary}</AgentExchangeTrigger>
+      <AgentExchangeTrigger avatars={avatars.length > 0 ? avatars : undefined}>
+        {summary}
+      </AgentExchangeTrigger>
       <AgentExchangeContent aria-label={summary}>{children}</AgentExchangeContent>
     </AgentExchange>
   );

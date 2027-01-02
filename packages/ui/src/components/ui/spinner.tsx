@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react"
-import { cn } from "cn"
+import { cn } from "../fluid/lib/utils"
 
 import { SpeckGlyph } from "./speck"
 

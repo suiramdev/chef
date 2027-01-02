@@ -1,6 +1,7 @@
 import { Button } from "@chef/ui/components/button";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@chef/ui/components/tabs";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconFold } from "@pixilui/icons/react/fold";
 import { IconRegenerate } from "@pixilui/icons/react/regenerate";
 import { IconUnfold } from "@pixilui/icons/react/unfold";
@@ -19,9 +20,9 @@ export function MissionChangesView({ children }: { children: ReactNode }) {
 
 export function NoWorkspaceChangesView() {
   return (
-    <div className="space-y-3 p-3">
-      <h2 className="text-base font-semibold">Git changes</h2>
-      <p className="text-sm text-muted-foreground">
+    <div className="flex flex-col gap-3 p-3">
+      <h2 className="text-title weight-semibold">Git changes</h2>
+      <p className="text-body text-muted-foreground">
         This mission has no prepared workspace. Git changes need a Repository workspace.
       </p>
     </div>
@@ -68,7 +69,7 @@ export function WorkspaceTabView({
     <TabsTrigger value={value}>
       {name}
       {count !== undefined && count > 0 && (
-        <span className="text-xs tabular-nums text-muted-foreground">{count}</span>
+        <span className="text-caption tabular-nums text-muted-foreground">{count}</span>
       )}
     </TabsTrigger>
   );
@@ -84,9 +85,9 @@ export function WorkspaceTabPanelView({ value, children }: { value: string; chil
 
 function ChangesPlaceholder() {
   return (
-    <div aria-hidden="true" className="space-y-2">
+    <div aria-hidden="true" className="flex flex-col gap-2">
       {[0, 1, 2].map((row) => (
-        <div key={row} className="flex h-9 items-center gap-3 rounded-lg border px-3">
+        <div key={row} className="flex h-9 items-center gap-3 rounded-control border px-3">
           <span className="size-3 rounded-sm bg-muted" />
           <span className="h-2 w-1/3 rounded-sm bg-muted" />
           <span className="ml-auto h-2 w-12 rounded-sm bg-muted" />
@@ -102,10 +103,10 @@ function WorkspaceHeading({ name }: { name: string | undefined }) {
 
 export function OpeningChangesView({ name, error }: { name?: string; error?: string }) {
   return (
-    <div aria-busy={!error} className="space-y-4">
+    <div aria-busy={!error} className="flex flex-col gap-4">
       <WorkspaceHeading name={name} />
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-body text-destructive">
           {error}
         </p>
       ) : (
@@ -150,28 +151,26 @@ export function WorkspaceChangesView({
       className="flex min-w-0 flex-1 flex-col gap-4"
     >
       <WorkspaceHeading name={name} />
-      {reading && (
-        <p role="status" className="sr-only">
-          Reading Git changes…
-        </p>
-      )}
+      <p role="status" className="sr-only">
+        {reading && "Reading Git changes…"}
+      </p>
       <p role="status" className="sr-only">
         {announcement}
       </p>
       {loading && <ChangesPlaceholder />}
       {actionError && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-body text-destructive">
           {actionError}
         </p>
       )}
       {selectionError && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-body text-destructive">
           {selectionError}
         </p>
       )}
       {children}
       {footer !== undefined && (
-        <footer className="mt-auto space-y-3 border-t bg-background pt-3 tall-pane:sticky tall-pane:bottom-0">
+        <footer className="mt-auto flex flex-col gap-3 border-t bg-background pt-3 tall-pane:sticky tall-pane:bottom-0">
           {footer}
         </footer>
       )}
@@ -190,11 +189,18 @@ export function ChangesErrorView({
   onRefresh(): void;
 }) {
   return (
-    <div className="space-y-2">
-      <p role="alert" className="text-sm text-destructive">
+    <div className="flex flex-col gap-2">
+      <p role="alert" className="text-body text-destructive">
         {message}
       </p>
-      <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={onRefresh}>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="self-start"
+        disabled={disabled}
+        onClick={onRefresh}
+      >
         Refresh changes
       </Button>
     </div>
@@ -203,9 +209,9 @@ export function ChangesErrorView({
 
 export function NoChangesView() {
   return (
-    <div className="rounded-lg border border-dashed px-4 py-8 text-center">
-      <p className="text-sm font-medium">No changes in this workspace.</p>
-      <p className="mt-1 text-xs text-muted-foreground">
+    <div className="rounded-control border border-dashed px-4 py-8 text-center">
+      <p className="text-body weight-semibold">No changes in this workspace.</p>
+      <p className="mt-1 text-caption text-muted-foreground">
         Edits made by you or the agent show up here.
       </p>
     </div>
@@ -228,33 +234,35 @@ export function ChangedFilesView({
   onCollapseAll(): void;
 }) {
   return (
-    <div aria-label="Changed files" className="space-y-3">
+    <div role="group" aria-label="Changed files" className="flex flex-col gap-3">
       <h3 className="sr-only">Changes</h3>
       {many && (
         <div className="flex min-h-7 items-center gap-2">
           <div className="ml-auto flex items-center gap-0.5">
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Expand all"
-              title="Expand all"
-              disabled={!canExpand}
-              onClick={onExpandAll}
-            >
-              <IconUnfold aria-hidden="true" />
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Collapse all"
-              title="Collapse all"
-              disabled={!canCollapse}
-              onClick={onCollapseAll}
-            >
-              <IconFold aria-hidden="true" />
-            </Button>
+            <WithTooltip label="Expand all">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Expand all"
+                disabled={!canExpand}
+                onClick={onExpandAll}
+              >
+                <IconUnfold aria-hidden="true" />
+              </Button>
+            </WithTooltip>
+            <WithTooltip label="Collapse all">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Collapse all"
+                disabled={!canCollapse}
+                onClick={onCollapseAll}
+              >
+                <IconFold aria-hidden="true" />
+              </Button>
+            </WithTooltip>
           </div>
         </div>
       )}
@@ -287,10 +295,10 @@ export function ChangedFileGroupView({
   const title = staged ? "Staged" : "Working tree";
 
   return (
-    <section aria-label={`${title} files`} className="space-y-1.5">
+    <section aria-label={`${title} files`} className="flex flex-col gap-1.5">
       <div className="flex min-h-6 items-center gap-2">
-        <h4 className="text-xs font-medium text-muted-foreground">{title}</h4>
-        <span className="text-xs tabular-nums text-muted-foreground">{count}</span>
+        <h4 className="text-caption weight-semibold text-muted-foreground">{title}</h4>
+        <span className="text-caption tabular-nums text-muted-foreground">{count}</span>
         {!readOnly && (
           <div className="ml-auto flex items-center gap-1">
             {staged ? (
@@ -330,7 +338,7 @@ export function ChangedFileGroupView({
           </div>
         )}
       </div>
-      <ul className="divide-y overflow-hidden rounded-lg border">{children}</ul>
+      <ul className="divide-y overflow-hidden rounded-control border">{children}</ul>
     </section>
   );
 }
@@ -343,16 +351,17 @@ export function RefreshChangesView({
   onRefresh(): void;
 }) {
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon-sm"
-      aria-label="Refresh changes"
-      title="Refresh changes"
-      disabled={disabled}
-      onClick={onRefresh}
-    >
-      <IconRegenerate aria-hidden="true" />
-    </Button>
+    <WithTooltip label="Refresh changes">
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label="Refresh changes"
+        disabled={disabled}
+        onClick={onRefresh}
+      >
+        <IconRegenerate aria-hidden="true" />
+      </Button>
+    </WithTooltip>
   );
 }

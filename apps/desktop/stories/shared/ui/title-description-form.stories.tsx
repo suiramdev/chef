@@ -16,7 +16,6 @@ const meta = {
   args: {
     label: "Create a pull request",
     submitLabel: "Create",
-    busyLabel: "Creating…",
     initialTitle: "",
     onSubmit: async () => {},
     onCancel: fn(),

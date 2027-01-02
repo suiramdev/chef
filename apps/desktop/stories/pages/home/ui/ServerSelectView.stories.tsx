@@ -11,7 +11,7 @@ const meta = {
   component: ServerSelectView,
   args: {
     value: "local",
-    name: "This computer",
+    name: "this computer",
     disabled: false,
     onValueChange: fn(),
     children: (
@@ -32,7 +32,7 @@ export const ThisComputer: Story = {
   play: async ({ canvas, args }) => {
     const trigger = canvas.getByRole("combobox", { name: "Server" });
 
-    await expect(trigger).toHaveTextContent("This computer");
+    await expect(trigger).toHaveTextContent("this computer");
     await userEvent.click(trigger);
 
     await expect(await screen.findByRole("option", { name: /Attic server/ })).toHaveAttribute(

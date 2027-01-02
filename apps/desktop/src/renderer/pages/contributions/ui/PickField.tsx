@@ -37,7 +37,7 @@ export function PickField({
 
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-      <span id={id} className="text-sm font-medium">
+      <span id={id} className="text-body weight-semibold">
         {label}
       </span>
       <Combobox
@@ -78,9 +78,9 @@ export function PickField({
 export function BranchOption({ branch, missionName }: { branch: string; missionName?: string }) {
   return (
     <span className="flex min-w-0 flex-1 items-baseline gap-2">
-      <span className="truncate font-mono text-xs">{branch}</span>
+      <span className="truncate font-mono text-caption">{branch}</span>
       {missionName !== undefined && (
-        <span className="min-w-0 truncate text-xs text-muted-foreground">{missionName}</span>
+        <span className="min-w-0 truncate text-caption text-muted-foreground">{missionName}</span>
       )}
     </span>
   );

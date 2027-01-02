@@ -76,7 +76,7 @@ export const MissingImage: Story = {
 
 export const InText: Story = {
   render: () => (
-    <p className="text-sm">
+    <p className="text-body">
       Compare{" "}
       <SentImageView
         name="sidebar.svg"

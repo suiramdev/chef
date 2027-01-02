@@ -8,9 +8,9 @@ import { useState } from "react";
 import { useAttachments } from "../model/attachments";
 import type { EnvironmentView } from "../model/environments";
 import { modelLabel, traitsText, useModels } from "../model/models";
-import { type MissionSeed, takeSeed } from "../model/new-mission";
+import { type MissionSeed, seedMission, takeSeed } from "../model/new-mission";
 import { setPreferences, usePreferences } from "../model/preferences";
-import { attachedId, emptyPrompt, trimmed, withFilesOnly } from "../model/prompt";
+import { attachedId, emptyPrompt, type Prompt, trimmed, withFilesOnly } from "../model/prompt";
 import { useRemote, useSend } from "../model/remote";
 import {
   allows,
@@ -31,7 +31,7 @@ import { Icon } from "../ui/icon";
 import { ModelSheet } from "../ui/model-sheet";
 import { type PickOption, PickSheet } from "../ui/pick-sheet";
 import { ProjectIcon } from "../ui/project-icon";
-import { toastError } from "../ui/toast";
+import { toast, toastError } from "../ui/toast";
 
 function BranchRow({
   environment,
@@ -155,13 +155,13 @@ export default function NewMissionScreen() {
     (repository) => mentioned.length === 0 || mentioned.includes(repository.id),
   );
 
-  const start = async () => {
+  const start = async (written: Prompt, away = false): Promise<boolean> => {
     const { account } = catalog;
 
     if (!account) {
       toastError("This server has no model account yet.");
 
-      return;
+      return false;
     }
 
     const missing =
@@ -170,7 +170,7 @@ export default function NewMissionScreen() {
     if (missing) {
       toastError(`Choose the branch to open for ${missing.name}.`);
 
-      return;
+      return false;
     }
 
     const chosen = (from: Readonly<Record<string, string>>) =>
@@ -180,7 +180,7 @@ export default function NewMissionScreen() {
         return branch ? [{ repositoryId: repository.id, branch }] : [];
       });
 
-    const { text, mentions } = trimmed(prompt);
+    const { text, mentions } = trimmed(written);
     const reply = await send(
       {
         type: "start-mission",
@@ -203,14 +203,22 @@ export default function NewMissionScreen() {
       { timeoutMs: 120_000 },
     );
 
-    if (!reply) return;
+    if (!reply) return false;
     setPreferences({ destination: { server: environment.key, project: project?.id ?? null } });
+
+    if (away) {
+      toast("Mission started");
+
+      return true;
+    }
 
     router.dismissTo("/");
     router.push({
       pathname: "/env/[environmentId]/mission/[missionId]",
       params: { environmentId: environmentParam(environment), missionId: reply.missionId },
     });
+
+    return true;
   };
 
   const choose = (key: string) => {
@@ -263,7 +271,15 @@ export default function NewMissionScreen() {
           sending={busy}
           disabled={!connected || !allowed || busy}
           sendLabel="Start mission"
-          onSend={() => void start()}
+          onSend={() => void start(prompt)}
+          onSendAway={async (written, original) => {
+            if (await start(written, true)) return;
+            seedMission({
+              server: environment.key,
+              projectId: project?.id ?? null,
+              prompt: original,
+            });
+          }}
         />
       }
       branches={

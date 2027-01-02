@@ -13,21 +13,21 @@ const meta = {
     align: { control: "select", options: ["start", "center", "end"] },
   },
   render: (args) => (
-    <p className="text-sm">
+    <p className="text-body">
       Maintained by{" "}
       <HoverCard>
         <HoverCardTrigger href="#profile" delay={100} closeDelay={100}>
-          <span className="font-medium underline underline-offset-4">@design-team</span>
+          <span className="weight-semibold underline underline-offset-4">@design-team</span>
         </HoverCardTrigger>
         <HoverCardContent {...args}>
           <div className="flex gap-3">
             <Avatar>
               <AvatarFallback>DT</AvatarFallback>
             </Avatar>
-            <div className="space-y-1">
-              <p className="font-medium">Design Team</p>
+            <div className="flex flex-col gap-1">
+              <p className="weight-semibold">Design Team</p>
               <p>Owns the shared components and their documentation.</p>
-              <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <p className="flex items-center gap-1.5 text-caption text-muted-foreground">
                 <IconCalendar className="size-3.5" />
                 Joined September 2026
               </p>

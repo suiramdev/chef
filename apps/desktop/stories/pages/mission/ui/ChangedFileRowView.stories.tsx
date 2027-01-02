@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, waitFor } from "storybook/test";
+import { expect, fn, screen, userEvent, waitFor } from "storybook/test";
 
 import {
   ChangedFileRowView,
@@ -15,7 +15,7 @@ const meta = {
   component: ChangedFileRowView,
   decorators: [
     (Story) => (
-      <ul className="w-2xl divide-y rounded-lg border">
+      <ul className="w-2xl divide-y rounded-control border">
         <Story />
       </ul>
     ),
@@ -74,7 +74,8 @@ export const Copied: Story = { args: { status: "copied" } };
 export const Untracked: Story = {
   args: { path: "notes.md", status: "untracked" },
   play: async ({ canvas }) => {
-    await expect(canvas.getByTitle("Delete file")).toBeInTheDocument();
+    await userEvent.hover(canvas.getByRole("button", { name: "Discard changes to notes.md" }));
+    await expect(await screen.findByText("Delete notes.md")).toBeInTheDocument();
   },
 };
 
@@ -85,7 +86,7 @@ export const Conflicted: Story = {
       canvas.getByRole("button", { name: "Mark src/renderer/App.tsx as resolved" }),
     ).toBeInTheDocument();
 
-    await expect(canvas.queryByTitle("Discard changes")).toBeNull();
+    await expect(canvas.queryByRole("button", { name: /^Discard changes/ })).toBeNull();
   },
 };
 

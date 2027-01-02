@@ -1,18 +1,24 @@
 import { useEffect } from "react";
 import { toast } from "sonner";
 
+import { useSetupStore } from "../../../features/setup";
 import { desktop, useDesktopState } from "../../../shared/api";
 import { useWallpaper } from "../../../shared/model";
 import { ServerScope } from "../../../shared/ui/server-scope";
 import { ActivityOverview } from "../../../widgets/activity-overview";
+import { DitherHero } from "../../../widgets/dither-hero";
 import { useComposerServer } from "../model/composer-server";
-import { DitherHero } from "./DitherHero";
+import { FirstMissionIdeas } from "./FirstMissionIdeas";
 import { HomePageView, NotFoundPageView } from "./HomePageView";
 import { NewMissionComposer } from "./NewMissionComposer";
 
 export function HomePage({ initialProjectId }: { initialProjectId?: string | null }) {
   const { view } = useDesktopState();
   const { wallpaper } = useWallpaper();
+  const firstMission = useSetupStore(
+    ({ phase, step }) => phase === "running" && step === "mission",
+  );
+
   const destination = useComposerServer(initialProjectId);
   const selectedProjectId =
     view.status === "ready" &&
@@ -37,10 +43,15 @@ export function HomePage({ initialProjectId }: { initialProjectId?: string | nul
       hero={<DitherHero wallpaper={wallpaper} />}
       composer={
         <ServerScope server={destination.server}>
-          <NewMissionComposer initialProjectId={initialProjectId} destination={destination} />
+          <NewMissionComposer
+            initialProjectId={initialProjectId}
+            destination={destination}
+            firstMission={firstMission}
+          />
         </ServerScope>
       }
-      activity={projects.length > 0 && <ActivityOverview projects={projects} />}
+      ideas={firstMission && <FirstMissionIdeas projectId={selectedProjectId ?? null} />}
+      activity={!firstMission && projects.length > 0 && <ActivityOverview projects={projects} />}
     />
   );
 }

@@ -16,7 +16,7 @@ export function ReleaseToastsView({
       <img
         src={thumbnail}
         alt={alt}
-        className="aspect-video w-full rounded-md border object-cover"
+        className="aspect-video w-full rounded-control border object-cover"
       />
       <div>
         <p>Chef is now on {version}</p>

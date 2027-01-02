@@ -45,7 +45,10 @@ export const AgentWorking: Story = {
 export const Stopping: Story = {
   args: { active: true, stopping: true, stopReason: "Stopping the agent…" },
   play: async ({ canvas }) => {
-    await expect(canvas.getByRole("button", { name: "Stop agent" })).toBeDisabled();
+    const stop = canvas.getByRole("button", { name: "Stop agent" });
+
+    await expect(stop).toBeDisabled();
+    await expect(stop).toHaveAccessibleDescription("Stopping the agent…");
   },
 };
 

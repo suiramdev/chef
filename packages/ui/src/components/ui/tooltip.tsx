@@ -2,7 +2,14 @@
 
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip"
 import { motion } from "motion/react"
-import { createContext, useContext, type ReactNode, type RefObject } from "react"
+import {
+  createContext,
+  useContext,
+  type ComponentProps,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+} from "react"
 import { fontWeights } from "../fluid/lib/font-weight"
 import { KeyCaps } from "../fluid/lib/key-cap"
 import { useShape } from "../fluid/lib/shape-context"
@@ -148,4 +155,24 @@ function TooltipContent({
   )
 }
 
-export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider, TooltipShortcut }
+function WithTooltip({
+  label,
+  side,
+  align,
+  shortcut,
+  children,
+}: Pick<ComponentProps<typeof TooltipContent>, "side" | "align" | "shortcut"> & {
+  label: ReactNode
+  children: ReactElement
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={children} />
+      <TooltipContent side={side} align={align} shortcut={shortcut}>
+        {label}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
+export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider, TooltipShortcut, WithTooltip }

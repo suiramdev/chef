@@ -1,5 +1,5 @@
-import { patchLines } from "@chef/client-runtime/patch-lines";
 import type { ForgeItemFile } from "@chef/domain";
+import { patchLines } from "@chef/domain/patch-lines";
 import { getSingularPatch, type FileDiffMetadata } from "@pierre/diffs";
 import { Option } from "effect";
 

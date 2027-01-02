@@ -49,7 +49,7 @@ test("Missions with and without a Project share one sidebar section sorted by pr
     await expect(side.navigation.getByText("Missions", { exact: true })).toBeVisible();
     await expect(side.navigation.getByText("No missions yet", { exact: true })).toBeVisible();
     await expect(side.navigation.getByText(/chat/i)).toHaveCount(0);
-    await expect(projectChoice).toHaveText("No project");
+    await expect(projectChoice).toHaveText("without a project");
 
     const dinner = await startMission(window, "Plan a dinner menu.");
 
@@ -154,7 +154,10 @@ test("Missions with and without a Project share one sidebar section sorted by pr
 
     await window.getByRole("button", { name: "Send message", exact: true }).click();
 
-    await expect(window.getByRole("article", { name: "Pi message", exact: true })).toHaveCount(2);
+    await expect(window.getByRole("article", { name: "Agent message", exact: true })).toHaveCount(
+      2,
+    );
+
     await expect(ordered.nth(0)).toHaveAttribute("href", `/missions/${dinner.id}`);
 
     await desktop.screenshot(test.info().outputPath("missions-by-activity.png"));

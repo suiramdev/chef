@@ -38,7 +38,7 @@ const meta = {
           />
         </WaitingMissionView>
         <WaitingMissionView missionId="release" name="Write the release notes" needs="1 question">
-          <p className="text-sm">Which version is this for?</p>
+          <p className="text-body">Which version is this for?</p>
         </WaitingMissionView>
       </>
     ),

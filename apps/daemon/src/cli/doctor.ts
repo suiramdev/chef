@@ -1,9 +1,9 @@
 import { execFile } from "node:child_process";
-import { userInfo } from "node:os";
 import { promisify } from "node:util";
 
 import type { DaemonConfig } from "./options";
 import { describeListen } from "./serve";
+import { loginShell } from "./shell-path";
 
 const execute = promisify(execFile);
 
@@ -20,9 +20,6 @@ const tools: ReadonlyArray<Tool> = [
 ];
 
 const endpoints = ["https://api.github.com/", "https://registry.npmjs.org/"];
-
-export const loginShell = (environment: NodeJS.ProcessEnv): string =>
-  environment.SHELL || userInfo().shell || "/bin/sh";
 
 async function locate(shell: string, name: string): Promise<string | null> {
   return execute(shell, ["-l", "-c", `command -v ${name}`], { timeout: 10_000 }).then(

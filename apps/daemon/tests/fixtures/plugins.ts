@@ -163,6 +163,11 @@ await runPromise(
             const grown = (await extensions.catalog()).plugins?.find((item) => item.id === "grown");
 
             assert.equal(grown?.enabled, false);
+            assert.deepEqual(
+              (await extensions.catalog()).extensions.map(({ name }) => name),
+              ["Kitchen (Pi extension)"],
+            );
+
             assert.deepEqual((await extensions.sessionSettings()).packages, [extension]);
           }).pipe(Effect.ensuring(attempt(() => first.close()).pipe(Effect.orDie))),
         );

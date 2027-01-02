@@ -18,7 +18,6 @@ import {
 } from "@chef/ui/components/dialog";
 import { FieldGroup } from "@chef/ui/components/field";
 import { Skeleton } from "@chef/ui/components/skeleton";
-import { Spinner } from "@chef/ui/components/spinner";
 import { Switch } from "@chef/ui/components/switch";
 import { useId, type FormEvent, type ReactNode } from "react";
 
@@ -81,7 +80,7 @@ export function AddAgentDialogView({
             role="group"
             aria-label={`${steps[step]}, step ${step + 1} of ${steps.length}`}
             tabIndex={-1}
-            className="-mx-6 min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-1 outline-none"
+            className="-mx-6 flex min-h-0 flex-1 flex-col gap-5 *:shrink-0 overflow-y-auto px-6 py-1 outline-none"
           >
             {children}
           </div>
@@ -103,27 +102,19 @@ export function AddAgentDialogView({
               </Button>
             )}
             {step === 1 && (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={busy}
-                aria-busy={busy || undefined}
-                onClick={onCreate}
-              >
-                {busy && <Spinner data-icon="inline-start" aria-hidden />}
-                {busy ? "Adding…" : customized ? "Add agent" : "Use defaults and add"}
+              <Button type="button" variant="outline" loading={busy} onClick={onCreate}>
+                {customized ? "Add agent" : "Use defaults and add"}
               </Button>
             )}
             <Button
               type="submit"
               disabled={busy}
-              aria-busy={(busy && step === lastStep) || undefined}
+              loading={busy && step === lastStep}
               onClick={(event) => {
                 if (event.detail > 1) event.preventDefault();
               }}
             >
-              {busy && step === lastStep && <Spinner data-icon="inline-start" aria-hidden />}
-              {step < lastStep ? "Next" : busy ? "Adding…" : "Add agent"}
+              {step < lastStep ? "Next" : "Add agent"}
             </Button>
           </DialogFooter>
         </form>
@@ -153,7 +144,7 @@ export function StepProgressView({ current }: { current: number }) {
         <li
           key={label}
           aria-current={index === current ? "step" : undefined}
-          className="space-y-2 text-xs text-muted-foreground aria-[current=step]:font-medium aria-[current=step]:text-foreground"
+          className="flex flex-col gap-2 text-caption text-muted-foreground aria-[current=step]:weight-semibold aria-[current=step]:text-foreground"
         >
           <span
             aria-hidden="true"
@@ -185,9 +176,9 @@ export function IdentityStepView({
         <AgentAvatarBadge avatar={avatar} mood="idle" large className="size-18 shrink-0" />
         <FieldGroup>{children}</FieldGroup>
       </div>
-      <div role="group" aria-labelledby={labelId} className="space-y-2">
+      <div role="group" aria-labelledby={labelId} className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-4">
-          <span id={labelId} className="text-sm font-medium">
+          <span id={labelId} className="text-body weight-semibold">
             Avatar
           </span>
           {randomize}
@@ -226,12 +217,12 @@ export function AlwaysAskRowView({
 }
 
 export function EmptyChoicesView({ children }: { children: ReactNode }) {
-  return <p className="border-t px-4 py-3 text-sm text-muted-foreground">{children}</p>;
+  return <p className="border-t px-4 py-3 text-body text-muted-foreground">{children}</p>;
 }
 
 export function LoadingSkillsView() {
   return (
-    <div aria-busy="true" aria-label="Loading skills" className="border-t p-4">
+    <div role="group" aria-busy="true" aria-label="Loading skills" className="border-t p-4">
       <Skeleton className="h-4 w-40" />
     </div>
   );

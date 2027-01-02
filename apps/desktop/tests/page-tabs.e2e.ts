@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { openMoreLink } from "./desktop-fixture";
+import { openFooterLink } from "./desktop-fixture";
 import { withPiDesktop } from "./pi-fixture";
 
 test("page tabs keep the New mission and follow-up drafts while switching to Settings and back", async () => {
@@ -29,7 +29,7 @@ test("page tabs keep the New mission and follow-up drafts while switching to Set
     await expect(tabs.getByRole("button", { name: /^Close tab/ })).toHaveCount(0);
 
     await prompt.pressSequentially("Keep this draft");
-    await openMoreLink(window, "Settings");
+    await openFooterLink(window, "Settings");
 
     await expect(tab("Settings")).toHaveAttribute("aria-selected", "true");
     await expect(newMission).toBeHidden();
@@ -97,7 +97,7 @@ test("page tabs keep the New mission and follow-up drafts while switching to Set
     const menuItem = (name: string) => window.getByRole("menuitem", { name, exact: true });
 
     await window.getByRole("link", { name: "New mission", exact: true }).click();
-    await openMoreLink(window, "Settings");
+    await openFooterLink(window, "Settings");
 
     await expect(tabs.getByRole("tab")).toHaveCount(3);
 
@@ -126,7 +126,7 @@ test("page tabs keep the New mission and follow-up drafts while switching to Set
     await expect(menuItem("Close other tabs")).toBeDisabled();
 
     await window.keyboard.press("Escape");
-    await openMoreLink(window, "Settings");
+    await openFooterLink(window, "Settings");
     await tab("Settings").click({ button: "right" });
     await menuItem("Close tabs to the left").click();
 

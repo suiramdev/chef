@@ -8,9 +8,12 @@ const types = [
   "attachment-content",
   "thread",
   "agent-chat",
+  "search-messages",
   "start-mission",
   "send-message",
   "send-agent-message",
+  "react-to-message",
+  "remove-reaction",
   "cancel-run",
   "rewind-thread",
   "fork-mission",
@@ -55,6 +58,16 @@ export const threadCommand: Handler<CommandOf<(typeof types)[number]>> = (
     if (command.type === "agent-chat") {
       const chat = yield* attempt(() => threads.agentChat(command.botId, command.before));
       send({ id, type: "agent-chat-state", ...chat });
+
+      return sent;
+    }
+
+    if (command.type === "search-messages") {
+      const matches = yield* attempt(() =>
+        store.searchMessages(command.query, command.missionsOnly),
+      );
+
+      send({ id, type: "message-matches", ...matches });
 
       return sent;
     }
@@ -106,6 +119,12 @@ export const threadCommand: Handler<CommandOf<(typeof types)[number]>> = (
 
     const delivery = yield* Match.value(command).pipe(
       Match.when({ type: "send-message" }, (message) => attempt(() => threads.send(message))),
+      Match.when({ type: "react-to-message" }, (reaction) =>
+        attempt(() => threads.react(reaction)),
+      ),
+      Match.when({ type: "remove-reaction" }, (reaction) =>
+        attempt(() => threads.removeReaction(reaction)),
+      ),
       Match.when({ type: "cancel-run" }, (run) =>
         attempt(async () => threads.cancel(await threads.target(run.missionId, run.threadId))),
       ),

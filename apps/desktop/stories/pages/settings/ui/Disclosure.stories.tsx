@@ -21,7 +21,7 @@ const meta = {
     value: "Tailscale, port 8787",
     open: false,
     onOpenChange: fn(),
-    children: <p className="p-4 text-sm">Change it if another app uses this port.</p>,
+    children: <p className="p-4 text-body">Change it if another app uses this port.</p>,
   },
 } satisfies Meta<typeof Disclosure>;
 

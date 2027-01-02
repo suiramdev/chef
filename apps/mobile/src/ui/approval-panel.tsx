@@ -1,3 +1,4 @@
+import { agentLine } from "@chef/client-runtime/agent-line";
 import type { ThreadProjection } from "@chef/client-runtime/thread-projection";
 import type { CredentialAudience, CredentialRequest } from "@chef/domain";
 import type { Command } from "@chef/protocol";
@@ -170,7 +171,7 @@ export function ApprovalPanel({
   readonly missionId: string | null;
   readonly threadId: string;
   readonly approval: Approval;
-  readonly agent: string;
+  readonly agent: string | null;
   readonly avatar: ReactNode;
   readonly waiting: number;
 }) {
@@ -200,9 +201,12 @@ export function ApprovalPanel({
   const always = asks || credentials ? undefined : approval.alwaysAllow;
   const unfilled = credentials?.fields.some(({ name }) => !values[name]?.trim()) ?? false;
   const title = credentials
-    ? `${agent} needs ${credentials.fields.length > 1 ? "credentials" : "a credential"}`
+    ? agentLine(agent, `needs ${credentials.fields.length > 1 ? "credentials" : "a credential"}`)
     : asks
-      ? `${agent} has ${questions.length > 1 ? `${questions.length} questions` : "a question"}`
+      ? agentLine(
+          agent,
+          `has ${questions.length > 1 ? `${questions.length} questions` : "a question"}`,
+        )
       : (titles[approval.toolName] ?? `Use ${approval.toolName}`);
 
   const progress = [
@@ -278,7 +282,7 @@ export function ApprovalPanel({
         />
       ) : (
         <ToolRequestView
-          description={input?.description ?? `${agent} is waiting for you`}
+          description={input?.description ?? agentLine(agent, "is waiting for you")}
           reason={approval.reason}
           target={target}
           always={always?.label.replaceAll("`", "")}

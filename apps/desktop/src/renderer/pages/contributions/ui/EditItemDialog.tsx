@@ -27,7 +27,6 @@ export function EditItemDialog({
       <TitleDescriptionForm
         label={`Edit ${noun}`}
         submitLabel="Save changes"
-        busyLabel="Saving…"
         initialTitle={detail.title}
         initialBody={detail.body}
         onCancel={() => onOpenChange(false)}

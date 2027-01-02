@@ -5,7 +5,7 @@ import path from "node:path";
 import type { Command, Reply } from "@chef/protocol";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { openMoreLink } from "./desktop-fixture";
+import { openFooterLink } from "./desktop-fixture";
 import { chooseEffort, piAccount, piFixtureModel, withPiDesktop } from "./pi-fixture";
 import {
   images,
@@ -750,7 +750,11 @@ test("The composer picks model and effort, then locks the provider for follow-up
           Promise.all(
             document
               .getAnimations()
-              .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
+              .filter(
+                (animation) =>
+                  animation.timeline instanceof DocumentTimeline &&
+                  animation.effect?.getTiming().iterations !== Infinity,
+              )
               // SAFETY: a resize can cancel an in-flight transition; a cancelled animation has settled for the screenshot.
               .map((animation) => animation.finished.catch(() => undefined)),
           ),
@@ -761,7 +765,7 @@ test("The composer picks model and effort, then locks the provider for follow-up
 
       const theme = async (name: "Light" | "Dark") => {
         const route = await window.evaluate(() => location.hash);
-        await openMoreLink(window, "Settings");
+        await openFooterLink(window, "Settings");
         await window.getByRole("link", { name: "Appearance", exact: true }).click();
         await window
           .getByRole("group", { name: "Color theme" })

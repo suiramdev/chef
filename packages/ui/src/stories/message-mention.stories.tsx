@@ -16,10 +16,10 @@ const meta = {
   args: { children: "recipe.ts" },
   render: () => (
     <TooltipProvider>
-      <p className="w-full max-w-md rounded-2xl bg-muted px-3.5 py-2 text-sm leading-6">
+      <p className="w-full max-w-md rounded-container bg-muted px-3.5 py-2 text-body leading-6">
         Ask{" "}
         <MessageMention
-          avatar={<img src={avatar} alt="" />}
+          avatar={<img src={avatar} alt="" className="size-full object-cover" />}
           title="Baker"
           description="Pastry chef"
         >
@@ -78,7 +78,7 @@ export const InlineReferences: Story = {
 
 export const LongLabel: Story = {
   render: () => (
-    <p className="w-60 rounded-2xl bg-muted px-3.5 py-2 text-sm leading-6">
+    <p className="w-60 rounded-container bg-muted px-3.5 py-2 text-body leading-6">
       See{" "}
       <MessageMention data-kind="file" icon={<IconFile />}>
         an-extremely-long-file-name-that-never-breaks-on-its-own.config.ts

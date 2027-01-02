@@ -14,6 +14,7 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@chef/ui/components/item";
+import { Elevated } from "@chef/ui/fluid/elevated";
 import type { ReactNode, Ref } from "react";
 
 export function InterfacePickerView({
@@ -28,17 +29,18 @@ export function InterfacePickerView({
       <div
         ref={frame}
         aria-hidden="true"
-        className="pointer-events-none fixed top-0 left-0 z-50 rounded-sm bg-primary/10 ring-2 ring-primary"
+        className="pointer-events-none fixed top-0 left-0 z-(--z-tooltip) rounded-sm bg-primary/10 ring-2 ring-primary"
       />
-      <div
+      <Elevated
+        offset={3}
         role="status"
-        className="pointer-events-none fixed inset-x-0 bottom-4 z-50 mx-auto w-fit max-w-lg rounded-lg border bg-popover px-3 py-2 text-center text-sm text-popover-foreground shadow-md"
+        className="pointer-events-none fixed inset-x-0 bottom-4 z-(--z-tooltip) mx-auto w-fit max-w-lg rounded-control px-3 py-2 text-center text-body text-foreground"
       >
-        <p className="truncate font-medium">{name ?? "Point at any part of Chef"}</p>
-        <p className="text-xs text-muted-foreground">
+        <p className="truncate weight-semibold">{name ?? "Point at any part of Chef"}</p>
+        <p className="text-caption text-muted-foreground">
           Click it, or Tab to it and press Enter. Escape stops.
         </p>
-      </div>
+      </Elevated>
     </>
   );
 }

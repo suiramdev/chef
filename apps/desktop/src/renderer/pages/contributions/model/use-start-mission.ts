@@ -4,7 +4,12 @@ import { useNavigate } from "@tanstack/react-router";
 
 import { useDesktopState } from "../../../shared/api";
 
-export function useStartMission(detail: ForgeItemDetail): ((prompt: ItemPrompt) => void) | null {
+type StartFrom = (
+  prompt: ItemPrompt,
+  findings?: { reviewId: string; findingIds: ReadonlyArray<string> },
+) => void;
+
+export function useStartMission(detail: ForgeItemDetail): StartFrom | null {
   const navigate = useNavigate();
   const { view } = useDesktopState();
   const { projectId, repositoryId, pullRequest } = detail;
@@ -25,7 +30,7 @@ export function useStartMission(detail: ForgeItemDetail): ((prompt: ItemPrompt) 
       ? project.repositories.find((item) => item.id === repositoryId)
       : undefined;
 
-  return (prompt) => {
+  return (prompt, findings) => {
     const { text, mentions } = repository ? withRepository(prompt, repository) : prompt;
 
     void navigate({
@@ -35,6 +40,7 @@ export function useStartMission(detail: ForgeItemDetail): ((prompt: ItemPrompt) 
         newMissionPrompt: text,
         newMissionMentions: mentions,
         newMissionBranches: branches,
+        newMissionFindings: findings,
       },
     });
   };

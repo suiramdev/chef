@@ -22,7 +22,7 @@ function Conversation({
         role="region"
         aria-label="Conversation transcript"
         tabIndex={0}
-        className="h-full overflow-y-auto pt-14 text-sm"
+        className="h-full overflow-y-auto pt-16 text-body"
       >
         {children}
       </div>

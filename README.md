@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-dark.webp">
-  <img src="docs/assets/readme-light.webp" alt="What are we cooking today? An open source agentic development environment. Next to the words, fourteen agents, each a felt shape in its own color with a chef's hat, lie in a pile as if they had fallen from above.">
+  <img src="docs/assets/readme-light.webp" alt="What are we cooking today? An open source agentic development environment. Next to the words, sixteen agents, each a chef's hat drawn in pixels with its own color, most with an accessory such as a crown, glasses or a fried egg, stand stacked in rows in front of a dusk sky.">
 </picture>
 
 # Chef

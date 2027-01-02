@@ -342,7 +342,9 @@ function AgentTraceStep({
 
   const metaNode =
     meta != null ? (
-      <span className="shrink-0 text-caption text-muted-foreground tabular-nums">{meta}</span>
+      <span className="min-w-0 truncate text-caption text-muted-foreground tabular-nums">
+        {meta}
+      </span>
     ) : null
 
   const heading =

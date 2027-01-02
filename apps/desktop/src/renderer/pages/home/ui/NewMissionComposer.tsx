@@ -2,6 +2,8 @@ import { defaultTraits, type ModelTraits } from "@chef/client-runtime/agent-mode
 import { pickHeadline } from "@chef/client-runtime/headline";
 import { sentValue } from "@chef/client-runtime/mentions";
 import { mentionedRepositoryId, threadApprovalMode } from "@chef/domain";
+import { Button } from "@chef/ui/components/button";
+import { ComposerToasts } from "@chef/ui/components/composer";
 import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
 import { createSheetHandle } from "@chef/ui/components/sheet";
 import { useLocation, useNavigate } from "@tanstack/react-router";
@@ -9,7 +11,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { ProjectDrawer } from "../../../features/manage-project";
-import { ModelSelector, useAccountModels } from "../../../features/select-model";
+import { ModelSelector, useAccountModels, usePlanLimit } from "../../../features/select-model";
+import { useSetupStore } from "../../../features/setup";
 import {
   desktop,
   localServerId,
@@ -22,6 +25,7 @@ import {
   emptyComposerValue,
   noAttachments,
   projectIndependentValue,
+  type ComposerAttachment,
   PromptComposer,
   promptContext,
   PromptSubmit,
@@ -29,6 +33,7 @@ import {
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
 import { ServerOffline } from "../../../shared/ui/server-offline";
+import { PlanLimitToast } from "../../../widgets/conversation-toasts";
 import type { ComposerServer } from "../model/composer-server";
 import {
   NewMissionComposerView,
@@ -49,9 +54,11 @@ const seededVisits = new Set<string>();
 export function NewMissionComposer({
   initialProjectId,
   destination,
+  firstMission = false,
 }: {
   initialProjectId?: string | null;
   destination: ComposerServer;
+  firstMission?: boolean;
 }) {
   const { view, server, connectionLost } = useDesktopState();
   const { choices } = destination;
@@ -64,6 +71,7 @@ export function NewMissionComposer({
   const seededMentions = useLocation({ select: (location) => location.state.newMissionMentions });
   const seededBranches = useLocation({ select: (location) => location.state.newMissionBranches });
   const seededDraftId = useLocation({ select: (location) => location.state.newMissionDraftId });
+  const seededFindings = useLocation({ select: (location) => location.state.newMissionFindings });
   const id = useId();
   const projects =
     view.status === "ready"
@@ -105,6 +113,7 @@ export function NewMissionComposer({
   const [traits, setTraits] = useState<ModelTraits>(defaultTraits);
   const [composedFor, setComposedFor] = useState(serverId);
   const [addProject] = useState(createSheetHandle);
+  const openSetup = useSetupStore((state) => state.open);
 
   if (composedFor !== serverId) {
     setComposedFor(serverId);
@@ -166,6 +175,8 @@ export function NewMissionComposer({
                 : undefined));
 
   const catalog = useAccountModels(selectedAccount?.id ?? null);
+  const limit = usePlanLimit(selectedAccount?.id ?? null, model);
+  const [choosingModel, setChoosingModel] = useState(false);
   const selectedModel =
     model === null ? catalog.default.model : catalog.all.find((item) => item.id === model);
 
@@ -293,33 +304,34 @@ export function NewMissionComposer({
     else focusField(input);
   }
 
-  async function submit() {
-    if (submitting.current) return;
-    if (unreachable) return fail(`${server.name} isn't connected.`);
+  function problemWith(text: string): { message: string; field?: string } | null {
+    if (unreachable) return { message: `${server.name} isn't connected.` };
     if (projectId !== null && !project)
-      return fail(
-        "This Project is no longer available. Choose another or start without one.",
-        "project",
-      );
+      return {
+        message: "This Project is no longer available. Choose another or start without one.",
+        field: "project",
+      };
 
     if (!selectedAccount || !selectedStatus?.available || selectedLoad?.error || selectedLoading)
-      return fail(
-        selectedLoad?.error ??
+      return {
+        message:
+          selectedLoad?.error ??
           selectedStatus?.message ??
           "Choose an available provider. Refresh providers or open Model settings.",
-        "account",
-      );
+        field: "account",
+      };
 
     if (selectedStatus.authentication === "required")
-      return fail(
-        selectedStatus.message ??
+      return {
+        message:
+          selectedStatus.message ??
           `Sign in to a model provider ${providerPlace}, then refresh providers.`,
-        "account",
-      );
+        field: "account",
+      };
 
-    if (!prompt.text.trim()) return fail("Describe what you would like the agent to work on.");
-    if (prompt.text.length > 16384)
-      return fail("Shorten your prompt to 16,384 characters or fewer.");
+    if (!text.trim()) return { message: "Describe what you would like the agent to work on." };
+    if (text.length > 16384)
+      return { message: "Shorten your prompt to 16,384 characters or fewer." };
 
     const unchosen =
       mode === "branch" && project
@@ -329,38 +341,87 @@ export function NewMissionComposer({
           )
         : undefined;
 
-    if (unchosen) return fail(`Choose the branch to open for ${unchosen.name}.`);
+    return unchosen ? { message: `Choose the branch to open for ${unchosen.name}.` } : null;
+  }
 
+  function start(
+    accountId: string,
+    value: ComposerEditorValue,
+    files: ReadonlyArray<ComposerAttachment>,
+  ) {
     const chosen = (branches: Readonly<Record<string, string>>) =>
       Object.entries(branches)
         .filter(([repositoryId]) => preparedRepositoryIds.includes(repositoryId))
         .map(([repositoryId, branch]) => ({ repositoryId, branch }));
 
-    const context = promptContext(prompt, attachments);
+    return desktop.startMission({
+      type: "start-mission",
+      projectId: project?.id ?? null,
+      agentAccountId: accountId,
+      mode: mode === "checkout" ? "checkout" : "worktree",
+      prompt: value.text,
+      context: promptContext(value, files),
+      draftId: draftId ?? undefined,
+      model,
+      effort: traits.effort,
+      effortAuto: traits.auto && catalog.hasClassifier,
+      approvalMode:
+        view.status === "ready" ? threadApprovalMode(view.snapshot.threadSettings) : "auto",
+      baseBranches: mode === "worktree" ? chosen(baseBranches) : [],
+      existingBranches: mode === "branch" ? chosen(existingBranches) : [],
+    });
+  }
+
+  function announce(missionId: string) {
+    setDraftId(null);
+    toast.success("Mission started", {
+      action: {
+        label: "Open",
+        onClick: () => void navigate({ to: "/missions/$missionId", params: { missionId } }),
+      },
+    });
+  }
+
+  async function startAway(value: ComposerEditorValue, files: ReadonlyArray<ComposerAttachment>) {
+    const problem = problemWith(value.text);
+
+    if (problem || !selectedAccount)
+      throw new Error(problem?.message ?? "Choose an available provider.");
+
+    const { missionId } = await start(selectedAccount.id, value, files);
+
+    destination.rememberProject(project?.id ?? null);
+    announce(missionId);
+  }
+
+  async function submit() {
+    if (submitting.current) return;
+    const problem = problemWith(prompt.text);
+
+    if (problem) return fail(problem.message, problem.field);
+    if (!selectedAccount) return;
 
     submitting.current = true;
     setBusy(true);
     setError(undefined);
 
     try {
-      const response = await desktop.startMission({
-        type: "start-mission",
-        projectId: project?.id ?? null,
-        agentAccountId: selectedAccount.id,
-        mode: mode === "checkout" ? "checkout" : "worktree",
-        prompt: prompt.text,
-        context,
-        draftId: draftId ?? undefined,
-        model,
-        effort: traits.effort,
-        effortAuto: traits.auto && catalog.hasClassifier,
-        approvalMode:
-          view.status === "ready" ? threadApprovalMode(view.snapshot.threadSettings) : "auto",
-        baseBranches: mode === "worktree" ? chosen(baseBranches) : [],
-        existingBranches: mode === "branch" ? chosen(existingBranches) : [],
-      });
+      const response = await start(selectedAccount.id, prompt, attachments);
 
       destination.rememberProject(project?.id ?? null);
+
+      if (seededFindings && serverId === localServerId)
+        void desktop
+          .aiReview({
+            type: "assign-ai-findings",
+            missionId: response.missionId,
+            ...seededFindings,
+          })
+          .catch((failure) =>
+            toast.error("The AI review doesn’t show this mission", {
+              description: userMessage(failure),
+            }),
+          );
 
       if (current.current)
         await navigate({
@@ -370,18 +431,8 @@ export function NewMissionComposer({
         });
       else {
         setPrompt(emptyComposerValue);
-        setAttachments([]);
-        setDraftId(null);
-        toast.success("Mission started", {
-          action: {
-            label: "Open",
-            onClick: () =>
-              void navigate({
-                to: "/missions/$missionId",
-                params: { missionId: response.missionId },
-              }),
-          },
-        });
+        setAttachments(noAttachments);
+        announce(response.missionId);
       }
     } catch (failure) {
       fail(userMessage(failure), failure instanceof RequestError ? failure.field : undefined);
@@ -431,6 +482,24 @@ export function NewMissionComposer({
         <>
           {choices.length > 0 && <ProjectDrawer handle={addProject} onCreated={changeProject} />}
           <ServerOffline description="Pick another server, or wait for this one to reconnect to start the mission." />
+          <ComposerToasts className="mx-6">
+            {limit && (
+              <PlanLimitToast
+                key="plan-limit"
+                text={limit.text}
+                action={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setChoosingModel(true)}
+                  >
+                    Choose another model
+                  </Button>
+                }
+              />
+            )}
+          </ComposerToasts>
           <PromptComposer
             ref={composer}
             value={prompt}
@@ -442,6 +511,7 @@ export function NewMissionComposer({
             agentAccountId={selectedAccount?.id ?? null}
             repositories={project?.repositories ?? []}
             onSubmit={() => void submit()}
+            background={{ send: startAway, onValueChange: setPrompt }}
             formLabel="New mission"
             label="Prompt"
             placeholder="What would you like to work on? @ for agents and files, # for issues, ! for pull requests, / for skills and connectors"
@@ -462,6 +532,8 @@ export function NewMissionComposer({
                 }}
                 placeholder={accountsLoading ? "Checking providers…" : "No available provider"}
                 disabled={busy || available.length === 0}
+                open={choosingModel}
+                onOpenChange={setChoosingModel}
                 triggerProps={{
                   id: `${id}-account`,
                   "aria-invalid": error?.field === "account",
@@ -495,6 +567,7 @@ export function NewMissionComposer({
               message={prerequisite}
               refreshing={busy || selectedLoading}
               local={!server}
+              onConnect={firstMission && !server ? () => openSetup("provider") : undefined}
               onRefresh={() => {
                 setError((current) => (current?.field === "account" ? undefined : current));
                 refreshAccounts();

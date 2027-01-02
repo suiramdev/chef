@@ -10,7 +10,7 @@ import {
 } from "../../../../../../src/screens/env/environmentId/agent/botId/edit-view";
 import { AvatarView } from "../../../../../../src/ui/avatar-view";
 
-const pickShape = fn();
+const pickAccessory = fn();
 const pickColor = fn();
 const random = fn();
 
@@ -84,26 +84,21 @@ export const ChoosingAvatar: Story = {
       <AvatarSheetView
         open
         avatar={<AvatarView avatar="fox" size={120} />}
-        shapes={
-          <>
-            <AvatarOptionView label="Fox" chosen onPick={fn()}>
-              <AvatarView avatar="fox" size={46} />
-            </AvatarOptionView>
-            <AvatarOptionView label="Chef" chosen={false} onPick={pickShape}>
-              <AvatarView avatar="chef" size={46} />
-            </AvatarOptionView>
-          </>
-        }
         colors={
           <>
             <ColorOptionView label="Orange" color="#f97316" chosen onPick={fn()} />
             <ColorOptionView label="Teal" color="#14b8a6" chosen={false} onPick={pickColor} />
           </>
         }
-        eyes={
-          <AvatarOptionView label="round" chosen onPick={fn()}>
-            <AvatarView avatar="fox" size={46} />
-          </AvatarOptionView>
+        accessories={
+          <>
+            <AvatarOptionView label="Crown" chosen onPick={fn()}>
+              <AvatarView avatar="fox" size={46} />
+            </AvatarOptionView>
+            <AvatarOptionView label="No accessory" chosen={false} onPick={pickAccessory}>
+              <AvatarView avatar="chef" size={46} />
+            </AvatarOptionView>
+          </>
         }
         onRandom={random}
         onClose={fn()}
@@ -111,8 +106,8 @@ export const ChoosingAvatar: Story = {
     ),
   },
   play: async ({ userEvent }) => {
-    await userEvent.click(await screen.findByRole("radio", { name: "Chef" }));
-    await expect(pickShape).toHaveBeenCalled();
+    await userEvent.click(await screen.findByRole("radio", { name: "No accessory" }));
+    await expect(pickAccessory).toHaveBeenCalled();
     await userEvent.click(screen.getByRole("radio", { name: "Teal" }));
     await expect(pickColor).toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Random" }));

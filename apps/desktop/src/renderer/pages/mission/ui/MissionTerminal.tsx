@@ -2,6 +2,7 @@ import type { TerminalConnection } from "@chef/client-runtime/terminal-stream";
 import type { TerminalSession } from "@chef/domain";
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
+import { terminalCodeBlock } from "../lib/terminal-selection";
 import { TerminalRegionView, TerminalScreenView } from "./MissionTerminalView";
 import { terminalInstance, type TerminalInstance } from "./terminal-instance";
 
@@ -11,11 +12,15 @@ export function MissionTerminal({
   session,
   opening,
   error,
+  addUnavailable,
+  onAdd,
   onOpen,
 }: {
   session?: TerminalSession;
   opening: boolean;
   error?: string;
+  addUnavailable?: string;
+  onAdd(block: string): void;
   onOpen(): void;
 }) {
   const started = useRef(false);
@@ -65,6 +70,8 @@ export function MissionTerminal({
           opening={opening}
           fresh={started.current}
           takeHeldInput={() => replaced.current?.takeHeldInput() ?? ""}
+          addUnavailable={addUnavailable}
+          onAdd={onAdd}
           onRestart={restart}
         />
       )}
@@ -77,12 +84,16 @@ function TerminalView({
   opening,
   fresh,
   takeHeldInput,
+  addUnavailable,
+  onAdd,
   onRestart,
 }: {
   session: TerminalSession;
   opening: boolean;
   fresh: boolean;
   takeHeldInput(): string;
+  addUnavailable?: string;
+  onAdd(block: string): void;
   onRestart(stopped: TerminalInstance): void;
 }) {
   const keyboardHintId = useId();
@@ -90,7 +101,7 @@ function TerminalView({
   const latestSession = useRef(session);
   const takeOver = useRef(fresh ? takeHeldInput : null);
   const [instance, setInstance] = useState(() => terminalInstance(session));
-  const { connection, status, error, restored } = useSyncExternalStore(
+  const { connection, status, error, restored, selected } = useSyncExternalStore(
     instance.subscribe,
     instance.snapshot,
   );
@@ -150,6 +161,12 @@ function TerminalView({
       error={error}
       host={host}
       keyboardHintId={keyboardHintId}
+      selected={selected}
+      addUnavailable={addUnavailable}
+      onAdd={() => {
+        onAdd(terminalCodeBlock(instance.selection()));
+        instance.clearSelection();
+      }}
     />
   );
 }

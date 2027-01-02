@@ -1,3 +1,4 @@
+import { Skeleton } from "@chef/ui/components/skeleton";
 import { IconForward } from "@pixilui/icons/react/forward";
 import { useId, type ComponentType, type ReactNode } from "react";
 
@@ -25,18 +26,32 @@ export function SettingsPage({
   return (
     <div className="flex flex-1 flex-col">
       {back && <div className="px-4 pt-3">{back}</div>}
-      <section className="mx-auto w-full max-w-3xl px-6 pt-10 pb-16 sm:pt-14">
+      <section className="mx-auto w-full max-w-3xl px-6 pt-10 pb-16 sm:pt-12">
         <header className="flex flex-wrap items-start gap-3">
           {icon}
           <div className="min-w-0 flex-1">
-            {eyebrow && <p className="mb-1 text-xs font-medium text-muted-foreground">{eyebrow}</p>}
-            <h1 className="text-xl font-semibold tracking-tight break-words">{title}</h1>
-            {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
+            {eyebrow && (
+              <p className="mb-1 text-caption weight-semibold text-muted-foreground">{eyebrow}</p>
+            )}
+            <h1 className="text-display weight-bold break-words">{title}</h1>
+            {description && <p className="mt-1 text-body text-muted-foreground">{description}</p>}
           </div>
           {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
         </header>
-        <div className="mt-8 space-y-10">{children}</div>
+        <div className="mt-8 flex flex-col gap-10">{children}</div>
       </section>
+    </div>
+  );
+}
+
+export function SettingsRowSkeleton() {
+  return (
+    <div className="flex min-h-14 items-center gap-3 px-4 py-3">
+      <Skeleton className="size-8 shrink-0" />
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <Skeleton className="h-3 w-40" />
+        <Skeleton className="h-3 w-56 max-w-full" />
+      </div>
     </div>
   );
 }
@@ -58,10 +73,10 @@ export function SettingsSection({
     <section aria-labelledby={headingId}>
       <div className="mb-3 flex items-end justify-between gap-3">
         <div className="min-w-0">
-          <h2 id={headingId} className="text-sm font-medium">
+          <h2 id={headingId} className="text-subtitle weight-semibold">
             {title}
           </h2>
-          {description && <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>}
+          {description && <p className="mt-0.5 text-body text-muted-foreground">{description}</p>}
         </div>
         {action}
       </div>

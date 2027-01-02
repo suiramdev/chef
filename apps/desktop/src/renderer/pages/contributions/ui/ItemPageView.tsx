@@ -94,7 +94,7 @@ export function ItemMetaView({
   children: ReactNode;
 }) {
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 text-sm text-muted-foreground">
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 text-body text-muted-foreground">
       <ItemStateBadge kind={kind} state={state} draft={draft} />
       <Person name={author} viewer={viewer} you />
       {children}
@@ -275,7 +275,7 @@ export function ItemMainView({
               <h1
                 ref={headingRef}
                 tabIndex={-1}
-                className="text-xl/snug font-semibold tracking-tight text-pretty wrap-break-word outline-none"
+                className="text-display weight-bold text-pretty wrap-break-word outline-none"
               >
                 {title}
               </h1>

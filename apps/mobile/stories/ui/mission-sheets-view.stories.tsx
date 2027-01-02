@@ -7,6 +7,7 @@ import {
   DeleteMissionsView,
   HandOffView,
   MissionMenuView,
+  NoAgentMediaView,
   RenameMissionView,
 } from "../../src/ui/mission-sheets-view";
 
@@ -72,14 +73,13 @@ export const RenameToNothing: Story = {
 export const HandOff: Story = {
   render: () => (
     <HandOffView open onClose={fn()}>
+      <Row media={<NoAgentMediaView />} title="No agent" trail="check" onPress={fn()} />
       <Row
-        media={<AvatarView avatar="chef" size={32} />}
-        title="Chef"
-        detail="No specialist"
-        trail="check"
+        media={<AvatarView avatar="fox" size={32} />}
+        title="Bug Fixer"
+        detail="Finds out why it breaks"
         onPress={fn()}
       />
-      <Row title="Bug Fixer" detail="Finds out why it breaks" onPress={fn()} />
     </HandOffView>
   ),
 };

@@ -70,7 +70,7 @@ import {
   type ElementNode,
   type LexicalEditor,
 } from "lexical"
-import { cn } from "cn"
+import { cn } from "../fluid/lib/utils"
 
 import { ComposerMenu, ComposerMenuItem, ComposerWave } from "./composer"
 import { BlockHandlePlugin } from "./markdown-document-blocks"

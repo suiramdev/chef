@@ -39,7 +39,7 @@ describe("interaction types map to slots", () => {
     ["switch on", `<span role="switch" data-checked data-target></span>`, "toggle-off"],
     ["checkbox", `<span role="checkbox" aria-checked="true" data-target></span>`, "toggle-off"],
     ["radio", `<button role="radio" aria-checked="false" data-target></button>`, "toggle-on"],
-    ["select option", `<div role="option" data-target>Minimal</div>`, "select"],
+    ["select option", `<div role="option" data-target>Glass</div>`, "select"],
     ["menu item", `<div role="menuitem" data-target>Rename</div>`, "select"],
     ["closed popover trigger", `<button aria-expanded="false" data-target>More</button>`, "open"],
     ["open collapsible trigger", `<button aria-expanded="true" data-target>Hide</button>`, "close"],
@@ -69,6 +69,7 @@ describe("silent targets", () => {
     ["text input", `<input type="text" data-target />`],
     ["textarea", `<textarea data-target></textarea>`],
     ["rich editor", `<div contenteditable="true"><p data-target>Hi</p></div>`],
+    ["code copy", `<button data-streamdown="code-block-copy-button" data-target></button>`],
     ["composer send", `<button data-slot="composer-submit" data-mode="send" data-target></button>`],
   ])("%s", (_, html) => {
     expect(resolveSoundSlot(render(html), pointer)).toBeNull();

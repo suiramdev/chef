@@ -29,7 +29,7 @@ function InvoiceRow({
   return (
     <TableRow>
       <TableCell>
-        <span className="font-medium">{number}</span>
+        <span className="weight-semibold">{number}</span>
       </TableCell>
       <TableCell>{status}</TableCell>
       <TableCell>{method}</TableCell>
@@ -100,7 +100,7 @@ function SelectableRow({
         />
       </TableCell>
       <TableCell>
-        <span className="font-medium">{number}</span>
+        <span className="weight-semibold">{number}</span>
       </TableCell>
       <TableCell>{status}</TableCell>
       <TableCell className="text-right">{children}</TableCell>
@@ -180,7 +180,7 @@ function SelectableInvoices() {
           </SelectableRow>
         </TableBody>
       </Table>
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-body text-muted-foreground">
         {selected.length} of {NUMBERS.length} selected: {selected.join(", ") || "none"}
       </p>
     </div>

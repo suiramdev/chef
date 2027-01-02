@@ -40,14 +40,14 @@ export function CheckListView({
           render={
             <button
               type="button"
-              className="flex min-w-0 flex-1 items-center gap-2 py-3 pl-4 text-left text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+              className="flex min-w-0 flex-1 items-center gap-2 py-3 pl-4 text-left text-body weight-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
             />
           }
         >
           <IconForward aria-hidden="true" className="size-4 shrink-0" />
           <span className="min-w-0 flex-1">{label}</span>
         </CollapsibleTrigger>
-        <label className="flex shrink-0 items-center gap-2 text-sm text-muted-foreground">
+        <label className="flex shrink-0 items-center gap-2 text-body text-muted-foreground">
           <span>{summary ?? `${checked} of ${total} selected`}</span>
           {(summary === undefined || (open && total > 0)) && (
             <Checkbox

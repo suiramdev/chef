@@ -1,4 +1,5 @@
 import { Button } from "@chef/ui/components/button";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconAdd } from "@pixilui/icons/react/add";
 import { IconArrowRight } from "@pixilui/icons/react/arrow-right";
 import type { Meta, StoryObj } from "@storybook/react-vite";
@@ -63,10 +64,16 @@ export const Variants: Story = {
 export const Sizes: Story = {
   render: () => (
     <div className="flex flex-wrap items-center gap-3">
-      <Button size="xs">Extra small</Button>
-      <Button size="sm">Small</Button>
+      <Button variant="outline" size="xs">
+        Extra small
+      </Button>
+      <Button variant="outline" size="sm">
+        Small
+      </Button>
       <Button>Default size</Button>
-      <Button size="lg">Large</Button>
+      <Button variant="outline" size="lg">
+        Large
+      </Button>
     </div>
   ),
 };
@@ -85,9 +92,11 @@ export const WithIcons: Story = {
       <Button variant="secondary" leadingIcon={IconAdd}>
         New mission
       </Button>
-      <Button size="icon" aria-label="Add item">
-        <IconAdd />
-      </Button>
+      <WithTooltip label="Add item">
+        <Button size="icon" aria-label="Add item">
+          <IconAdd />
+        </Button>
+      </WithTooltip>
     </div>
   ),
 };

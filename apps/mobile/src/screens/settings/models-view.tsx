@@ -266,13 +266,21 @@ export function UsageView({ children }: { readonly children: ReactNode }) {
   return <View style={styles.usage}>{children}</View>;
 }
 
+const limitLabels = {
+  allowed: "Within limit",
+  warning: "Close to limit",
+  reached: "Limit reached",
+} as const;
+
 export function UsageWindowView({
   label,
   used,
+  status,
   resets,
 }: {
   readonly label: string;
-  readonly used: number;
+  readonly used: number | null;
+  readonly status: keyof typeof limitLabels;
   readonly resets?: string | null;
 }) {
   const styles = useStyles();
@@ -282,18 +290,20 @@ export function UsageWindowView({
       <View style={styles.line}>
         <Txt variant="small">{label}</Txt>
         <Txt variant="small" tone="mutedForeground">
-          {`${Math.round(used)}% used${resets ? `, resets ${resets}` : ""}`}
+          {`${used === null ? limitLabels[status] : `${Math.round(used)}% used`}${resets ? `, resets ${resets}` : ""}`}
         </Txt>
       </View>
-      <View style={styles.track}>
-        <View
-          style={[
-            styles.fill,
-            used >= 90 && styles.full,
-            { width: `${Math.min(100, Math.max(0, used))}%` },
-          ]}
-        />
-      </View>
+      {used === null ? null : (
+        <View style={styles.track}>
+          <View
+            style={[
+              styles.fill,
+              used >= 90 && styles.full,
+              { width: `${Math.min(100, Math.max(0, used))}%` },
+            ]}
+          />
+        </View>
+      )}
     </View>
   );
 }

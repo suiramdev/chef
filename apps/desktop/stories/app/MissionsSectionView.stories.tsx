@@ -52,14 +52,18 @@ const meta = {
     ),
     children: (
       <>
-        <MissionSectionEntryView label="In progress" missions={2} open onOpenChange={toggle}>
-          <li className="px-2 text-xs">Fix the sidebar scroll</li>
-          <StartedMissionsView name="Fix the sidebar scroll">
-            <li className="px-2 text-xs">Check the scroll on Windows</li>
+        <MissionSectionEntryView label="In progress" missions={4} open onOpenChange={toggle}>
+          <li className="px-2 text-caption">Fix the sidebar scroll</li>
+          <StartedMissionsView name="Fix the sidebar scroll" open>
+            <li className="px-2 text-caption">Check the scroll on Windows</li>
+          </StartedMissionsView>
+          <li className="px-2 text-caption">Split the settings page</li>
+          <StartedMissionsView name="Split the settings page" open={false}>
+            <li className="px-2 text-caption">Move the theme picker</li>
           </StartedMissionsView>
         </MissionSectionEntryView>
         <MissionSectionEntryView label="Completed" missions={4} open={false} onOpenChange={fn()}>
-          <li className="px-2 text-xs">Move billing to its own page</li>
+          <li className="px-2 text-caption">Move billing to its own page</li>
         </MissionSectionEntryView>
       </>
     ),
@@ -81,6 +85,8 @@ export const Sections: Story = {
     await expect(
       canvas.getByRole("list", { name: "Missions started by Fix the sidebar scroll" }),
     ).toBeVisible();
+
+    await expect(canvas.queryByText("Move the theme picker")).not.toBeInTheDocument();
 
     await userEvent.click(canvas.getByRole("button", { name: "In progress" }));
     await expect(toggle).toHaveBeenCalledOnce();

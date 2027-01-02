@@ -12,7 +12,7 @@ function PlanPicker(args: ComponentProps<typeof RadioGroup>) {
 
   return (
     <div className="flex w-72 flex-col gap-3">
-      <p id={`${baseId}-legend`} className="text-sm font-medium">
+      <p id={`${baseId}-legend`} className="text-body weight-semibold">
         Plan
       </p>
       <RadioGroup
@@ -32,7 +32,7 @@ function PlanPicker(args: ComponentProps<typeof RadioGroup>) {
           </div>
         ))}
       </RadioGroup>
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-body text-muted-foreground">
         Selected plan: {plan}
       </p>
     </div>

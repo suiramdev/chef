@@ -27,7 +27,7 @@ function Editor({
   const [draft, setDraft] = useState(name);
 
   return (
-    <div className="space-y-4 p-8">
+    <div className="flex flex-col items-start gap-4 p-8">
       <p role="status">Saved name: {name}</p>
       <Sheet
         open={open}
@@ -51,7 +51,7 @@ function Editor({
               setOpen(false);
             }}
           >
-            <div className="space-y-2 px-4">
+            <div className="flex flex-col gap-2 px-4">
               <label htmlFor="sheet-name">Name</label>
               <Input
                 id="sheet-name"

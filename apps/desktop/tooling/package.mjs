@@ -12,6 +12,7 @@ import { stageDaemonRuntime } from "@chef/daemon/tooling/stage-runtime";
 import { packager } from "@electron/packager";
 
 import { bundleRelease } from "./bundle-release.mjs";
+import { buildCapsLight } from "./caps-light.mjs";
 
 const desktopDir = fileURLToPath(new URL("../", import.meta.url));
 const desktopRequire = createRequire(path.join(desktopDir, "package.json"));
@@ -122,11 +123,19 @@ try {
     }),
   );
 
+  if (process.platform === "darwin")
+    await cp(
+      path.join(desktopDir, "native", "PI-CAPS-BLINK-LICENSE"),
+      path.join(licensesDir, "pi-caps-blink.txt"),
+    );
+
   const daemonResources = await stageDaemonRuntime(resourcesDir);
 
   if (process.env.CHEF_BUNDLE_NODE === "1") daemonResources.push(await bundleNode(resourcesDir));
 
   const releaseResources = await bundleRelease(desktopManifest.version, resourcesDir);
+
+  const capsLightResources = await buildCapsLight(resourcesDir);
 
   const outputPaths = await packager({
     dir: appDir,
@@ -134,6 +143,10 @@ try {
     appVersion: desktopManifest.version,
     electronVersion,
     win32metadata: { CompanyName: "Chef" },
+    extendInfo: {
+      NSMicrophoneUsageDescription:
+        "Chef listens while you dictate a message or talk with an agent.",
+    },
     icon:
       process.platform === "darwin"
         ? [
@@ -150,7 +163,7 @@ try {
     out: path.join(desktopDir, "out"),
     overwrite: true,
     tmpdir: path.join(stagingDir, "electron"),
-    extraResource: [...daemonResources, ...releaseResources],
+    extraResource: [...daemonResources, ...releaseResources, ...capsLightResources],
   });
 
   for (const outputPath of outputPaths) console.log(`Packaged Chef: ${outputPath}`);

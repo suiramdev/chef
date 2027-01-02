@@ -19,7 +19,7 @@ if (!root) throw new Error("Renderer root is missing");
 document.documentElement.dataset.platform = window.chef.platform;
 
 createRoot(root).render(
-  <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
+  <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
     <FluidProvider>
       <TooltipProvider delay={400}>
         <PluginRoot chefPaths={chefPaths}>

@@ -2,6 +2,7 @@ import { Button } from "@chef/ui/components/button";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@chef/ui/components/tabs";
 import { Textarea } from "@chef/ui/components/textarea";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconBold } from "@pixilui/icons/react/bold";
 import { IconBulletList } from "@pixilui/icons/react/bullet-list";
 import { IconChecklist } from "@pixilui/icons/react/checklist";
@@ -180,20 +181,20 @@ export function MarkdownEditor({
                 : item.label;
 
               return (
-                <Button
-                  key={item.label}
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={name}
-                  title={name}
-                  tabIndex={index === focused ? 0 : -1}
-                  disabled={disabled}
-                  onFocus={() => setFocused(index)}
-                  onClick={() => format(item)}
-                >
-                  <item.Icon aria-hidden="true" />
-                </Button>
+                <WithTooltip key={item.label} label={name}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={name}
+                    tabIndex={index === focused ? 0 : -1}
+                    disabled={disabled}
+                    onFocus={() => setFocused(index)}
+                    onClick={() => format(item)}
+                  >
+                    <item.Icon aria-hidden="true" />
+                  </Button>
+                </WithTooltip>
               );
             })}
           </div>
@@ -214,7 +215,7 @@ export function MarkdownEditor({
         />
       </TabsContent>
       <TabsContent value="preview">
-        <div className="overflow-hidden rounded-lg border">
+        <div className="overflow-hidden rounded-control border">
           <ScrollArea className={`flex max-h-96 flex-col ${compact ? "min-h-20" : "min-h-40"}`}>
             <div className="px-3 py-2">
               {value.trim() ? (

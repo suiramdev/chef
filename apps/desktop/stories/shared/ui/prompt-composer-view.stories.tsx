@@ -11,12 +11,17 @@ import {
   PromptComposerView,
   AttachButtonView,
   ComposerButtonView,
+  DictateButtonView,
+  EndConversationButtonView,
+  MuteButtonView,
   ProjectMentionIconView,
   PromptContextUsageView,
   PromptMenuView,
   PromptSubmitView,
   RephraseButtonView,
   RephrasedNoteView,
+  StartConversationButtonView,
+  VoiceStatusView,
 } from "../../../src/renderer/shared/ui/prompt-composer-view";
 
 const stop = fn();
@@ -148,7 +153,7 @@ export const Working: Story = {
 };
 
 export const WithHeader: Story = {
-  args: { header: <p className="px-4 pt-3 text-sm text-muted-foreground">Replying to Dev</p> },
+  args: { header: <p className="px-4 pt-3 text-body text-muted-foreground">Replying to Dev</p> },
 };
 
 export const Finding: Story = {
@@ -219,5 +224,112 @@ export const NoSuggestions: Story = {
     ).toBeInTheDocument();
 
     await expect(screen.queryByRole("listbox")).toBeNull();
+  },
+};
+
+const dictate = fn();
+const finishDictation = fn();
+const converse = fn();
+const mute = fn();
+const endConversation = fn();
+
+const talking = (status: string) => (
+  <>
+    <VoiceStatusView>{status}</VoiceStatusView>
+    <EndConversationButtonView onEnd={endConversation} />
+  </>
+);
+
+export const VoiceReady: Story = {
+  args: {
+    end: (
+      <>
+        <DictateButtonView
+          dictating={false}
+          disabled={false}
+          onDictate={dictate}
+          onFinish={finishDictation}
+        />
+        <StartConversationButtonView disabled={false} onStart={converse} />
+        <PromptSubmitView label="Send" />
+      </>
+    ),
+  },
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Dictate" }));
+    await expect(dictate).toHaveBeenCalledOnce();
+    await userEvent.click(canvas.getByRole("button", { name: "Start voice conversation" }));
+    await expect(converse).toHaveBeenCalledOnce();
+  },
+};
+
+export const Dictating: Story = {
+  args: {
+    editor: <Editor text="Check why the login test fails on the CI, and fix it if it is a" />,
+    voice: "you",
+    voiceLevel: () => 0.6,
+    end: (
+      <>
+        <VoiceStatusView>Listening</VoiceStatusView>
+        <DictateButtonView
+          dictating
+          disabled={false}
+          onDictate={dictate}
+          onFinish={finishDictation}
+        />
+        <PromptSubmitView label="Send" />
+      </>
+    ),
+  },
+  play: async ({ canvas }) => {
+    canvas.getByRole("button", { name: "Stop dictating" }).focus();
+    await userEvent.keyboard("{Escape}");
+    await expect(finishDictation).toHaveBeenCalledOnce();
+  },
+};
+
+export const ConversationWaiting: Story = {
+  args: {
+    voice: "waiting",
+    conversation: "Say something to Lead",
+    conversationMuted: true,
+    actions: <MuteButtonView muted={false} onToggle={mute} />,
+    end: talking("Listening"),
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.queryByRole("combobox")).toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: "Mute" }));
+    await expect(mute).toHaveBeenCalledOnce();
+    await userEvent.click(canvas.getByRole("button", { name: "End" }));
+    await expect(endConversation).toHaveBeenCalledOnce();
+  },
+};
+
+export const ConversationYouSpeak: Story = {
+  args: {
+    voice: "you",
+    voiceLevel: () => 0.6,
+    conversation: "Can you also check it on Windows?",
+    actions: <MuteButtonView muted={false} onToggle={mute} />,
+    end: talking("Listening"),
+  },
+};
+
+export const ConversationAgentWorks: Story = {
+  args: {
+    conversation: "Reading the CI log",
+    conversationMuted: true,
+    actions: <MuteButtonView muted onToggle={mute} />,
+    end: talking("Lead is working"),
+  },
+};
+
+export const ConversationAgentSpeaks: Story = {
+  args: {
+    voice: "agent",
+    voiceLevel: () => 0.6,
+    conversation: "",
+    actions: <MuteButtonView muted={false} onToggle={mute} />,
+    end: talking("Lead is speaking"),
   },
 };

@@ -76,7 +76,7 @@ export const Installing: Story = {
     actions: <InstallAgentButton installing onInstall={fn()} />,
   },
   play: async ({ canvas }) => {
-    await expect(canvas.getByRole("button", { name: "Installing…" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Install" })).toBeDisabled();
   },
 };
 

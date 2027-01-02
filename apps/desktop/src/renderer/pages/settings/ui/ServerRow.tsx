@@ -9,6 +9,7 @@ import {
   serverStatusLabels,
   userMessage,
 } from "../../../shared/api";
+import { writeClipboard } from "../../../shared/lib/clipboard";
 import { serverDetail, serverFix, serverTone } from "../model/servers";
 import { ServerRowView } from "./ServerRowView";
 
@@ -61,7 +62,7 @@ export function ServerRow({
       onEnabledChange={(enabled) => work(desktop.setServerEnabled(server.id, enabled))}
       onCopyAddress={() => {
         if (address)
-          void navigator.clipboard.writeText(address).then(
+          void writeClipboard(address).then(
             () => toast.success("Address copied"),
             () => toast.error("Couldn’t copy to the clipboard"),
           );

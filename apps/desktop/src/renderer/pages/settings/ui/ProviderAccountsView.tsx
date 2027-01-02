@@ -17,7 +17,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
-import { Spinner } from "@chef/ui/components/spinner";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconAdd } from "@pixilui/icons/react/add";
 import { IconArrowUp } from "@pixilui/icons/react/arrow-up";
 import { IconDelete } from "@pixilui/icons/react/delete";
@@ -49,19 +49,21 @@ export function ProviderAccountsView({
       title="Accounts"
       description="Used from top to bottom. Chef returns to the first one when its quota resets."
       action={
-        <div className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+        <div className="flex shrink-0 items-center gap-1 text-caption text-muted-foreground">
           {updated && <span>{updated}</span>}
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label="Refresh usage"
-            aria-busy={refreshing}
-            disabled={refreshing}
-            onClick={onRefresh}
-          >
-            <IconRegenerate aria-hidden="true" />
-          </Button>
+          <WithTooltip label="Refresh usage">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label="Refresh usage"
+              aria-busy={refreshing}
+              disabled={refreshing}
+              onClick={onRefresh}
+            >
+              <IconRegenerate aria-hidden="true" />
+            </Button>
+          </WithTooltip>
         </div>
       }
     >
@@ -76,6 +78,7 @@ export function ProviderGroup({
   name,
   accounts,
   source,
+  usage,
   onAdd,
   children,
 }: {
@@ -83,6 +86,7 @@ export function ProviderGroup({
   name: string;
   accounts: number;
   source: string;
+  usage?: ReactNode;
   onAdd?(): void;
   children?: ReactNode;
 }) {
@@ -90,26 +94,31 @@ export function ProviderGroup({
     <section aria-label={name} className="divide-y">
       <header className="flex h-10 items-center gap-2 bg-muted/40 ps-3 pe-3">
         <ProviderMark providerId={providerId} name={name} />
-        <h3 className="text-xs font-medium">{name}</h3>
-        <span className="flex-1 text-xs text-muted-foreground">
+        <h3 className="text-caption weight-semibold">{name}</h3>
+        <span className="flex-1 text-caption text-muted-foreground">
           {accounts > 0 ? plural(accounts, "account") : "Set outside Chef"}
         </span>
         {onAdd && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Add another ${name} account`}
-            onClick={onAdd}
-          >
-            <IconAdd aria-hidden="true" />
-          </Button>
+          <WithTooltip label={`Add another ${name} account`}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Add another ${name} account`}
+              onClick={onAdd}
+            >
+              <IconAdd aria-hidden="true" />
+            </Button>
+          </WithTooltip>
         )}
       </header>
       {accounts === 0 ? (
-        <p className="px-4 py-3 text-xs text-muted-foreground">
-          {source}. An account you add here is used instead.
-        </p>
+        <div className="flex flex-col gap-3 px-4 py-3">
+          <p className="text-caption text-muted-foreground">
+            {source}.{onAdd && " An account you add here is used instead."}
+          </p>
+          {usage && <div className="flex flex-wrap gap-x-5 gap-y-2">{usage}</div>}
+        </div>
       ) : (
         children
       )}
@@ -144,8 +153,7 @@ export function RemoveAccountDialog({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-          <Button variant="destructive" disabled={pending} onClick={onRemove}>
-            {pending && <Spinner data-icon="inline-start" aria-hidden />}
+          <Button variant="destructive" loading={pending} onClick={onRemove}>
             Remove account
           </Button>
         </AlertDialogFooter>
@@ -191,11 +199,11 @@ export function AccountRowView({
     <div className="@container">
       <div className="flex min-h-15 flex-wrap items-center gap-x-2.5 gap-y-2 py-2.5 ps-2 pe-3">
         {handle}
-        <span className="w-3 shrink-0 text-center text-xs text-muted-foreground tabular-nums">
+        <span className="w-3 shrink-0 text-center text-caption text-muted-foreground tabular-nums">
           {position}
         </span>
         <div className={`min-w-0 flex-1 ${paused ? "opacity-60" : ""}`}>
-          <div className="flex items-center gap-2 text-sm font-medium">
+          <div className="flex items-center gap-2 text-body weight-semibold">
             <span className="truncate">{name}</span>
             {inUse ? (
               <Badge variant="solid" color="accent">
@@ -205,9 +213,9 @@ export function AccountRowView({
               status !== null && <Badge variant="secondary">{status}</Badge>
             )}
           </div>
-          <p className="mt-0.5 truncate text-xs text-muted-foreground">{detail}</p>
+          <p className="mt-0.5 truncate text-caption text-muted-foreground">{detail}</p>
         </div>
-        <div className="order-last flex w-full items-center gap-5 ps-11 text-xs text-muted-foreground @xl:order-none @xl:w-67 @xl:ps-0">
+        <div className="order-last flex w-full flex-wrap items-center gap-x-5 gap-y-2 ps-11 text-caption text-muted-foreground @xl:order-none @xl:w-67 @xl:ps-0">
           {signedOut ? (
             <Button type="button" variant="outline" size="sm" onClick={onSignIn}>
               {apiKey ? "Enter a new key" : "Sign in again"}
@@ -219,18 +227,20 @@ export function AccountRowView({
           )}
         </div>
         <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={`More actions for ${name}`}
-              />
-            }
-          >
-            <IconMore aria-hidden="true" />
-          </DropdownMenuTrigger>
+          <WithTooltip label={`More actions for ${name}`}>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`More actions for ${name}`}
+                />
+              }
+            >
+              <IconMore aria-hidden="true" />
+            </DropdownMenuTrigger>
+          </WithTooltip>
           <DropdownMenuContent align="end">
             {onUseFirst && (
               <DropdownMenuItem onClick={onUseFirst}>

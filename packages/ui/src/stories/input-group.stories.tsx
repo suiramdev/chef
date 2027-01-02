@@ -54,7 +54,7 @@ function FruitSearch(args: ComponentProps<typeof InputGroupInput>) {
           ) : null}
         </InputGroupAddon>
       </InputGroup>
-      <ul aria-label="Fruits" className="space-y-1 text-sm">
+      <ul aria-label="Fruits" className="flex flex-col gap-1 text-body">
         {matches.map((fruit) => (
           <li key={fruit}>{fruit}</li>
         ))}

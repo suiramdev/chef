@@ -5,6 +5,7 @@ import {
   ButtonGroupText,
 } from "@chef/ui/components/button-group";
 import { Input } from "@chef/ui/components/input";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconBold } from "@pixilui/icons/react/bold";
 import { IconDisclosure } from "@pixilui/icons/react/disclosure";
 import { IconItalic } from "@pixilui/icons/react/italic";
@@ -22,15 +23,21 @@ const meta = {
   },
   render: (args) => (
     <ButtonGroup {...args} aria-label="Text formatting">
-      <Button variant="outline" size="icon" aria-label="Bold">
-        <IconBold />
-      </Button>
-      <Button variant="outline" size="icon" aria-label="Italic">
-        <IconItalic />
-      </Button>
-      <Button variant="outline" size="icon" aria-label="Underline">
-        <IconUnderline />
-      </Button>
+      <WithTooltip label="Bold">
+        <Button variant="outline" size="icon" aria-label="Bold">
+          <IconBold />
+        </Button>
+      </WithTooltip>
+      <WithTooltip label="Italic">
+        <Button variant="outline" size="icon" aria-label="Italic">
+          <IconItalic />
+        </Button>
+      </WithTooltip>
+      <WithTooltip label="Underline">
+        <Button variant="outline" size="icon" aria-label="Underline">
+          <IconUnderline />
+        </Button>
+      </WithTooltip>
     </ButtonGroup>
   ),
 } satisfies Meta<typeof ButtonGroup>;
@@ -48,9 +55,11 @@ export const WithSeparator: Story = {
     <ButtonGroup {...args} aria-label="Save options">
       <Button variant="secondary">Save</Button>
       <ButtonGroupSeparator />
-      <Button variant="secondary" size="icon" aria-label="More save options">
-        <IconDisclosure />
-      </Button>
+      <WithTooltip label="More save options">
+        <Button variant="secondary" size="icon" aria-label="More save options">
+          <IconDisclosure />
+        </Button>
+      </WithTooltip>
     </ButtonGroup>
   ),
 };
@@ -69,20 +78,28 @@ export const Nested: Story = {
   render: (args) => (
     <ButtonGroup {...args} aria-label="Editor toolbar">
       <ButtonGroup aria-label="History">
-        <Button variant="outline" size="icon" aria-label="Undo">
-          <IconUndo />
-        </Button>
-        <Button variant="outline" size="icon" aria-label="Redo">
-          <IconRegenerate />
-        </Button>
+        <WithTooltip label="Undo">
+          <Button variant="outline" size="icon" aria-label="Undo">
+            <IconUndo />
+          </Button>
+        </WithTooltip>
+        <WithTooltip label="Redo">
+          <Button variant="outline" size="icon" aria-label="Redo">
+            <IconRegenerate />
+          </Button>
+        </WithTooltip>
       </ButtonGroup>
       <ButtonGroup aria-label="Text formatting">
-        <Button variant="outline" size="icon" aria-label="Bold">
-          <IconBold />
-        </Button>
-        <Button variant="outline" size="icon" aria-label="Italic">
-          <IconItalic />
-        </Button>
+        <WithTooltip label="Bold">
+          <Button variant="outline" size="icon" aria-label="Bold">
+            <IconBold />
+          </Button>
+        </WithTooltip>
+        <WithTooltip label="Italic">
+          <Button variant="outline" size="icon" aria-label="Italic">
+            <IconItalic />
+          </Button>
+        </WithTooltip>
       </ButtonGroup>
     </ButtonGroup>
   ),

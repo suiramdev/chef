@@ -23,7 +23,9 @@ import {
   InputGroupTextarea,
 } from "@chef/ui/components/input-group";
 import { Kbd, KbdGroup } from "@chef/ui/components/kbd";
-import { LoadingText, Spinner } from "@chef/ui/components/spinner";
+import { Speck } from "@chef/ui/components/speck";
+import { LoadingText } from "@chef/ui/components/spinner";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconAi } from "@pixilui/icons/react/ai";
 import { IconArrowDown } from "@pixilui/icons/react/arrow-down";
 import { IconArrowUp } from "@pixilui/icons/react/arrow-up";
@@ -107,27 +109,29 @@ export function BranchCardView({
   const syncing = pending === "push" || pending === "pull" || pending === "fetch";
 
   return (
-    <div className="divide-y rounded-lg border">
+    <div className="divide-y rounded-control border">
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
-        <div className="min-w-0 flex-1 space-y-0.5">
-          <div className="flex min-w-0 items-center gap-2 text-sm">
+        <div className="min-w-0 flex-1 flex flex-col gap-0.5">
+          <div className="flex min-w-0 items-center gap-2 text-body">
             <IconGitBranch aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
             {name ? (
-              <span className="truncate font-mono text-xs font-medium" title={name}>
-                {name}
-              </span>
+              <WithTooltip label={name}>
+                <span className="truncate font-mono text-caption weight-semibold">{name}</span>
+              </WithTooltip>
             ) : (
               <span className="truncate text-muted-foreground">Detached HEAD</span>
             )}
             {upstream ? (
-              <span className="flex min-w-0 shrink-0 items-center gap-2 text-xs text-muted-foreground">
+              <span className="flex min-w-0 shrink-0 items-center gap-2 text-caption text-muted-foreground">
                 <span aria-hidden="true">→</span>
                 <span className="sr-only">tracking</span>
-                <span className="truncate font-mono" title={upstream}>
-                  {name && upstream.endsWith(`/${name}`)
-                    ? upstream.slice(0, -name.length - 1)
-                    : upstream}
-                </span>
+                <WithTooltip label={upstream}>
+                  <span className="truncate font-mono">
+                    {name && upstream.endsWith(`/${name}`)
+                      ? upstream.slice(0, -name.length - 1)
+                      : upstream}
+                  </span>
+                </WithTooltip>
                 {ahead > 0 || behind > 0 ? (
                   <span
                     role="img"
@@ -153,7 +157,7 @@ export function BranchCardView({
               </span>
             ) : (
               name && (
-                <span className="shrink-0 text-xs text-muted-foreground">· Not published</span>
+                <span className="shrink-0 text-caption text-muted-foreground">· Not published</span>
               )
             )}
           </div>
@@ -161,8 +165,8 @@ export function BranchCardView({
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {syncing && pending !== sync?.kind && (
-            <span className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground">
-              <Spinner aria-hidden="true" />
+            <span className="flex items-center gap-1.5 px-1 text-caption text-muted-foreground">
+              <Speck state="busy" />
               {busyLabels[pending]}
             </span>
           )}
@@ -171,32 +175,30 @@ export function BranchCardView({
               type="button"
               variant="outline"
               size="sm"
+              loading={pending === sync.kind}
               disabled={disabled}
               onClick={() => onAction(sync.kind)}
             >
-              {syncing && pending === sync.kind ? (
-                <Spinner data-icon="inline-start" aria-hidden="true" />
-              ) : (
-                <SyncIcon data-icon="inline-start" aria-hidden="true" />
-              )}
-              {syncing && pending === sync.kind ? busyLabels[sync.kind] : sync.label}
+              <SyncIcon data-icon="inline-start" aria-hidden="true" />
+              {sync.label}
             </Button>
           )}
           <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="More Git actions"
-                  title="More Git actions"
-                  disabled={disabled}
-                />
-              }
-            >
-              <IconMore aria-hidden="true" />
-            </DropdownMenuTrigger>
+            <WithTooltip label="More Git actions">
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="More Git actions"
+                    disabled={disabled}
+                  />
+                }
+              >
+                <IconMore aria-hidden="true" />
+              </DropdownMenuTrigger>
+            </WithTooltip>
             <DropdownMenuContent align="end" className="w-44">
               <DropdownMenuItem
                 disabled={!upstream && !publishable}
@@ -239,15 +241,15 @@ export function FoundPullRequestView({
   onShow(): void;
 }) {
   return (
-    <div className="flex min-w-0 items-center gap-2 px-3 py-2 text-sm">
+    <div className="flex min-w-0 items-center gap-2 px-3 py-2 text-body">
       <span className="flex shrink-0 [&_svg]:size-4">
         <PullRequestStateIcon state={state} />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-medium">
+        <span className="block truncate weight-semibold">
           <span className="text-muted-foreground tabular-nums">{reference}</span> {title}
         </span>
-        {checks && <span className="block text-xs text-muted-foreground">{checks}</span>}
+        {checks && <span className="block text-caption text-muted-foreground">{checks}</span>}
       </span>
       <Button
         type="button"
@@ -264,7 +266,7 @@ export function FoundPullRequestView({
 
 export function NoPullRequestView({ request, onShow }: { request: string; onShow(): void }) {
   return (
-    <div className="flex min-w-0 items-center gap-2 px-3 py-2 text-sm">
+    <div className="flex min-w-0 items-center gap-2 px-3 py-2 text-body">
       <IconPullRequest aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1 truncate text-muted-foreground">{`No ${request} yet`}</span>
       <Button type="button" variant="outline" size="sm" onClick={onShow}>
@@ -310,6 +312,9 @@ export function CommitBoxView({
   const files = all ? unstaged : staged;
   const ready = !disabled && !committing && !writing && files > 0 && message.trim() !== "";
   const subject = message.split("\n", 1)[0]!.trim().length;
+  const generateNote = message.trim()
+    ? "Rewrite this message from the changes, keeping what you wrote"
+    : "Write a message from the changes with AI";
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -318,7 +323,7 @@ export function CommitBoxView({
   }
 
   return (
-    <form aria-label="Commit" onSubmit={submit} className="space-y-2">
+    <form aria-label="Commit" onSubmit={submit} className="flex flex-col gap-2">
       <label htmlFor={`${id}-message`} className="sr-only">
         Commit message
       </label>
@@ -343,7 +348,7 @@ export function CommitBoxView({
               <span
                 data-working
                 role="status"
-                className="flex min-w-0 items-center gap-1.5 text-xs"
+                className="flex min-w-0 items-center gap-1.5 text-caption"
               >
                 <LoadingText>Writing a commit message…</LoadingText>
               </span>
@@ -352,35 +357,34 @@ export function CommitBoxView({
               </InputGroupButton>
             </>
           ) : (
-            <InputGroupButton
-              size="xs"
-              aria-label="Generate commit message"
-              title={
-                message.trim()
-                  ? "Rewrite this message from the changes, keeping what you wrote"
-                  : "Write a message from the changes with AI"
-              }
-              disabled={committing || files === 0}
-              onClick={onGenerate}
-            >
-              <IconAi data-icon="inline-start" aria-hidden="true" />
-              Generate
-            </InputGroupButton>
+            <WithTooltip label={generateNote}>
+              <InputGroupButton
+                size="xs"
+                aria-label="Generate commit message"
+                aria-description={generateNote}
+                disabled={committing || files === 0}
+                onClick={onGenerate}
+              >
+                <IconAi data-icon="inline-start" aria-hidden="true" />
+                Generate
+              </InputGroupButton>
+            </WithTooltip>
           )}
           {subject > 50 && (
-            <span
-              title={`Keep the first line under ${subjectLimit} characters`}
-              className={`ml-auto text-xs tabular-nums ${subject > subjectLimit ? "text-destructive" : "text-muted-foreground"}`}
-            >
-              {subject}/{subjectLimit}
-            </span>
+            <WithTooltip label={`Keep the first line under ${subjectLimit} characters`}>
+              <span
+                className={`ml-auto text-caption tabular-nums ${subject > subjectLimit ? "text-destructive" : "text-muted-foreground"}`}
+              >
+                {subject}/{subjectLimit}
+              </span>
+            </WithTooltip>
           )}
         </InputGroupAddon>
       </InputGroup>
       <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
         <p
           id={`${id}-hint`}
-          className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground"
+          className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-caption text-muted-foreground"
         >
           <span>
             {files === 0
@@ -398,23 +402,24 @@ export function CommitBoxView({
           )}
         </p>
         <ButtonGroup>
-          <Button type="submit" size="sm" disabled={!ready}>
-            {committing && <Spinner data-icon="inline-start" aria-hidden="true" />}
-            {committing ? "Committing…" : all ? "Commit all" : "Commit"}
+          <Button type="submit" size="sm" loading={committing} disabled={!ready}>
+            {all ? "Commit all" : "Commit"}
           </Button>
           <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  type="button"
-                  size="icon-sm"
-                  aria-label="More commit actions"
-                  disabled={disabled || committing || writing}
-                />
-              }
-            >
-              <IconDisclosure aria-hidden="true" />
-            </DropdownMenuTrigger>
+            <WithTooltip label="More commit actions">
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    aria-label="More commit actions"
+                    disabled={disabled || committing || writing}
+                  />
+                }
+              >
+                <IconDisclosure aria-hidden="true" />
+              </DropdownMenuTrigger>
+            </WithTooltip>
             <DropdownMenuContent align="end" className="w-56">
               <DropdownMenuItem
                 disabled={!ready || !canPush}
@@ -434,7 +439,7 @@ export function CommitBoxView({
         </ButtonGroup>
       </div>
       {writeError && (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="text-caption text-destructive">
           {writeError}
         </p>
       )}
@@ -454,15 +459,16 @@ export function LastCommitView({
   pushed: boolean;
 }) {
   return (
-    <p
-      className="flex min-w-0 items-center gap-1.5 pl-6 text-xs text-muted-foreground"
-      title={message}
+    <WithTooltip
+      label={<span className="min-w-0 whitespace-pre-line wrap-anywhere">{message}</span>}
     >
-      <span className="sr-only">Last commit: </span>
-      <span className="shrink-0 font-mono">{hash.slice(0, 7)}</span>
-      <span className="min-w-0 truncate">{subject}</span>
-      {!pushed && <span className="shrink-0">· not pushed</span>}
-    </p>
+      <p className="flex min-w-0 items-center gap-1.5 pl-6 text-caption text-muted-foreground">
+        <span className="sr-only">Last commit: </span>
+        <span className="shrink-0 font-mono">{hash.slice(0, 7)}</span>
+        <span className="min-w-0 truncate">{subject}</span>
+        {!pushed && <span className="shrink-0">· not pushed</span>}
+      </p>
+    </WithTooltip>
   );
 }
 

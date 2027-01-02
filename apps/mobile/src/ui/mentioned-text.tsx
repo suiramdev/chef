@@ -6,7 +6,6 @@ import {
 } from "@chef/client-runtime/mentions";
 import {
   botAvatar,
-  defaultAgentName,
   type MentionTarget,
   type MessageAttachment,
   type PromptMention,
@@ -110,7 +109,7 @@ export function MentionedText({
     parts.push(
       <MentionView
         key={start}
-        label={target.type === "pi" ? defaultAgentName : withoutAtSign(mention.label)}
+        label={withoutAtSign(mention.label)}
         media={media}
         skill={mention.kind === "skill"}
       />,

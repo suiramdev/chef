@@ -5,7 +5,9 @@ import {
   attachmentCountLimit,
   WorkspaceEntry,
   MessageAttachment,
+  MessageMatch,
   MessageContext,
+  MessageReaction,
   Skill,
   SkillCatalog,
   SkillContent,
@@ -31,6 +33,7 @@ import {
   AgentAccountProviders,
   AgentAccountStatus,
   AgentChange,
+  AgentRuleText,
   AgentMemoryFile,
   AgentMemoryName,
   agentMemoryFileLimit,
@@ -48,6 +51,13 @@ import {
   cookTranscriptMessageLimit,
   EffortLevel,
   EngineCapabilities,
+  AiReview,
+  ChosenModel,
+  guideQuestionLimit,
+  ReadingGuide,
+  aiFindingLimit,
+  aiFindingReasonLimit,
+  aiReviewNoteLimit,
   ApprovalMode,
   ForgeHost,
   ForgeHostname,
@@ -61,6 +71,8 @@ import {
   ForgeItemTarget,
   ForgeRepositoryChoices,
   ForgeRepositoryTarget,
+  ForgeReviewComment,
+  forgeReviewCommentLimit,
   ForgeProvider,
   ForgeRepository,
   ForgeStatus,
@@ -102,6 +114,11 @@ import {
   PullRequestMergeMethod,
   PullRequestWatch,
   RephraseSettings,
+  HuggingFaceModelId,
+  ListeningModelId,
+  SpeakingModelId,
+  SpeechLanguage,
+  SpeechSettings,
   ThreadSettings,
   HeldMessage,
   WorkspacePullRequest,
@@ -112,6 +129,7 @@ import {
   WorkspaceFileSave,
   workspaceTextByteLimit,
   WorkspaceGitAction,
+  WorktreeSetup,
 } from "@chef/domain";
 import { Schema, Struct } from "effect";
 
@@ -151,6 +169,7 @@ export const Snapshot = Schema.Struct({
   credentials: Schema.optional(Schema.Array(AgentCredential)),
   connectorUpdates: Schema.optional(ConnectorUpdates),
   marketplaceRevision: Schema.optional(Schema.String),
+  keepAwakeUnavailable: Schema.optional(Schema.String),
 });
 
 export type Snapshot = typeof Snapshot.Type;
@@ -209,6 +228,12 @@ export const AgentLearningCommand = Schema.Union([
   }),
   Schema.Struct({ type: Schema.Literal("agent-change"), changeId: UUID }),
   Schema.Struct({ type: Schema.Literal("undo-agent-change"), changeId: UUID }),
+  Schema.Struct({
+    type: Schema.Literal("save-rule-proposal"),
+    proposalId: UUID,
+    rule: AgentRuleText,
+  }),
+  Schema.Struct({ type: Schema.Literal("refuse-rule-proposal"), proposalId: UUID }),
 ]);
 
 export type AgentLearningCommand = typeof AgentLearningCommand.Type;
@@ -305,6 +330,12 @@ export const SnapshotCommand = Schema.Union([
     projectId: ProjectId,
     repositoryId: UUID,
     branch: Schema.NullOr(Schema.NonEmptyString),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("set-repository-worktree-setup"),
+    projectId: ProjectId,
+    repositoryId: UUID,
+    setup: Schema.NullOr(WorktreeSetup),
   }),
   Schema.Struct({
     type: Schema.Literal("set-project-image"),
@@ -465,9 +496,13 @@ const ThreadPrompt = Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLen
 export const PromptContext = Schema.Struct({
   mentions: MessageContext.fields.mentions,
   attachmentIds: Schema.Array(UUID).check(Schema.isMaxLength(attachmentCountLimit)),
+  reaction: MessageContext.fields.reaction,
+  spoken: MessageContext.fields.spoken,
 });
 
 export type PromptContext = typeof PromptContext.Type;
+
+export const messageQueryLimit = 256;
 
 export const requestPayloadLimit = Math.ceil((attachmentByteLimit * 4) / 3) + 64 * 1024;
 
@@ -531,7 +566,25 @@ export const MessageDelivery = Schema.Literals(["started", "steered", "held"]);
 
 export type MessageDelivery = typeof MessageDelivery.Type;
 
+export const ReactToMessageCommand = Schema.Struct({
+  type: Schema.Literal("react-to-message"),
+  ...RunTarget,
+  ...MessageReaction.fields,
+});
+
+export type ReactToMessageCommand = typeof ReactToMessageCommand.Type;
+
+export const RemoveReactionCommand = Schema.Struct({
+  type: Schema.Literal("remove-reaction"),
+  ...RunTarget,
+  ...MessageReaction.fields,
+});
+
+export type RemoveReactionCommand = typeof RemoveReactionCommand.Type;
+
 export const ThreadCommand = Schema.Union([
+  ReactToMessageCommand,
+  RemoveReactionCommand,
   StartMissionCommand,
   SendMessageCommand,
   SendAgentMessageCommand,
@@ -544,6 +597,11 @@ export const ThreadCommand = Schema.Union([
     type: Schema.Literal("agent-chat"),
     botId: BotId,
     before: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("search-messages"),
+    query: Schema.String.check(Schema.isMaxLength(messageQueryLimit)),
+    missionsOnly: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({ type: Schema.Literal("cancel-run"), ...RunTarget }),
   Schema.Struct({ type: Schema.Literal("rewind-thread"), ...ThreadTarget, messageId: UUID }),
@@ -566,6 +624,103 @@ export const ThreadCommand = Schema.Union([
 ]);
 
 export type ThreadCommand = typeof ThreadCommand.Type;
+
+export const speechSampleRate = 16_000;
+
+export const speechAudioLimit = 30 * speechSampleRate * 2;
+
+export const spokenTextLimit = 1000;
+
+export const SpeechModelId = Schema.Union([ListeningModelId, SpeakingModelId]);
+
+export type SpeechModelId = typeof SpeechModelId.Type;
+
+export const SpeechModelKind = Schema.Literals(["listening", "speaking"]);
+
+export type SpeechModelKind = typeof SpeechModelKind.Type;
+
+export const SpeechModel = Schema.Struct({
+  id: SpeechModelId,
+  kind: SpeechModelKind,
+  name: Schema.String,
+  summary: Schema.String,
+  languages: Schema.Array(SpeechLanguage),
+  voices: Schema.Int,
+  size: Schema.Int,
+  received: Schema.Int,
+  added: Schema.Boolean,
+  state: Schema.Literals(["missing", "downloading", "checking", "ready"]),
+  problem: Schema.NullOr(Schema.String),
+});
+
+export type SpeechModel = typeof SpeechModel.Type;
+
+export const FoundSpeechModel = Schema.Struct({
+  id: HuggingFaceModelId,
+  size: Schema.Int,
+  downloads: Schema.Int,
+  license: Schema.NullOr(Schema.String),
+  languages: Schema.Array(SpeechLanguage),
+  problem: Schema.NullOr(Schema.String),
+});
+
+export type FoundSpeechModel = typeof FoundSpeechModel.Type;
+
+export const SpeechStatus = Schema.Struct({
+  settings: SpeechSettings,
+  hasApiKey: Schema.Boolean,
+  ready: Schema.Boolean,
+  models: Schema.Array(SpeechModel),
+});
+
+export type SpeechStatus = typeof SpeechStatus.Type;
+
+export const Heard = Schema.Struct({
+  text: Schema.String,
+  speaking: Schema.Boolean,
+  spokenMs: Schema.Int,
+  noise: Schema.Boolean,
+  ended: Schema.Boolean,
+});
+
+export type Heard = typeof Heard.Type;
+
+export const SpeechCommand = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("speech-status") }),
+  Schema.Struct({
+    type: Schema.Literal("set-speech-settings"),
+    settings: SpeechSettings,
+    apiKey: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(4096)))),
+  }),
+  Schema.Struct({ type: Schema.Literal("download-speech-model"), model: SpeechModelId }),
+  Schema.Struct({ type: Schema.Literal("cancel-speech-download"), model: SpeechModelId }),
+  Schema.Struct({ type: Schema.Literal("remove-speech-model"), model: SpeechModelId }),
+  Schema.Struct({
+    type: Schema.Literal("search-speech-models"),
+    kind: SpeechModelKind,
+    query: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(200)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("add-speech-model"),
+    kind: SpeechModelKind,
+    model: HuggingFaceModelId,
+  }),
+  Schema.Struct({ type: Schema.Literal("speech-server-models") }),
+  Schema.Struct({ type: Schema.Literal("prepare-speech"), speaking: Schema.Boolean }),
+  Schema.Struct({
+    type: Schema.Literal("listen"),
+    listeningId: UUID,
+    audio: Schema.String.check(Schema.isMaxLength(Math.ceil(speechAudioLimit / 3) * 4)),
+    finish: Schema.Boolean,
+  }),
+  Schema.Struct({ type: Schema.Literal("stop-listening"), listeningId: UUID }),
+  Schema.Struct({
+    type: Schema.Literal("speak"),
+    text: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(spokenTextLimit)),
+  }),
+]);
+
+export type SpeechCommand = typeof SpeechCommand.Type;
 
 export const RephrasePromptCommand = Schema.Struct({
   type: Schema.Literal("rephrase-prompt"),
@@ -910,7 +1065,7 @@ export const WritePullRequestCommand = Schema.Struct({
 
 export type WritePullRequestCommand = typeof WritePullRequestCommand.Type;
 
-export const protocolVersion = 10;
+export const protocolVersion = 11;
 
 export const CommandScope = Schema.Literals(["read", "operate", "git", "terminal", "admin"]);
 
@@ -1235,6 +1390,7 @@ export const Command = Schema.Union([
     query: Schema.String.check(Schema.isMaxLength(256)),
   }),
   Schema.Struct({ type: Schema.Literal("list-skills"), scope: Schema.optional(SkillListScope) }),
+  SpeechCommand,
   RephrasePromptCommand,
   Schema.Struct({ type: Schema.Literal("cancel-rephrase"), rephraseId: UUID }),
   SuggestPromptCommand,
@@ -1272,6 +1428,62 @@ export const Command = Schema.Union([
     type: Schema.Literal("act-on-forge-item"),
     item: ForgeItemTarget,
     action: ForgeItemAction,
+  }),
+  Schema.Struct({ type: Schema.Literal("ai-reviews"), item: ForgeItemTarget }),
+  Schema.Struct({
+    type: Schema.Literal("start-ai-review"),
+    item: ForgeItemTarget,
+    reviewer: Schema.Union([
+      Schema.Struct({ type: Schema.Literal("model"), model: ChosenModel }),
+      Schema.Struct({ type: Schema.Literal("agent"), botId: BotId }),
+    ]),
+    note: Schema.String.check(Schema.isMaxLength(aiReviewNoteLimit)),
+    again: Schema.Boolean,
+  }),
+  Schema.Struct({ type: Schema.Literal("stop-ai-review"), reviewId: UUID }),
+  Schema.Struct({
+    type: Schema.Literal("answer-ai-review"),
+    reviewId: UUID,
+    approvalId: Schema.NonEmptyString,
+    decision: Schema.Literals(["allow", "deny"]),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("dismiss-ai-finding"),
+    reviewId: UUID,
+    findingId: UUID,
+    reason: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(aiFindingReasonLimit)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("publish-ai-review"),
+    reviewId: UUID,
+    findingIds: Schema.Array(UUID).check(Schema.isMinLength(1), Schema.isMaxLength(aiFindingLimit)),
+    body: Schema.String.check(Schema.isMaxLength(65536)),
+    comments: Schema.Array(ForgeReviewComment).check(Schema.isMaxLength(forgeReviewCommentLimit)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("mark-ai-findings-published"),
+    reviewId: UUID,
+    findingIds: Schema.Array(UUID).check(Schema.isMinLength(1), Schema.isMaxLength(aiFindingLimit)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("assign-ai-findings"),
+    reviewId: UUID,
+    findingIds: Schema.Array(UUID).check(Schema.isMinLength(1), Schema.isMaxLength(aiFindingLimit)),
+    missionId: MissionId,
+  }),
+  Schema.Struct({ type: Schema.Literal("reading-guide"), item: ForgeItemTarget }),
+  Schema.Struct({
+    type: Schema.Literal("write-reading-guide"),
+    item: ForgeItemTarget,
+    writer: ChosenModel,
+    again: Schema.Boolean,
+  }),
+  Schema.Struct({ type: Schema.Literal("stop-reading-guide"), item: ForgeItemTarget }),
+  Schema.Struct({
+    type: Schema.Literal("ask-reading-guide"),
+    item: ForgeItemTarget,
+    sectionId: UUID,
+    question: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(guideQuestionLimit)),
   }),
   Schema.Struct({
     type: Schema.Literal("forge-repository-choices"),
@@ -1327,6 +1539,8 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "forge-item": "read",
   "forge-item-files": "read",
   "forge-check-log": "read",
+  "ai-reviews": "read",
+  "reading-guide": "read",
   "forge-repository-choices": "read",
   "compare-forge-branches": "read",
   activity: "read",
@@ -1340,9 +1554,12 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "write-workspace-file": "operate",
   "start-mission": "operate",
   "send-message": "operate",
+  "react-to-message": "operate",
+  "remove-reaction": "operate",
   "cancel-run": "operate",
   "send-agent-message": "operate",
   "agent-chat": "read",
+  "search-messages": "read",
   "rewind-thread": "operate",
   "fork-mission": "operate",
   "respond-approval": "operate",
@@ -1362,6 +1579,11 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "create-draft": "operate",
   "update-draft": "operate",
   "delete-draft": "operate",
+  "speech-status": "read",
+  listen: "operate",
+  "prepare-speech": "operate",
+  "stop-listening": "operate",
+  speak: "operate",
   "rephrase-prompt": "operate",
   "cancel-rephrase": "operate",
   "suggest-prompt": "operate",
@@ -1374,6 +1596,16 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "workspace-git": "git",
   "write-pull-request": "operate",
   "cancel-pull-request-text": "operate",
+  "start-ai-review": "operate",
+  "stop-ai-review": "operate",
+  "answer-ai-review": "operate",
+  "dismiss-ai-finding": "operate",
+  "publish-ai-review": "git",
+  "mark-ai-findings-published": "operate",
+  "assign-ai-findings": "operate",
+  "write-reading-guide": "operate",
+  "stop-reading-guide": "operate",
+  "ask-reading-guide": "operate",
   "act-on-forge-item": "git",
   "open-pull-request": "git",
   "create-pull-request": "git",
@@ -1390,6 +1622,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "attach-repositories": "admin",
   "relocate-repository": "admin",
   "set-repository-base-branch": "admin",
+  "set-repository-worktree-setup": "admin",
   "set-project-image": "admin",
   "set-project-archived": "admin",
   "delete-project": "admin",
@@ -1405,6 +1638,8 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "save-agent-memory": "admin",
   "delete-agent-memory": "admin",
   "undo-agent-change": "admin",
+  "save-rule-proposal": "admin",
+  "refuse-rule-proposal": "admin",
   "create-mcp-server": "admin",
   "update-mcp-server": "admin",
   "remove-mcp-server": "admin",
@@ -1427,6 +1662,13 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "set-agent-account-auto-effort-ceiling": "admin",
   "set-agent-account-fallbacks": "admin",
   "set-rephrase-settings": "admin",
+  "set-speech-settings": "admin",
+  "download-speech-model": "admin",
+  "cancel-speech-download": "admin",
+  "remove-speech-model": "admin",
+  "search-speech-models": "admin",
+  "add-speech-model": "admin",
+  "speech-server-models": "admin",
   "set-thread-settings": "admin",
   "start-agent-account-login": "admin",
   "answer-agent-account-login-prompt": "admin",
@@ -1556,6 +1798,12 @@ export const Response = Schema.Union([
   }),
   Schema.Struct({
     id: Schema.String,
+    type: Schema.Literal("message-matches"),
+    messages: Schema.Array(MessageMatch),
+    indexing: Schema.Boolean,
+  }),
+  Schema.Struct({
+    id: Schema.String,
     type: Schema.Literal("agent-account-status"),
     status: AgentAccountStatus,
   }),
@@ -1565,6 +1813,19 @@ export const Response = Schema.Union([
     login: AgentAccountLogin,
   }),
   Schema.Struct({ type: Schema.Literal("agent-account-login-changed"), login: AgentAccountLogin }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("ai-reviews"),
+    reviews: Schema.Array(AiReview),
+  }),
+  Schema.Struct({ id: Schema.String, type: Schema.Literal("ai-review"), review: AiReview }),
+  Schema.Struct({ type: Schema.Literal("ai-review-changed"), review: AiReview }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("reading-guide"),
+    guide: Schema.NullOr(ReadingGuide),
+  }),
+  Schema.Struct({ type: Schema.Literal("reading-guide-changed"), guide: ReadingGuide }),
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("agent-account-providers"),
@@ -1788,6 +2049,19 @@ export const Response = Schema.Union([
     mentions: Schema.Array(RephrasedMention),
   }),
   Schema.Struct({ id: Schema.String, type: Schema.Literal("rephrase-cancelled") }),
+  Schema.Struct({ id: Schema.String, type: Schema.Literal("speech-status"), status: SpeechStatus }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("speech-models-found"),
+    models: Schema.Array(FoundSpeechModel),
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("speech-server-models"),
+    models: Schema.Array(Schema.String),
+  }),
+  Schema.Struct({ id: Schema.String, type: Schema.Literal("heard"), heard: Heard }),
+  Schema.Struct({ id: Schema.String, type: Schema.Literal("spoken"), audio: Schema.String }),
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("prompt-suggested"),
@@ -1887,6 +2161,8 @@ export type Reply = Exclude<
       | "terminal-event"
       | "thread-event"
       | "agent-account-login-changed"
+      | "ai-review-changed"
+      | "reading-guide-changed"
       | "pairing-changed"
       | "devices-changed"
       | "remote-listener-changed"
@@ -1902,6 +2178,8 @@ export const pushScopes: { readonly [Type in Push["type"]]: CommandScope } = {
   "thread-event": "read",
   "terminal-event": "terminal",
   "agent-account-login-changed": "admin",
+  "ai-review-changed": "read",
+  "reading-guide-changed": "read",
   "pairing-changed": "admin",
   "devices-changed": "admin",
   "remote-listener-changed": "admin",

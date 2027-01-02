@@ -12,7 +12,7 @@ import {
   CollapsibleTrigger,
 } from "@chef/ui/components/collapsible";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
-import { Spinner } from "@chef/ui/components/spinner";
+import { Speck } from "@chef/ui/components/speck";
 import { IconAgentTeam } from "@pixilui/icons/react/agent-team";
 import { IconArrowRight } from "@pixilui/icons/react/arrow-right";
 import { IconChecklist } from "@pixilui/icons/react/checklist";
@@ -28,7 +28,7 @@ import { useState, type ReactNode } from "react";
 
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
 
-const working = <Spinner aria-hidden="true" role={undefined} className="size-3" />;
+const working = <Speck state="busy" className="size-3" />;
 const waiting = <IconProgress aria-hidden="true" className="size-3.5" />;
 const stopped = <IconWarning aria-hidden="true" className="size-3.5" />;
 
@@ -52,7 +52,7 @@ export function WorkStatusView({ status }: { status: ThreadStatus }) {
   const { label, tone, icon } = workStatuses[status];
 
   return (
-    <span className={`inline-flex shrink-0 items-center gap-1.5 text-xs ${tone}`}>
+    <span className={`inline-flex shrink-0 items-center gap-1.5 text-caption ${tone}`}>
       {icon}
       {label}
     </span>
@@ -64,12 +64,12 @@ export function ClockView({ time }: { time: string }) {
 }
 
 export function DelegationTookView({ took }: { took: string }) {
-  return <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{took}</span>;
+  return <span className="shrink-0 text-caption text-muted-foreground tabular-nums">{took}</span>;
 }
 
 export function DelegationProgressView({ step, clock }: { step: string; clock: ReactNode }) {
   return (
-    <span className="flex max-w-48 min-w-0 shrink items-center gap-1.5 text-xs text-muted-foreground">
+    <span className="flex max-w-48 min-w-0 shrink items-center gap-1.5 text-caption text-muted-foreground">
       <span className="min-w-0 truncate">{step}</span>
       {clock}
     </span>
@@ -121,9 +121,9 @@ export function HandOffsView({
       open={open}
       onOpenChange={setOpen}
       render={<section aria-label={summary} data-slot="hand-offs" />}
-      className="min-w-0 text-sm"
+      className="min-w-0 text-body"
     >
-      <div className="flex min-w-0 items-center gap-3 text-xs text-muted-foreground">
+      <div className="flex min-w-0 items-center gap-3 text-caption text-muted-foreground">
         <CollapsibleTrigger
           render={
             <button
@@ -142,7 +142,7 @@ export function HandOffsView({
         </Button>
       </div>
       <CollapsibleContent>
-        <ul className="mt-2 space-y-1">{children}</ul>
+        <ul className="mt-2 flex flex-col gap-1">{children}</ul>
       </CollapsibleContent>
     </Collapsible>
   );
@@ -157,19 +157,19 @@ export function RunFailureView({
   label: string;
   failed: boolean;
 }) {
-  if (!failed) return <p className="text-sm break-words text-muted-foreground">{message}</p>;
+  if (!failed) return <p className="text-body break-words text-muted-foreground">{message}</p>;
 
   return (
     <details>
-      <summary className="cursor-pointer text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring">
+      <summary className="cursor-pointer text-caption text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring">
         Error details
       </summary>
-      <div className="mt-2 overflow-hidden rounded-md border border-border bg-muted">
+      <div className="mt-2 overflow-hidden rounded-control border border-border bg-muted">
         <ScrollArea
           className="flex max-h-40 flex-col"
           viewportProps={{ role: "region", "aria-label": label }}
         >
-          <pre className="p-2 font-mono text-xs leading-5 whitespace-pre-wrap break-words">
+          <pre className="p-2 font-mono text-caption leading-5 whitespace-pre-wrap break-words">
             {message}
           </pre>
         </ScrollArea>
@@ -192,7 +192,7 @@ export function DelegatedTaskStepView({
   return (
     <AgentTraceStep icon={<IconAgentTeam />} title={title} meta={took}>
       <AgentTraceThought>{mission}</AgentTraceThought>
-      <p className="text-xs text-muted-foreground">{`Tools: ${tools}`}</p>
+      <p className="text-caption text-muted-foreground">{`Tools: ${tools}`}</p>
     </AgentTraceStep>
   );
 }
@@ -241,7 +241,7 @@ export function DelegatedRunStepsView({
   children: ReactNode;
 }) {
   return (
-    <div className="space-y-3">
+    <div className="flex flex-col gap-3">
       <AgentTraceSteps>{children}</AgentTraceSteps>
       {failure}
     </div>

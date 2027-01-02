@@ -4,6 +4,7 @@ import azure from "@lobehub/icons-static-svg/icons/azure.svg";
 import baseten from "@lobehub/icons-static-svg/icons/baseten.svg";
 import bedrock from "@lobehub/icons-static-svg/icons/bedrock.svg";
 import cerebras from "@lobehub/icons-static-svg/icons/cerebras.svg";
+import claude from "@lobehub/icons-static-svg/icons/claude.svg";
 import cloudflare from "@lobehub/icons-static-svg/icons/cloudflare.svg";
 import deepseek from "@lobehub/icons-static-svg/icons/deepseek.svg";
 import fireworks from "@lobehub/icons-static-svg/icons/fireworks.svg";
@@ -39,6 +40,7 @@ const logos: Readonly<Record<string, string>> = {
   azure,
   baseten,
   cerebras,
+  "claude-bridge": claude,
   "cloudflare-ai-gateway": cloudflare,
   "cloudflare-workers-ai": cloudflare,
   deepseek,
@@ -82,7 +84,7 @@ export function ProviderMark({ providerId, name }: { providerId: string; name: s
   return logo ? (
     <img src={logo} alt="" aria-hidden="true" className="size-4 shrink-0 dark:invert" />
   ) : (
-    <span aria-hidden="true" className="text-xs font-medium text-muted-foreground">
+    <span aria-hidden="true" className="text-caption weight-semibold text-muted-foreground">
       {name.charAt(0)}
     </span>
   );
@@ -92,7 +94,7 @@ export function ProviderLogo({ providerId, name }: { providerId: string; name: s
   return (
     <span
       aria-hidden="true"
-      className="grid size-8 shrink-0 place-items-center rounded-md border bg-muted/40"
+      className="grid size-8 shrink-0 place-items-center rounded-control border bg-muted/40"
     >
       <ProviderMark providerId={providerId} name={name} />
     </span>

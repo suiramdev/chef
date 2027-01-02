@@ -20,8 +20,8 @@ export function KeybindRow({
   return (
     <TableRow>
       <TableCell className="whitespace-normal">
-        <div className="font-medium">{label}</div>
-        <div className="text-xs text-muted-foreground">{description}</div>
+        <div className="weight-semibold">{label}</div>
+        <div className="text-caption text-muted-foreground">{description}</div>
       </TableCell>
       <TableCell>{recorder}</TableCell>
       <TableCell>
@@ -55,7 +55,7 @@ export function KeybindGroup({ title, children }: { title: string; children: Rea
     <TableBody>
       <TableRow>
         <TableHead colSpan={3} scope="colgroup">
-          <span className="text-xs text-muted-foreground">{title}</span>
+          <span className="text-caption text-muted-foreground">{title}</span>
         </TableHead>
       </TableRow>
       {children}

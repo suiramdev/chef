@@ -4,6 +4,7 @@ import type { Page } from "playwright";
 
 import { withDesktop } from "./desktop-fixture";
 import { startPiModelServer } from "./pi-model-server";
+import { openAgentWork } from "./thinking";
 
 const request = (window: Page, command: Command): Promise<Reply> =>
   window.evaluate((value) => globalThis.window.chef.request(value), command);
@@ -124,6 +125,8 @@ test("A used-up account hands over to the next one, and Models shows who is in u
     }, started.snapshot.missions[0]!.id);
 
     await expect(window.getByText("Answered from Work.").first()).toBeVisible({ timeout: 20_000 });
+
+    await openAgentWork(window);
 
     await expect(
       window.getByText(/^Personal \(Local Lab\) is used up until .* Chef continues with Work/),

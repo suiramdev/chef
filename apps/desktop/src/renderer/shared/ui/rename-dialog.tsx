@@ -8,7 +8,6 @@ import {
 } from "@chef/ui/components/dialog";
 import { Field, FieldLabel } from "@chef/ui/components/field";
 import { Input } from "@chef/ui/components/input";
-import { Spinner } from "@chef/ui/components/spinner";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactElement } from "react";
 import { toast } from "sonner";
 
@@ -90,8 +89,7 @@ export function RenameDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={!canSave}>
-              {pending ? <Spinner data-icon="inline-start" aria-hidden /> : null}
+            <Button type="submit" loading={pending} disabled={!canSave}>
               Save
             </Button>
           </DialogFooter>

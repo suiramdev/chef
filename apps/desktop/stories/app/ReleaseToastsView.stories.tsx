@@ -8,7 +8,7 @@ const meta = {
   component: ReleaseToastsView,
   decorators: [
     (Story) => (
-      <div className="w-80 text-sm font-medium">
+      <div className="w-80 text-body weight-semibold">
         <Story />
       </div>
     ),

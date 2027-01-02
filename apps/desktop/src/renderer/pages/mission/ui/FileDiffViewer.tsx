@@ -59,7 +59,11 @@ export function FileDiffViewer({
 
   return (
     <div className="min-w-0">
-      <p className={unchangedFile !== null ? "px-3 py-2 text-xs text-muted-foreground" : "sr-only"}>
+      <p
+        className={
+          unchangedFile !== null ? "px-3 py-2 text-caption text-muted-foreground" : "sr-only"
+        }
+      >
         {unchangedFile !== null
           ? "No content changes."
           : wide

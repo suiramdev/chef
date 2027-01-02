@@ -17,7 +17,6 @@ import {
   FieldLabel,
 } from "@chef/ui/components/field";
 import { Input } from "@chef/ui/components/input";
-import { Spinner } from "@chef/ui/components/spinner";
 import { type ReactNode, useId } from "react";
 
 import { CommandError } from "../../../shared/ui/command-error";
@@ -115,8 +114,7 @@ export function ServerCheckForm({
         <Button type="button" variant="outline" disabled={pending} onClick={onBack}>
           Back
         </Button>
-        <Button type="submit" disabled={pending}>
-          {pending && <Spinner data-icon="inline-start" aria-hidden />}
+        <Button type="submit" loading={pending}>
           {known ? "Pair again" : "Add server"}
         </Button>
       </DialogFooter>
@@ -178,9 +176,9 @@ export function ServerLinkForm({
         </DialogDescription>
       </DialogHeader>
       <div className="flex flex-col gap-1.5">
-        <span className="text-sm font-medium">Get a link from the server</span>
+        <span className="text-body weight-semibold">Get a link from the server</span>
         <CommandLine label="command" command="chef-daemon pair" />
-        <p className="text-xs text-muted-foreground">
+        <p className="text-caption text-muted-foreground">
           Run this on the server. If it has the Chef app, open Connections in its settings and
           choose Pair a device.
         </p>
@@ -248,10 +246,12 @@ export function ServerLinkForm({
               }}
             />
             <span className="min-w-0 flex-1">
-              <span className="text-sm font-medium">This is the server's NetBird address</span>
+              <span className="text-body weight-semibold">
+                This is the server's NetBird address
+              </span>
               <span
                 id={`${id}-netbird-help`}
-                className="mt-0.5 block text-xs text-muted-foreground"
+                className="mt-0.5 block text-caption text-muted-foreground"
               >
                 Chef will use http with {confirmable}. Keep NetBird on when you use this server: on
                 another network, its token could be read.
@@ -262,7 +262,7 @@ export function ServerLinkForm({
       </FieldGroup>
       {problem !== null && <CommandError message={problem} />}
       {pairAgain === null && (
-        <div className="flex flex-wrap items-center gap-x-1 text-sm text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-x-1 text-body text-muted-foreground">
           Chef isn't on the server yet?
           <Button type="button" variant="link" size="sm" disabled={pending} onClick={onSetup}>
             Set up a new server
@@ -273,9 +273,8 @@ export function ServerLinkForm({
         <DialogClose render={<Button type="button" variant="outline" disabled={pending} />}>
           Cancel
         </DialogClose>
-        <Button type="submit" disabled={pending}>
-          {pending && <Spinner data-icon="inline-start" aria-hidden />}
-          {pending ? "Checking…" : retrying ? "Try again" : "Continue"}
+        <Button type="submit" loading={pending}>
+          {retrying ? "Try again" : "Continue"}
         </Button>
       </DialogFooter>
     </form>

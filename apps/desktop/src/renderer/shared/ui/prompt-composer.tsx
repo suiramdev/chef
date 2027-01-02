@@ -28,7 +28,6 @@ import {
   type Skill,
   type WorkspaceEntry,
   botAvatar,
-  piAvatar,
 } from "@chef/domain";
 import type { PromptContext } from "@chef/protocol";
 import {
@@ -36,6 +35,7 @@ import {
   ComposerMenuItem,
   type ComposerMentionData,
   type ComposerSubmitProps,
+  type ComposerVoiceSpeaker,
 } from "@chef/ui/components/composer";
 import {
   ComposerEditor,
@@ -52,6 +52,7 @@ import { IconEnhance } from "@pixilui/icons/react/enhance";
 import { IconFile } from "@pixilui/icons/react/file";
 import { IconFolderOpen } from "@pixilui/icons/react/folder-open";
 import { IconKnowledge } from "@pixilui/icons/react/knowledge";
+import { useNavigate } from "@tanstack/react-router";
 import {
   useCallback,
   useEffect,
@@ -65,9 +66,11 @@ import {
   type Ref,
   type SetStateAction,
 } from "react";
+import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../api";
 import { playSound } from "../lib/sound";
+import { useVoice, type VoiceConversation, type VoiceState } from "../lib/voice";
 import { PluginPartIcon, pressPluginButton, usePluginHost } from "../plugins";
 import { AgentAvatar, AgentAvatarBadge, botAvatarById } from "./agent-avatar";
 import { FindBar, isFindShortcut } from "./find";
@@ -76,6 +79,9 @@ import { type FileOpener, useMentionOpener } from "./mention-opener";
 import {
   AttachButtonView,
   ComposerButtonView,
+  DictateButtonView,
+  EndConversationButtonView,
+  MuteButtonView,
   ProjectMentionIconView,
   PromptComposerView,
   PromptContextUsageView,
@@ -83,6 +89,8 @@ import {
   PromptSubmitView,
   RephraseButtonView,
   RephrasedNoteView,
+  StartConversationButtonView,
+  VoiceStatusView,
 } from "./prompt-composer-view";
 
 export type ComposerAttachment = {
@@ -97,9 +105,25 @@ export type ComposerAttachment = {
 
 export type PromptComposerHandle = { focus(): void; focusEnd(): void };
 
+export type BackgroundSend = {
+  send(value: ComposerEditorValue, attachments: ReadonlyArray<ComposerAttachment>): Promise<void>;
+  onValueChange: Dispatch<SetStateAction<ComposerEditorValue>>;
+};
+
 export const noAttachments: ReadonlyArray<ComposerAttachment> = [];
 
 export const emptyComposerValue: ComposerEditorValue = { text: "", mentions: [] };
+
+const voiceSpeakers = {
+  idle: "none",
+  preparing: "none",
+  dictating: "you",
+  finishing: "waiting",
+  listening: "waiting",
+  hearing: "you",
+  working: "none",
+  speaking: "agent",
+} as const satisfies Record<VoiceState, ComposerVoiceSpeaker>;
 
 const noBots: ReadonlyArray<Bot> = [];
 const noProjects: ReadonlyArray<Project> = [];
@@ -144,8 +168,10 @@ export function withoutMention(value: ComposerEditorValue, key: string): Compose
 export function promptContext(
   value: ComposerEditorValue,
   attachments: ReadonlyArray<ComposerAttachment>,
+  spoken?: PromptContext["spoken"],
 ): PromptContext {
   return {
+    spoken,
     mentions: value.mentions.flatMap(({ start, end, mention }) => {
       const { target, attachmentKey } = payloadOf(mention);
 
@@ -362,6 +388,39 @@ function AttachedImage({ image, onClose }: { image: ComposerAttachment | null; o
   );
 }
 
+async function sendAway({
+  draft,
+  attachments,
+  rewriting,
+  background,
+  onAttachmentsChange,
+}: {
+  draft: ComposerEditorValue;
+  attachments: ReadonlyArray<ComposerAttachment>;
+  rewriting: Promise<ComposerEditorValue>;
+  background: BackgroundSend;
+  onAttachmentsChange: Dispatch<SetStateAction<ReadonlyArray<ComposerAttachment>>>;
+}) {
+  const progress = toast.loading("Rephrasing your message, then sending it");
+  const message = await rewriting.catch(() => draft);
+
+  await background.send(message, attachments).then(
+    () => toast.dismiss(progress),
+    (failure) => {
+      background.onValueChange((current) => (current.text.trim() ? current : draft));
+      onAttachmentsChange((current) => (current.length > 0 ? current : attachments));
+      toast.error("Your message wasn't sent", {
+        id: progress,
+        description: userMessage(failure),
+        action: {
+          label: "Copy message",
+          onClick: () => void navigator.clipboard.writeText(draft.text),
+        },
+      });
+    },
+  );
+}
+
 export function PromptComposer({
   ref,
   value,
@@ -375,6 +434,7 @@ export function PromptComposer({
   repositories,
   fileOpener,
   onSubmit,
+  background,
   formLabel,
   label,
   placeholder,
@@ -386,6 +446,7 @@ export function PromptComposer({
   header,
   controls,
   contextUsage = null,
+  conversation = null,
   submit,
 }: {
   ref?: Ref<PromptComposerHandle>;
@@ -400,6 +461,7 @@ export function PromptComposer({
   repositories: ReadonlyArray<Repository>;
   fileOpener?: FileOpener;
   onSubmit(): void;
+  background?: BackgroundSend;
   formLabel: string;
   label: string;
   placeholder: string;
@@ -411,6 +473,7 @@ export function PromptComposer({
   header?: ReactNode;
   controls?: ReactNode;
   contextUsage?: ContextUsage | null;
+  conversation?: VoiceConversation | null;
   submit: ReactNode;
 }) {
   const id = useId();
@@ -420,6 +483,10 @@ export function PromptComposer({
   const editor = useRef<ComposerEditorHandle>(null);
   const activeRephrase = useRef<string | null>(null);
   const [rephrasing, setRephrasing] = useState(false);
+  const sendsRephrased = useRef(false);
+  const continueAway = useRef<(() => void) | null>(null);
+  const settledText = useRef<string | null>(null);
+  const [submitRephrased, setSubmitRephrased] = useState(false);
   const [refocused, setRefocused] = useState(0);
   const [rephrased, setRephrased] = useState<ComposerEditorValue | null>(null);
   const [landed, setLanded] = useState(false);
@@ -581,15 +648,36 @@ export function PromptComposer({
 
   useEffect(
     () => () => {
+      if (!activeRephrase.current || !continueAway.current) return;
+      activeRephrase.current = null;
+      setRephrasing(false);
+      continueAway.current();
+    },
+    [],
+  );
+
+  useEffect(
+    () => () => {
       const rephraseId = activeRephrase.current;
       activeRephrase.current = null;
       setRephrasing(false);
       setRephrased(null);
 
-      if (rephraseId) void desktop.cancelRephrase(rephraseId, serverId).catch(() => undefined);
+      if (!rephraseId) return;
+      void desktop.cancelRephrase(rephraseId, serverId).catch(() => undefined);
+
+      if (sendsRephrased.current)
+        toast.error("Your message wasn't sent, because rephrasing was interrupted. Send it again.");
     },
-    [serverId],
+    [serverId, missionId, chatBotId],
   );
+
+  useEffect(() => {
+    if (!submitRephrased) return;
+    setSubmitRephrased(false);
+    settledText.current = shown.current.text;
+    form.current?.requestSubmit();
+  }, [submitRephrased]);
 
   useEffect(() => {
     if (!landed) return;
@@ -597,6 +685,69 @@ export function PromptComposer({
 
     return () => clearTimeout(timer);
   }, [landed]);
+
+  const navigate = useNavigate();
+  const [submitAfterVoice, setSubmitAfterVoice] = useState(false);
+  const voice = useVoice({
+    conversation,
+    startDictation: () => {
+      setRephrased(null);
+
+      return editor.current!.dictate();
+    },
+    onSetup: () =>
+      toast("Voice isn't set up yet", {
+        description: "Download the voice models, or connect a speech server.",
+        action: { label: "Set up", onClick: () => void navigate({ to: "/settings/voice" }) },
+      }),
+    onProblem: setNotice,
+  });
+
+  const dictating = voice.state === "dictating" || voice.state === "finishing";
+  const conversing = voice.state !== "idle" && !dictating;
+  const voiceWas = useRef(voice.state);
+
+  useEffect(() => {
+    const before = voiceWas.current;
+
+    voiceWas.current = voice.state;
+
+    if (before === "idle" && conversing) document.getElementById(`${id}-end`)?.focus();
+    if (before !== "idle" && voice.state === "idle") editor.current?.focus();
+  }, [voice.state, conversing, id]);
+
+  useEffect(() => {
+    if (!submitAfterVoice || voice.state !== "idle") return;
+    setSubmitAfterVoice(false);
+    form.current?.requestSubmit();
+  }, [submitAfterVoice, voice.state]);
+
+  const conversationText = () => {
+    const name = conversation?.name ?? "the agent";
+
+    if (voice.state === "hearing") return { text: voice.text, muted: false };
+    if (voice.state === "speaking") return { text: "", muted: false };
+    if (voice.state === "working")
+      return { text: conversation?.activity ?? "Keep talking to add something", muted: true };
+
+    return {
+      text: voice.muted ? "Your microphone is off" : `Say something to ${name}`,
+      muted: true,
+    };
+  };
+
+  const listeningLabel = voice.muted ? "Muted" : voice.preparing ? "Getting ready" : "Listening";
+  const answererLabel = conversation?.name ?? "The agent";
+  const voiceStatus = {
+    idle: "",
+    preparing: listeningLabel,
+    dictating: listeningLabel,
+    finishing: "Finishing",
+    listening: listeningLabel,
+    hearing: listeningLabel,
+    working: `${answererLabel} is working`,
+    speaking: `${answererLabel} is speaking`,
+  }[voice.state];
 
   const pluginButtons = usePluginHost((state) => state.additions.buttons.composer);
   const pluginDraft = {
@@ -617,7 +768,10 @@ export function PromptComposer({
   const rephraseAvailable =
     view.status === "ready" && view.snapshot.rephraseSettings.enabled && agentAccountId !== null;
 
-  const rephraseBlocked = disabled || rephrasing || !value.text.trim();
+  const rephraseAutomatic =
+    rephraseAvailable && view.status === "ready" && view.snapshot.rephraseSettings.automatic;
+
+  const rephraseBlocked = disabled || rephrasing || dictating || !value.text.trim();
 
   const mentionableMissions =
     view.status === "ready"
@@ -685,7 +839,6 @@ export function PromptComposer({
     (mention: ComposerMentionData) => {
       const { target } = payloadOf(mention);
 
-      if (target.type === "pi") return <AgentAvatar avatar={piAvatar} />;
       if (target.type === "bot") return <AgentAvatar avatar={botAvatarById(bots, target.botId)} />;
       if (target.type === "project")
         return (
@@ -794,7 +947,7 @@ export function PromptComposer({
           items.push(
             mentionItem(
               "Agents",
-              <AgentAvatarBadge avatar={agent ? botAvatar(agent) : piAvatar} className="size-5" />,
+              <AgentAvatarBadge avatar={botAvatar(agent)} className="size-5" />,
               mention.description ?? "",
               "end",
               mention,
@@ -976,7 +1129,7 @@ export function PromptComposer({
     editor.current?.focus();
   }
 
-  async function rephrase() {
+  async function rephrase(send = false) {
     const draft = shown.current;
 
     if (disabled || activeRephrase.current || agentAccountId === null) return;
@@ -997,33 +1150,55 @@ export function PromptComposer({
 
     const rephraseId = crypto.randomUUID();
     activeRephrase.current = rephraseId;
+    sendsRephrased.current = send;
     setRephrasing(true);
     setRephrased(null);
     setNotice(undefined);
     document.getElementById(`${id}-rephrase`)?.focus();
 
-    try {
-      const result = await desktop.rephrasePrompt({
+    const rewriting = desktop
+      .rephrasePrompt({
         rephraseId,
         agentAccountId,
         prompt: draft.text,
         context: promptContext(draft, attachments),
-      });
-
-      if (activeRephrase.current !== rephraseId) return;
-      onValueChange({
+      })
+      .then((result): ComposerEditorValue => ({
         text: result.prompt,
         mentions: result.mentions.flatMap(({ start, end, source }) => {
           const mention = draft.mentions[source]?.mention;
 
           return mention ? [{ start, end, mention }] : [];
         }),
-      });
+      }));
 
+    continueAway.current =
+      send && background
+        ? () => {
+            background.onValueChange(emptyComposerValue);
+            onAttachmentsChange(noAttachments);
+            void sendAway({ draft, attachments, rewriting, background, onAttachmentsChange });
+          }
+        : null;
+
+    try {
+      const result = await rewriting;
+
+      if (activeRephrase.current !== rephraseId) return;
+      onValueChange(result);
+      settledText.current = result.text;
       setRephrased(draft);
       setLanded(true);
+      setSubmitRephrased(send);
     } catch (failure) {
-      if (activeRephrase.current === rephraseId) setNotice(userMessage(failure));
+      if (activeRephrase.current === rephraseId) {
+        settledText.current = draft.text;
+        setNotice(
+          send
+            ? `${userMessage(failure)} Or send your message again to send it as you wrote it.`
+            : userMessage(failure),
+        );
+      }
     } finally {
       if (activeRephrase.current === rephraseId) {
         activeRephrase.current = null;
@@ -1038,6 +1213,7 @@ export function PromptComposer({
 
     if (!rephraseId) return;
     activeRephrase.current = null;
+    settledText.current = shown.current.text;
     setRephrasing(false);
     setRefocused((count) => count + 1);
     void desktop.cancelRephrase(rephraseId, serverId).catch(() => undefined);
@@ -1045,6 +1221,7 @@ export function PromptComposer({
 
   function undoRephrase() {
     if (!rephrased) return;
+    settledText.current = rephrased.text;
     onValueChange(rephrased);
     setRephrased(null);
     editor.current?.focus();
@@ -1166,13 +1343,28 @@ export function PromptComposer({
         onSubmit={(event) => {
           event.preventDefault();
 
-          if (disabled || blocked || rephrasing) return;
+          if (disabled || blocked || rephrasing || conversing) return;
+
+          if (dictating) {
+            setSubmitAfterVoice(true);
+            void voice.finishDictation();
+
+            return;
+          }
 
           const pending = attachmentIssue(attachments);
 
           if (pending) {
             setNotice(pending);
             editor.current?.focus();
+
+            return;
+          }
+
+          const { text } = shown.current;
+
+          if (rephraseAutomatic && text.trim() && text !== settledText.current) {
+            void rephrase(true);
 
             return;
           }
@@ -1285,49 +1477,77 @@ export function PromptComposer({
         }
         issue={issue}
         actions={
-          <>
-            <AttachButtonView disabled={disabled} onAttach={() => picker.current?.click()} />
-            {rephraseAvailable && (
-              <RephraseButtonView
-                id={`${id}-rephrase`}
-                rephrasing={rephrasing}
-                disabled={rephraseBlocked}
-                onRephrase={() => void rephrase()}
-                onStop={stopRephrasing}
-              />
-            )}
-            {pluginButtons.map((button) => (
-              <ComposerButtonView
-                key={button.key}
-                label={button.label}
-                icon={<PluginPartIcon part={button} className="size-3.5" />}
-                disabled={disabled || rephrasing}
-                onClick={() =>
-                  pressPluginButton(button, {
-                    draft: pluginDraft,
-                    projectId,
-                    missionId,
-                    agentId: chatBotId,
-                  })
-                }
-              />
-            ))}
-            {controls}
-          </>
+          conversing ? (
+            <MuteButtonView muted={voice.muted} onToggle={voice.toggleMute} />
+          ) : (
+            <>
+              <AttachButtonView disabled={disabled} onAttach={() => picker.current?.click()} />
+              {rephraseAvailable && (
+                <RephraseButtonView
+                  id={`${id}-rephrase`}
+                  rephrasing={rephrasing}
+                  disabled={rephraseBlocked}
+                  onRephrase={() => void rephrase()}
+                  onStop={stopRephrasing}
+                />
+              )}
+              {pluginButtons.map((button) => (
+                <ComposerButtonView
+                  key={button.key}
+                  label={button.label}
+                  icon={<PluginPartIcon part={button} className="size-3.5" />}
+                  disabled={disabled || rephrasing}
+                  onClick={() =>
+                    pressPluginButton(button, {
+                      draft: pluginDraft,
+                      projectId,
+                      missionId,
+                      agentId: chatBotId,
+                    })
+                  }
+                />
+              ))}
+              {controls}
+            </>
+          )
         }
         end={
-          <>
-            {rephrased && !issue && <RephrasedNoteView onUndo={undoRephrase} />}
-            {contextUsage && (
-              <PromptContextUsageView
-                usedTokens={contextUsage.usedTokens}
-                contextWindow={contextUsage.contextWindow}
+          conversing ? (
+            <>
+              <VoiceStatusView>{voiceStatus}</VoiceStatusView>
+              <EndConversationButtonView id={`${id}-end`} onEnd={voice.end} />
+            </>
+          ) : (
+            <>
+              <VoiceStatusView>{voiceStatus}</VoiceStatusView>
+              {rephrased && !issue && <RephrasedNoteView onUndo={undoRephrase} />}
+              {contextUsage && (
+                <PromptContextUsageView
+                  usedTokens={contextUsage.usedTokens}
+                  contextWindow={contextUsage.contextWindow}
+                />
+              )}
+              <DictateButtonView
+                dictating={voice.state === "dictating"}
+                disabled={disabled || rephrasing || voice.state === "finishing"}
+                onDictate={voice.dictate}
+                onFinish={() => void voice.finishDictation()}
               />
-            )}
-            {submit}
-          </>
+              {conversation && !dictating && (
+                <StartConversationButtonView
+                  disabled={disabled || blocked || rephrasing}
+                  onStart={voice.converse}
+                />
+              )}
+              {submit}
+            </>
+          )
         }
         wave={rephrasing ? "working" : landed ? "landed" : "idle"}
+        voice={voiceSpeakers[voice.state]}
+        voiceLevel={voice.level}
+        conversation={conversing ? conversationText().text : undefined}
+        conversationMuted={conversing && conversationText().muted}
         dragging={dragging}
         pickerRef={picker}
         onPick={(event) => {

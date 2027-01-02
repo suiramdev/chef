@@ -155,6 +155,7 @@ async function endedWhileRead(database: Database, account: string) {
     credentials: { list: async () => [] },
     connectors: { state: () => ({ checkedAt: null, updates: [] }) },
     hosted: { revision: () => "" },
+    keepAwake: { unavailable: undefined },
     projectsDirectory: "/",
   });
 

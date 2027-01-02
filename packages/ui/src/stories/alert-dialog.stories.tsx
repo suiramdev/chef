@@ -23,17 +23,20 @@ function EmptyTrash({ size = "default" }: { size?: "default" | "sm" }) {
   const [items, setItems] = useState(initialItems);
 
   return (
-    <div className="w-72 space-y-4">
-      <ul aria-label="Trash" className="space-y-1 text-sm">
+    <div className="w-72 flex flex-col gap-4">
+      <ul aria-label="Trash" className="flex flex-col gap-1 text-body">
         {items.map((item) => (
           <li key={item}>{item}</li>
         ))}
       </ul>
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-body text-muted-foreground">
         {items.length === 0 ? "Trash is empty" : `${items.length} items in trash`}
       </p>
       <AlertDialog open={open} onOpenChange={setOpen}>
-        <AlertDialogTrigger render={<Button variant="destructive" disabled={items.length === 0} />}>
+        <AlertDialogTrigger
+          className="self-start"
+          render={<Button variant="destructive" disabled={items.length === 0} />}
+        >
           Empty trash
         </AlertDialogTrigger>
         <AlertDialogContent size={size}>

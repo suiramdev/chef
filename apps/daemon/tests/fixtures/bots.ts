@@ -313,3 +313,29 @@ await Effect.runPromise(
 );
 
 console.log("Bots are created, patched, reordered, archived and restored across restarts.");
+
+await Effect.runPromise(
+  Effect.acquireUseRelease(
+    Effect.promise(() => mkdtemp(path.join(tmpdir(), "chef-bots-onboarding-"))),
+    (dataDir) =>
+      Effect.gen(function* () {
+        const hired = (settings: NodeJS.ProcessEnv) =>
+          withDaemon(dataDir, { ...environment, ...settings }, (daemon) =>
+            Effect.gen(function* () {
+              const client = yield* daemon.unix();
+
+              return names(snapshotOf(yield* client.request({ type: "snapshot" })).bots);
+            }),
+          );
+
+        assert.deepEqual(
+          yield* hired({ CHEF_ONBOARDING: "1" }),
+          [],
+          "onboarding leaves the first agent to the user",
+        );
+
+        assert.deepEqual(yield* hired({}), [], "a skipped Recruiter never installs later");
+      }),
+    (dataDir) => Effect.promise(() => rm(dataDir, { recursive: true, force: true })),
+  ),
+);

@@ -27,7 +27,7 @@ const backToAgents = (
 export function AgentNotFound() {
   return (
     <SettingsPage back={backToAgents} title="Agent not found">
-      <p role="alert" className="text-sm text-muted-foreground">
+      <p role="alert" className="text-body text-muted-foreground">
         This agent was deleted or never existed. Find your agents in the list.
       </p>
     </SettingsPage>
@@ -63,7 +63,7 @@ export function AgentSettingsView({
       description={
         <>
           {title}
-          <span role="status" className="block text-xs">
+          <span role="status" className="block text-caption">
             {saveStatus}
           </span>
         </>
@@ -83,7 +83,7 @@ export function AgentSettingsView({
       <form
         noValidate
         aria-label={`${name} settings`}
-        className="space-y-10"
+        className="flex flex-col gap-10"
         onSubmit={(event) => event.preventDefault()}
       >
         {fields}
@@ -126,7 +126,7 @@ export function ProfileSectionView({
       description="How the agent shows up in missions and to the other agents."
     >
       <SettingsCard className="p-4">
-        <div className="space-y-6">
+        <div className="flex flex-col gap-6">
           {avatarPicker}
           <FieldGroup>{children}</FieldGroup>
         </div>
@@ -192,7 +192,7 @@ export function ApprovalsSectionView({
   );
 }
 
-const note = "text-sm text-muted-foreground";
+const note = "text-body text-muted-foreground";
 
 export function AvailabilitySectionView({
   empty,
@@ -258,7 +258,7 @@ export function ConnectorsSectionView({
   return (
     <SettingsSection
       title="Connectors"
-      description="The connectors whose tools this agent can use. Pi itself uses every connector that’s turned on."
+      description="The connectors whose tools this agent can use. Missions with no agent use every connector that’s turned on."
     >
       <SettingsCard>
         {empty ? (

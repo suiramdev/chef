@@ -66,13 +66,13 @@ function InlinePalette(args: ComponentProps<typeof Command>) {
 
   return (
     <div className="flex flex-col items-start gap-4 p-8">
-      <div className="w-80 overflow-hidden rounded-xl border">
+      <div className="w-80 overflow-hidden rounded-container border">
         <Command {...args}>
           <CommandInput placeholder="Type a command or search..." />
           <CommandItems onRun={setLastCommand} />
         </Command>
       </div>
-      <p role="status" className="text-sm">
+      <p role="status" className="text-body">
         Last command: {lastCommand}
       </p>
     </div>
@@ -118,7 +118,7 @@ function PaletteDialog(args: ComponentProps<typeof Command>) {
           />
         </Command>
       </CommandDialog>
-      <p role="status" className="text-sm">
+      <p role="status" className="text-body">
         Last command: {lastCommand}
       </p>
     </div>

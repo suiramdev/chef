@@ -11,7 +11,7 @@ import { expect, userEvent, waitFor } from "storybook/test";
 
 function DraftsFolder({ defaultOpen = false }: { defaultOpen?: boolean }) {
   return (
-    <div className="w-72 rounded-lg border p-2">
+    <div className="w-72 rounded-control border p-2">
       <Collapsible defaultOpen={defaultOpen}>
         <CollapsibleTrigger
           render={<Button variant="ghost" className="group w-full justify-start" />}
@@ -26,7 +26,7 @@ function DraftsFolder({ defaultOpen = false }: { defaultOpen?: boolean }) {
         <CollapsibleContent>
           <ul
             aria-label="Folder documents"
-            className="mt-1 space-y-1 pl-9 text-sm text-muted-foreground"
+            className="mt-1 flex flex-col gap-1 pl-9 text-body text-muted-foreground"
           >
             <li>Launch plan</li>
             <li>Meeting notes</li>

@@ -22,7 +22,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@chef/ui/components/popover";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger, WithTooltip } from "@chef/ui/components/tooltip";
 import { IconAgent } from "@pixilui/icons/react/agent";
 import { IconAiBrain } from "@pixilui/icons/react/ai-brain";
 import { IconCalendar } from "@pixilui/icons/react/calendar";
@@ -91,32 +91,28 @@ export function AgentTitleView({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <h1 className="flex min-w-0">
-        <PopoverTrigger
-          render={
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="min-w-0 shrink"
-              title={name}
-            />
-          }
-        >
-          <AgentAvatarBadge avatar={avatar} mood={mood} className="size-5 shrink-0" />
-          <span className="truncate font-medium text-foreground">{name}</span>
-        </PopoverTrigger>
+        <WithTooltip label={name}>
+          <PopoverTrigger
+            render={<Button type="button" variant="ghost" size="sm" className="min-w-0 shrink" />}
+          >
+            <AgentAvatarBadge avatar={avatar} mood={mood} className="size-5 shrink-0" />
+            <span className="truncate weight-semibold text-foreground">{name}</span>
+          </PopoverTrigger>
+        </WithTooltip>
       </h1>
       <PopoverContent align="start" className="w-84 max-w-(--available-width)">
         <div className="flex items-start gap-2">
           <PopoverTitle className="my-1 min-w-0 flex-1 wrap-anywhere">{name}</PopoverTitle>
           <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button type="button" variant="ghost" size="icon-sm" aria-label="More actions" />
-              }
-            >
-              <IconMore aria-hidden="true" />
-            </DropdownMenuTrigger>
+            <WithTooltip label="More actions">
+              <DropdownMenuTrigger
+                render={
+                  <Button type="button" variant="ghost" size="icon-sm" aria-label="More actions" />
+                }
+              >
+                <IconMore aria-hidden="true" />
+              </DropdownMenuTrigger>
+            </WithTooltip>
             <DropdownMenuContent align="end" className="w-44">
               <DropdownMenuItem
                 render={<Link to="/settings/agents/$agentId" params={{ agentId }} />}
@@ -139,18 +135,18 @@ export function AgentTitleView({
         {description && <PopoverDescription>{description}</PopoverDescription>}
         <dl>
           <DetailRow Icon={IconAiBrain} label="Model">
-            <span className="truncate" title={model}>
-              {model}
-            </span>
+            <WithTooltip label={model}>
+              <span className="truncate">{model}</span>
+            </WithTooltip>
             {effort && <span className="shrink-0">· {effortLabels[effort]}</span>}
           </DetailRow>
           <DetailRow Icon={IconGuardrail} label="Approvals">
             {asksFirst ? "Asks first" : "Follows the mission"}
           </DetailRow>
           <DetailRow Icon={IconKnowledge} label="Works in">
-            <span className="truncate" title={availability}>
-              {everywhere ? "Every project" : availability}
-            </span>
+            <WithTooltip label={availability}>
+              <span className="truncate">{everywhere ? "Every project" : availability}</span>
+            </WithTooltip>
           </DetailRow>
           <DetailRow Icon={IconCalendar} label="Added">
             {added}

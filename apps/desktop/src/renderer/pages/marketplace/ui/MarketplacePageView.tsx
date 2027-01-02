@@ -40,8 +40,8 @@ export function MarketplacePageView({
 
   return (
     <div className="mx-auto w-full max-w-4xl px-6 pt-10 pb-16 sm:pt-12">
-      <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
-      <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>
+      <h1 className="text-display weight-bold">{title}</h1>
+      <p className="mt-0.5 text-body text-muted-foreground">{description}</p>
       <div className="mt-6 flex flex-wrap items-center gap-3">
         <Tabs
           value={tab}
@@ -79,7 +79,7 @@ export function MarketplacePageView({
         </InputGroup>
         {add}
       </div>
-      <div className="mt-6 space-y-8">{children}</div>
+      <div className="mt-6 flex flex-col gap-8">{children}</div>
     </div>
   );
 }
@@ -94,7 +94,7 @@ export function NothingFoundView({
   onClear(): void;
 }) {
   return (
-    <div className="rounded-lg border border-dashed">
+    <div className="rounded-control border border-dashed">
       <Empty>
         <EmptyHeader>
           <EmptyMedia variant="icon">

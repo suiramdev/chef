@@ -11,7 +11,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@chef/ui/components/sheet";
-import { Spinner } from "@chef/ui/components/spinner";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconAddImage } from "@pixilui/icons/react/add-image";
 import { IconClose } from "@pixilui/icons/react/close";
 import {
@@ -102,26 +102,26 @@ export function ProjectFormView({
       </SheetHeader>
 
       <ScrollArea className="min-h-0 min-w-0 flex-1">
-        <fieldset disabled={busy} className="min-w-0 space-y-7 px-4 pb-4">
+        <fieldset disabled={busy} className="min-w-0 flex flex-col gap-6 px-4 pb-4">
           {children}
         </fieldset>
       </ScrollArea>
 
       <SheetFooter>
         {error !== undefined && (
-          <p id="project-error" role="alert" className="text-sm leading-6 text-destructive">
+          <p id="project-error" role="alert" className="text-body leading-6 text-destructive">
             {error}
           </p>
         )}
-        <Button type="submit" disabled={submitDisabled} size="lg" className="w-full">
-          {busy && <Spinner aria-hidden="true" role={undefined} />}
+        <Button type="submit" disabled={submitDisabled} loading={busy} size="lg" className="w-full">
           {submitLabel}
         </Button>
-        {busy && (
-          <p role="status" className="text-center text-xs text-muted-foreground">
-            {progress}
-          </p>
-        )}
+        <p
+          role="status"
+          className={busy ? "text-center text-caption text-muted-foreground" : "sr-only"}
+        >
+          {busy && progress}
+        </p>
       </SheetFooter>
     </form>
   );
@@ -141,8 +141,8 @@ export function ProjectNameFieldView({
   onValueChange(value: string): void;
 }) {
   return (
-    <div className="space-y-2">
-      <label htmlFor="project-name" className="text-sm font-medium">
+    <div className="flex flex-col gap-2">
+      <label htmlFor="project-name" className="text-body weight-semibold">
         Project name
       </label>
       <Input
@@ -154,11 +154,13 @@ export function ProjectNameFieldView({
         onChange={(event) => onValueChange(event.target.value)}
         placeholder="For example, my product"
       />
-      <p id="project-folder" className="flex min-w-0 gap-1 text-xs text-muted-foreground">
+      <p id="project-folder" className="flex min-w-0 gap-1 text-caption text-muted-foreground">
         <span className="shrink-0">Clones go to</span>
-        <span dir="rtl" title={folder} className="truncate text-left font-mono">
-          <bdi>{folder}</bdi>
-        </span>
+        <WithTooltip label={<span className="break-all">{folder}</span>}>
+          <span dir="rtl" className="truncate text-left font-mono">
+            <bdi>{folder}</bdi>
+          </span>
+        </WithTooltip>
       </p>
     </div>
   );
@@ -182,14 +184,14 @@ export function ProjectImageFieldView({
   const imageInput = useRef<HTMLInputElement>(null);
 
   return (
-    <div className="space-y-2">
-      <span id="project-image-label" className="block text-sm font-medium">
+    <div className="flex flex-col gap-2">
+      <span id="project-image-label" className="block text-body weight-semibold">
         Image
       </span>
       <div className="flex items-center gap-3">
         <span
           aria-hidden="true"
-          className="grid size-10 shrink-0 place-items-center rounded-lg border bg-muted/40 [&_img]:size-6 [&_svg]:size-5"
+          className="grid size-10 shrink-0 place-items-center rounded-control border bg-muted/40 [&_img]:size-6 [&_svg]:size-5"
         >
           <ProjectIconView image={image}>{icon}</ProjectIconView>
         </span>
@@ -223,7 +225,7 @@ export function ProjectImageFieldView({
           }}
         />
       </div>
-      <p id="project-image-hint" className="text-xs text-muted-foreground">
+      <p id="project-image-hint" className="text-caption text-muted-foreground">
         Shown next to the project name. Chef crops it to a square.
       </p>
     </div>
@@ -244,22 +246,24 @@ export function ProjectRepositoriesView({
   children?: ReactNode;
 }) {
   return (
-    <section aria-labelledby="repositories-heading" className="space-y-3">
+    <section aria-labelledby="repositories-heading" className="flex flex-col gap-3">
       <div className="flex items-baseline justify-between gap-3">
-        <h3 id="repositories-heading" className="text-sm font-medium">
+        <h3 id="repositories-heading" className="text-subtitle weight-semibold">
           {title}
         </h3>
         {selected > 0 && (
-          <span className="text-xs text-muted-foreground tabular-nums">{selected} selected</span>
+          <span className="text-caption text-muted-foreground tabular-nums">
+            {selected} selected
+          </span>
         )}
       </div>
 
       {selected > 0 ? (
-        <ul aria-label="Selected repositories" className="divide-y rounded-lg border">
+        <ul aria-label="Selected repositories" className="divide-y rounded-control border">
           {children}
         </ul>
       ) : (
-        <p className="text-sm leading-6 text-muted-foreground">{hint}</p>
+        <p className="text-body leading-6 text-muted-foreground">{hint}</p>
       )}
 
       {picker}
@@ -289,24 +293,26 @@ export function SelectedRepositoryRowView({
       aria-invalid={failed || undefined}
       aria-describedby={failed ? "project-error" : undefined}
       data-failed={failed}
-      className="flex items-center gap-3 py-2 pr-1.5 pl-3 outline-none first:rounded-t-lg last:rounded-b-lg data-[failed=true]:bg-destructive/10 focus-visible:ring-3 focus-visible:ring-ring/50"
+      className="flex items-center gap-3 py-2 pr-1.5 pl-3 outline-none first:rounded-t-control last:rounded-b-control data-[failed=true]:bg-destructive/10 focus-visible:ring-3 focus-visible:ring-ring/50"
     >
       {icon}
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm">{label}</p>
-        <p dir="rtl" className="truncate text-left font-mono text-xs text-muted-foreground">
+        <p className="truncate text-body">{label}</p>
+        <p dir="rtl" className="truncate text-left font-mono text-caption text-muted-foreground">
           <bdi>{location}</bdi>
         </p>
       </div>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        aria-label={`Remove ${label}`}
-        onClick={onRemove}
-      >
-        <IconClose aria-hidden="true" />
-      </Button>
+      <WithTooltip label={`Remove ${label}`}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`Remove ${label}`}
+          onClick={onRemove}
+        >
+          <IconClose aria-hidden="true" />
+        </Button>
+      </WithTooltip>
     </li>
   );
 }

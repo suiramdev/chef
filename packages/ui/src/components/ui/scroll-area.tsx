@@ -13,10 +13,12 @@ function ScrollArea({
   children,
   viewportProps,
   focusRing = "outside",
+  fade = false,
   ...props
 }: ScrollAreaPrimitive.Root.Props & {
   viewportProps?: Omit<ScrollAreaPrimitive.Viewport.Props, "className">
   focusRing?: "outside" | "inset"
+  fade?: boolean
 }) {
   const isTouch = useTouchPrimary()
 
@@ -24,7 +26,7 @@ function ScrollArea({
     <ScrollAreaTouchContext.Provider value={isTouch}>
       <ScrollAreaPrimitive.Root
         data-slot="scroll-area"
-        className={cn("relative", className)}
+        className={cn("relative", fade && "scroll-divider", className)}
         {...props}
       >
         <ScrollAreaPrimitive.Viewport
@@ -33,6 +35,7 @@ function ScrollArea({
           className={cn(
             "size-full overscroll-contain rounded-[inherit]",
             focusRing === "inset" && "focus-visible:-outline-offset-1",
+            fade && "scroll-fade",
           )}
         >
           {children}

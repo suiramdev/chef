@@ -15,7 +15,7 @@ function SortableListDemo({ items }: { items: ReadonlyArray<string> }) {
       className="w-80"
     >
       {(id, handle, index) => (
-        <div className="flex items-center gap-2 p-3 text-sm">
+        <div className="flex items-center gap-2 p-3 text-body">
           {handle}
           <span className="text-muted-foreground tabular-nums">{index + 1}</span>
           {id}

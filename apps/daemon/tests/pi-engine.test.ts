@@ -1765,8 +1765,8 @@ describe("Pi questions and delegation", () => {
       expect(
         events.filter((event) => event.type === "message.sent" || event.type === "message.delta"),
       ).toEqual([
-        { type: "message.sent", text: "On it: checking the shelves." },
-        { type: "message.sent", text: "The shelves hold basil." },
+        { type: "message.sent", text: "On it: checking the shelves.", callId: expect.any(String) },
+        { type: "message.sent", text: "The shelves hold basil.", callId: expect.any(String) },
         { type: "message.delta", text: "Sent." },
       ]);
 
@@ -1819,7 +1819,7 @@ describe("Pi questions and delegation", () => {
       expect(ended.failure).toBeUndefined();
       expect(pi.calls).toHaveLength(1);
       expect(ended.events.filter((event) => event.type === "message.sent")).toEqual([
-        { type: "message.sent", text: "READY" },
+        { type: "message.sent", text: "READY", callId: expect.any(String) },
       ]);
 
       expect(ended.events.at(-1)).toMatchObject({ type: "turn.completed", status: "completed" });
@@ -1833,7 +1833,7 @@ describe("Pi questions and delegation", () => {
       ]);
 
       expect(refused.events.filter((event) => event.type === "message.sent")).toEqual([
-        { type: "message.sent", text: "Basil.", workDone: true },
+        { type: "message.sent", text: "Basil.", workDone: true, callId: expect.any(String) },
       ]);
 
       expect(pi.faux.getPendingResponseCount()).toBe(0);
@@ -1872,8 +1872,8 @@ describe("Pi questions and delegation", () => {
       expect(split.failure).toBeUndefined();
       expect(pi.calls).toHaveLength(1);
       expect(split.events.filter((event) => event.type === "message.sent")).toEqual([
-        { type: "message.sent", text: "Basil is in." },
-        { type: "message.sent", text: "Thyme is out." },
+        { type: "message.sent", text: "Basil is in.", callId: expect.any(String) },
+        { type: "message.sent", text: "Thyme is out.", callId: expect.any(String) },
       ]);
 
       const beside = await turn(pi.input({ messaging: true }), "Read the pantry.");
@@ -1914,7 +1914,7 @@ describe("Pi questions and delegation", () => {
 
       expect(toolResults(pi.calls[1])).toEqual(["Delivered."]);
       expect(second.events.filter((event) => event.type === "message.sent")).toEqual([
-        { type: "message.sent", text: "Still ready." },
+        { type: "message.sent", text: "Still ready.", callId: expect.any(String) },
       ]);
 
       expect(second.events.at(-1)).toMatchObject({ type: "turn.completed", status: "completed" });
@@ -1942,7 +1942,7 @@ describe("Pi questions and delegation", () => {
         });
 
         expect(events.filter((event) => event.type === "message.sent")).toEqual([
-          { type: "message.sent", text: "Back." },
+          { type: "message.sent", text: "Back.", callId: expect.any(String) },
         ]);
 
         expect(events.at(-1)).toMatchObject({ type: "turn.completed", status: "completed" });

@@ -33,7 +33,7 @@ export function StartedMissionRowView({
       >
         {name}
       </Link>
-      <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+      <span className="inline-flex shrink-0 items-center gap-1.5 text-caption text-muted-foreground">
         <MissionStatusIcon status={status} />
         {status}
       </span>

@@ -20,6 +20,7 @@ export const Every: Story = {
       <PageIconView page="mission" />
       <PageIconView page="pull-request" />
       <PageIconView page="issue" />
+      <PageIconView page="inbox" />
       <PageIconView page="drafts" />
       <PageIconView page="marketplace" />
       <PageIconView page="settings" />
@@ -28,8 +29,8 @@ export const Every: Story = {
     </div>
   ),
   play: async ({ canvasElement }) => {
-    await expect(canvasElement.querySelectorAll("svg")).toHaveLength(9);
+    await expect(canvasElement.querySelectorAll("svg")).toHaveLength(10);
   },
 };
 
-export const Agent: Story = { args: { page: "agent", avatar: "triangle-ff8a00-round" } };
+export const Agent: Story = { args: { page: "agent", avatar: "toque-fba634-crown" } };

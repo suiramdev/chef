@@ -1,4 +1,4 @@
-import { Match, Schema, Struct } from "effect";
+import { Effect, Match, Schema, Struct } from "effect";
 
 export const UUID = Schema.String.check(Schema.isGUID());
 
@@ -44,6 +44,28 @@ export const ForgeStatus = Schema.Struct({
 
 export type ForgeStatus = typeof ForgeStatus.Type;
 
+export const WorktreeSetup = Schema.Struct({
+  files: Schema.Array(Schema.NonEmptyString.check(Schema.isMaxLength(1024))).check(
+    Schema.isMaxLength(100),
+  ),
+  command: Schema.NullOr(Schema.NonEmptyString.check(Schema.isMaxLength(1024))),
+});
+
+export type WorktreeSetup = typeof WorktreeSetup.Type;
+
+export const worktreeSetupToolName = "workspace_setup";
+
+export function worktreeFileProblem(file: string): string | null {
+  const segments = file.split(/[\\/]/).filter((segment) => segment !== "" && segment !== ".");
+
+  if (/^([\\/]|[a-z]:)/i.test(file)) return `${file} must be relative to the repository.`;
+  if (segments.length === 0 || segments.includes("..")) return `${file} leaves the repository.`;
+  if (segments.some((segment) => segment.toLowerCase() === ".git"))
+    return `${file} enters .git, which Chef never copies.`;
+
+  return null;
+}
+
 export const Repository = Schema.Struct({
   id: UUID,
   name: Schema.String,
@@ -53,13 +75,14 @@ export const Repository = Schema.Struct({
   owner: Schema.NullOr(Schema.String),
   avatarUrl: Schema.NullOr(Schema.String),
   baseBranch: Schema.NullOr(Schema.String),
+  worktreeSetup: Schema.optional(WorktreeSetup),
 });
 
 export type Repository = typeof Repository.Type;
 
-export const RepositoryLocation = Repository.mapFields(Struct.omit(["id", "baseBranch"])).pipe(
-  Schema.fieldsAssign({ gitDirectory: Schema.String }),
-);
+export const RepositoryLocation = Repository.mapFields(
+  Struct.omit(["id", "baseBranch", "worktreeSetup"]),
+).pipe(Schema.fieldsAssign({ gitDirectory: Schema.String }));
 
 export type RepositoryLocation = typeof RepositoryLocation.Type;
 
@@ -138,8 +161,6 @@ export const avatarShapes = [
   "pill",
 ] as const;
 
-export type AvatarShape = (typeof avatarShapes)[number];
-
 export const avatarEyes = [
   "round",
   "lean",
@@ -151,9 +172,7 @@ export const avatarEyes = [
   "angry",
 ] as const;
 
-export type AvatarEyes = (typeof avatarEyes)[number];
-
-export const CustomAvatarId = Schema.TemplateLiteral([
+const ShapedAvatarId = Schema.TemplateLiteral([
   Schema.Literals(avatarShapes),
   "-",
   Schema.String,
@@ -161,13 +180,45 @@ export const CustomAvatarId = Schema.TemplateLiteral([
   Schema.Literals(avatarEyes),
 ]).check(Schema.isPattern(/^[a-zA-Z]+-[0-9a-f]{6}-[a-z]+$/));
 
+export const avatarAccessories = [
+  "none",
+  "crown",
+  "headphones",
+  "glasses",
+  "antennae",
+  "orbit",
+  "cap",
+  "pencil",
+  "bolt",
+  "beret",
+  "friedEgg",
+  "flower",
+  "sprout",
+  "catEars",
+  "stem",
+  "scarf",
+  "bearEars",
+  "bow",
+  "leaf",
+  "flame",
+] as const;
+
+export type AvatarAccessory = (typeof avatarAccessories)[number];
+
+export const CustomAvatarId = Schema.TemplateLiteral([
+  "toque-",
+  Schema.String,
+  "-",
+  Schema.Literals(avatarAccessories),
+]).check(Schema.isPattern(/^toque-[0-9a-f]{6}-[a-zA-Z]+$/));
+
 export type CustomAvatarId = typeof CustomAvatarId.Type;
 
-export const AgentAvatarId = Schema.Union([AvatarPresetId, CustomAvatarId]);
+export const AgentAvatarId = Schema.Union([AvatarPresetId, ShapedAvatarId, CustomAvatarId]);
 
 export type AgentAvatarId = typeof AgentAvatarId.Type;
 
-export const piAvatar = "chef" satisfies AvatarPresetId;
+const piAvatar = "chef" satisfies AvatarPresetId;
 
 const botPresetIds = avatarPresetIds.filter((id) => id !== piAvatar);
 
@@ -354,10 +405,153 @@ export type AgentAccountSettings = typeof AgentAccountSettings.Type;
 
 export const rephraseInstructionsLimit = 4000;
 
+export const SpeechLanguage = Schema.Literals([
+  "af",
+  "am",
+  "ar",
+  "as",
+  "az",
+  "ba",
+  "be",
+  "bg",
+  "bn",
+  "bs",
+  "cs",
+  "da",
+  "de",
+  "el",
+  "en",
+  "es",
+  "et",
+  "fa",
+  "fi",
+  "fil",
+  "fr",
+  "gu",
+  "he",
+  "hi",
+  "hr",
+  "hu",
+  "hy",
+  "id",
+  "is",
+  "it",
+  "ja",
+  "ka",
+  "kk",
+  "km",
+  "kn",
+  "ko",
+  "ku",
+  "ky",
+  "lo",
+  "lt",
+  "lv",
+  "mk",
+  "ml",
+  "mn",
+  "mr",
+  "ms",
+  "mt",
+  "my",
+  "nl",
+  "no",
+  "or",
+  "pa",
+  "pl",
+  "pt",
+  "ro",
+  "ru",
+  "si",
+  "sk",
+  "sl",
+  "sq",
+  "sr",
+  "sv",
+  "ta",
+  "te",
+  "tg",
+  "th",
+  "tk",
+  "tr",
+  "tt",
+  "uk",
+  "ur",
+  "uz",
+  "vi",
+  "yue",
+  "zh",
+]);
+
+export type SpeechLanguage = typeof SpeechLanguage.Type;
+
+export const HuggingFaceModelId = Schema.TemplateLiteral([
+  "hf:",
+  Schema.String,
+  "/",
+  Schema.String,
+]).check(Schema.isPattern(/^hf:[\w-][\w.-]{0,95}\/[\w-][\w.-]{0,95}$/));
+
+export type HuggingFaceModelId = typeof HuggingFaceModelId.Type;
+
+export const ListeningModelId = Schema.Union([
+  Schema.Literals(["tinyasr", "parakeet-tdt-v3", "nemotron-streaming", "sense-voice", "qwen3-asr"]),
+  HuggingFaceModelId,
+]);
+
+export type ListeningModelId = typeof ListeningModelId.Type;
+
+export const SpeakingModelId = Schema.Union([
+  Schema.Literals(["supertonic-3", "melo-zh-en"]),
+  HuggingFaceModelId,
+]);
+
+export type SpeakingModelId = typeof SpeakingModelId.Type;
+
+export const localVoiceLimit = 1000;
+
+const SpeechServerField = Schema.String.check(Schema.isMaxLength(200));
+
+export const SpeechSettings = Schema.Struct({
+  engine: Schema.Literals(["local", "server"]),
+  language: Schema.NullOr(SpeechLanguage),
+  spokenLanguages: Schema.Array(SpeechLanguage).check(Schema.isMinLength(1)),
+  listeningModel: ListeningModelId,
+  speakingModel: SpeakingModelId,
+  voice: Schema.Int.check(
+    Schema.isGreaterThanOrEqualTo(0),
+    Schema.isLessThanOrEqualTo(localVoiceLimit - 1),
+  ),
+  server: Schema.Struct({
+    url: Schema.String.check(Schema.isMaxLength(2048)),
+    transcriptionModel: SpeechServerField,
+    speechModel: SpeechServerField,
+    voice: SpeechServerField,
+  }),
+});
+
+export type SpeechSettings = typeof SpeechSettings.Type;
+
+export const defaultSpeechSettings: SpeechSettings = {
+  engine: "local",
+  language: null,
+  spokenLanguages: ["en"],
+  listeningModel: "tinyasr",
+  speakingModel: "supertonic-3",
+  voice: 0,
+  server: {
+    url: "",
+    transcriptionModel: "gpt-4o-mini-transcribe",
+    speechModel: "gpt-4o-mini-tts",
+    voice: "alloy",
+  },
+};
+
 export const RephraseSettings = Schema.Struct({
   enabled: Schema.Boolean,
   model: Schema.NullOr(ModelId),
   effort: Schema.NullOr(EffortLevel),
+  automatic: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   includeImages: Schema.Boolean,
   instructions: Schema.String.check(Schema.isMaxLength(rephraseInstructionsLimit)),
 });
@@ -368,6 +562,7 @@ export const defaultRephraseSettings: RephraseSettings = {
   enabled: true,
   model: null,
   effort: null,
+  automatic: false,
   includeImages: true,
   instructions: "",
 };
@@ -389,6 +584,9 @@ export const ThreadSettings = Schema.Struct({
   suggestPrompts: Schema.optional(Schema.Boolean),
   compactionWindow: Schema.optional(CompactionWindow),
   backgroundCompaction: Schema.optional(Schema.Boolean),
+  menuBarItem: Schema.optional(Schema.Boolean),
+  keepAwake: Schema.optional(Schema.Boolean),
+  keepAwakeOnBattery: Schema.optional(Schema.Boolean),
 });
 
 export type ThreadSettings = typeof ThreadSettings.Type;
@@ -418,12 +616,24 @@ export function threadSuggestPrompts(settings: ThreadSettings): boolean {
   return settings.suggestPrompts ?? true;
 }
 
+export function showsMenuBarItem(settings: ThreadSettings): boolean {
+  return settings.menuBarItem ?? true;
+}
+
 export function threadCompactionWindow(settings: ThreadSettings): CompactionWindow {
   return settings.compactionWindow ?? "400k";
 }
 
 export function threadBackgroundCompaction(settings: ThreadSettings): boolean {
   return settings.backgroundCompaction ?? false;
+}
+
+export function threadKeepAwake(settings: ThreadSettings): boolean {
+  return settings.keepAwake ?? false;
+}
+
+export function threadKeepAwakeOnBattery(settings: ThreadSettings): boolean {
+  return settings.keepAwakeOnBattery ?? false;
 }
 
 // SAFETY: an interface is an OpenUI Lang program the agent showed through Chef's show_ui tool; the daemon validates it and enforces these limits before it reaches a thread.
@@ -569,13 +779,59 @@ export const ProviderAccountName = Schema.String.check(
   Schema.isMaxLength(64),
 );
 
+export const ProviderLimitStatus = Schema.Literals(["allowed", "warning", "reached"]);
+
+export type ProviderLimitStatus = typeof ProviderLimitStatus.Type;
+
 export const ProviderUsageWindow = Schema.Struct({
   label: Schema.String,
-  usedPercent: Schema.Number,
+  usedPercent: Schema.NullOr(Schema.Number),
   resetsAt: Schema.NullOr(Schema.Number),
+  status: Schema.optional(ProviderLimitStatus),
+  modelFamily: Schema.optional(Schema.String),
 });
 
 export type ProviderUsageWindow = typeof ProviderUsageWindow.Type;
+
+const limitWarningPercent = 80;
+
+export function limitStatus({ status, usedPercent }: ProviderUsageWindow): ProviderLimitStatus {
+  if (status) return status;
+  if (usedPercent === null || usedPercent < limitWarningPercent) return "allowed";
+
+  return usedPercent >= 100 ? "reached" : "warning";
+}
+
+export function currentWindows(
+  windows: ReadonlyArray<ProviderUsageWindow>,
+  now: number,
+): ReadonlyArray<ProviderUsageWindow> {
+  return windows.flatMap((window) => {
+    if (window.resetsAt === null || window.resetsAt > now) return [window];
+    if (window.usedPercent === null) return [];
+
+    return [{ ...window, usedPercent: 0, resetsAt: null, status: undefined }];
+  });
+}
+
+export function pressingWindow(
+  windows: ReadonlyArray<ProviderUsageWindow>,
+  modelId: string,
+): ProviderUsageWindow | undefined {
+  const own = windows.filter(
+    ({ modelFamily }) => modelFamily === undefined || modelId.toLowerCase().includes(modelFamily),
+  );
+
+  const latest = (status: ProviderLimitStatus) =>
+    own
+      .filter((window) => limitStatus(window) === status)
+      .reduce<ProviderUsageWindow | undefined>(
+        (last, window) => (last && (last.resetsAt ?? 0) >= (window.resetsAt ?? 0) ? last : window),
+        undefined,
+      );
+
+  return latest("reached") ?? latest("warning");
+}
 
 export const ProviderUsage = Schema.Struct({
   windows: Schema.Array(ProviderUsageWindow),
@@ -609,6 +865,7 @@ export const AgentAccountProvider = Schema.Struct({
   source: Schema.NullOr(Schema.String),
   signedIn: Schema.Boolean,
   accounts: Schema.optional(Schema.Array(ProviderAccount)),
+  usage: Schema.optional(Schema.NullOr(ProviderUsage)),
 });
 
 export type AgentAccountProvider = typeof AgentAccountProvider.Type;
@@ -1186,6 +1443,244 @@ export const ForgeItemAction = Schema.Union([
 
 export type ForgeItemAction = typeof ForgeItemAction.Type;
 
+export const aiFindingLimit = 30;
+export const aiReviewNoteLimit = 2000;
+export const aiFindingReasonLimit = 1000;
+
+const aiReviewText = (limit: number) =>
+  Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(limit));
+
+export const AiFindingSeverity = Schema.Literals(["blocker", "major", "minor"]);
+
+export type AiFindingSeverity = typeof AiFindingSeverity.Type;
+
+export const AiReviewVerdict = Schema.Literals(["no-findings", "findings"]);
+
+export type AiReviewVerdict = typeof AiReviewVerdict.Type;
+
+export const AiFindingEvidence = Schema.Struct({
+  command: aiReviewText(2000),
+  output: aiReviewText(8000),
+});
+
+export type AiFindingEvidence = typeof AiFindingEvidence.Type;
+
+const aiFindingFields = {
+  severity: AiFindingSeverity,
+  path: aiReviewText(1024),
+  startLine: Schema.Int.check(Schema.isGreaterThan(0)),
+  endLine: Schema.Int.check(Schema.isGreaterThan(0)),
+  title: aiReviewText(200),
+  problem: aiReviewText(4000),
+  suggestion: aiReviewText(4000),
+  rule: Schema.NullOr(aiReviewText(1000)),
+  evidence: Schema.NullOr(AiFindingEvidence),
+  unverifiedReason: Schema.NullOr(aiReviewText(aiFindingReasonLimit)),
+};
+
+export const AiFindingReport = Schema.Struct({
+  ...aiFindingFields,
+  state: Schema.Literals(["confirmed", "unverified"]),
+  previousId: Schema.NullOr(Schema.String),
+}).check(
+  Schema.makeFilter((finding) =>
+    finding.endLine < finding.startLine
+      ? "endLine must not come before startLine"
+      : finding.state === "confirmed" && finding.evidence === null
+        ? "a confirmed finding needs evidence: the command you ran and its output"
+        : finding.state === "unverified" && finding.unverifiedReason === null
+          ? "an unverified finding needs unverifiedReason: why you couldn't check it"
+          : undefined,
+  ),
+);
+
+export type AiFindingReport = typeof AiFindingReport.Type;
+
+export const AiReviewReport = Schema.Struct({
+  verdict: AiReviewVerdict,
+  summary: aiReviewText(4000),
+  findings: Schema.Array(AiFindingReport).check(Schema.isMaxLength(aiFindingLimit)),
+}).check(
+  Schema.makeFilter((report) =>
+    (report.verdict === "findings") === report.findings.length > 0
+      ? undefined
+      : 'verdict must be "findings" when findings has items and "no-findings" when it is empty',
+  ),
+);
+
+export type AiReviewReport = typeof AiReviewReport.Type;
+
+export const AiFindingState = Schema.Literals(["confirmed", "unverified", "dismissed", "resolved"]);
+
+export type AiFindingState = typeof AiFindingState.Type;
+
+export const AiFinding = Schema.Struct({
+  id: UUID,
+  ...aiFindingFields,
+  state: AiFindingState,
+  dismissedReason: Schema.NullOr(Schema.String),
+  publishedAt: Schema.NullOr(Schema.String),
+  missionId: Schema.NullOr(MissionId),
+  resolvedIn: Schema.NullOr(Schema.String),
+});
+
+export type AiFinding = typeof AiFinding.Type;
+
+export const AiReviewStatus = Schema.Literals(["running", "completed", "failed", "stopped"]);
+
+export type AiReviewStatus = typeof AiReviewStatus.Type;
+
+export const ChosenModel = Schema.Struct({
+  agentAccountId: Schema.String,
+  model: Schema.NullOr(Schema.String),
+  effort: Schema.NullOr(EffortLevel),
+});
+
+export type ChosenModel = typeof ChosenModel.Type;
+
+export const AiReview = Schema.Struct({
+  id: UUID,
+  item: ForgeItemTarget,
+  agent: Schema.Struct({ id: Schema.NullOr(BotId), name: Schema.String }),
+  note: Schema.String,
+  headCommit: Schema.String,
+  runsCommands: Schema.Boolean,
+  status: AiReviewStatus,
+  message: Schema.NullOr(Schema.String),
+  createdAt: Schema.String,
+  endedAt: Schema.NullOr(Schema.String),
+  activity: Schema.NullOr(Schema.String),
+  approval: Schema.NullOr(
+    Schema.Struct({
+      id: Schema.String,
+      toolName: Schema.String,
+      detail: Schema.String,
+      reason: Schema.NullOr(Schema.String),
+    }),
+  ),
+  result: Schema.NullOr(Schema.Struct({ verdict: AiReviewVerdict, summary: Schema.String })),
+  findings: Schema.Array(AiFinding),
+});
+
+export type AiReview = typeof AiReview.Type;
+
+export const guideSectionLimit = 16;
+export const guideQuestionLimit = 2000;
+
+export const GuideDiagramChange = Schema.Literals(["none", "added", "changed", "removed"]);
+
+export type GuideDiagramChange = typeof GuideDiagramChange.Type;
+
+const guideBoxFields = {
+  label: aiReviewText(60),
+  detail: Schema.NullOr(aiReviewText(100)),
+};
+
+const GuideBox = Schema.Struct(guideBoxFields);
+
+export const GuideDiagram = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("flow"),
+    title: aiReviewText(100),
+    nodes: Schema.Array(
+      Schema.Struct({ id: aiReviewText(40), ...guideBoxFields, change: GuideDiagramChange }),
+    ).check(Schema.isMinLength(2), Schema.isMaxLength(12)),
+    edges: Schema.Array(
+      Schema.Struct({
+        from: Schema.String,
+        to: Schema.String,
+        label: Schema.NullOr(aiReviewText(40)),
+      }),
+    ).check(Schema.isMinLength(1), Schema.isMaxLength(16)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("sequence"),
+    title: aiReviewText(100),
+    actors: Schema.Array(aiReviewText(40)).check(Schema.isMinLength(2), Schema.isMaxLength(6)),
+    messages: Schema.Array(
+      Schema.Struct({
+        from: Schema.String,
+        to: Schema.String,
+        text: aiReviewText(80),
+        change: GuideDiagramChange,
+      }),
+    ).check(Schema.isMinLength(1), Schema.isMaxLength(12)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("comparison"),
+    title: aiReviewText(100),
+    before: Schema.Array(GuideBox).check(Schema.isMinLength(1), Schema.isMaxLength(5)),
+    after: Schema.Array(GuideBox).check(Schema.isMinLength(1), Schema.isMaxLength(5)),
+  }),
+]).check(
+  Schema.makeFilter((diagram) => {
+    if (diagram.type === "comparison") return undefined;
+    const names = diagram.type === "flow" ? diagram.nodes.map(({ id }) => id) : diagram.actors;
+    const links = diagram.type === "flow" ? diagram.edges : diagram.messages;
+
+    if (new Set(names).size !== names.length)
+      return diagram.type === "flow" ? "each node needs its own id" : "each actor must be unique";
+
+    return links.every(({ from, to }) => names.includes(from) && names.includes(to))
+      ? undefined
+      : diagram.type === "flow"
+        ? "from and to must be the id of a node"
+        : "from and to must be one of the actors";
+  }),
+);
+
+export type GuideDiagram = typeof GuideDiagram.Type;
+
+export const GuideChange = Schema.Struct({
+  path: Schema.String,
+  originalPath: Schema.NullOr(Schema.String),
+  status: ForgeItemFile.fields.status,
+  patch: Schema.String,
+});
+
+export type GuideChange = typeof GuideChange.Type;
+
+export const GuideQuestion = Schema.Struct({
+  id: UUID,
+  text: Schema.String,
+  answer: Schema.NullOr(Schema.String),
+  error: Schema.NullOr(Schema.String),
+});
+
+export type GuideQuestion = typeof GuideQuestion.Type;
+
+export const GuideSection = Schema.Struct({
+  id: UUID,
+  title: Schema.String,
+  content: Schema.NullOr(
+    Schema.Struct({
+      text: Schema.String,
+      diagram: Schema.NullOr(GuideDiagram),
+      changes: Schema.Array(GuideChange),
+    }),
+  ),
+  questions: Schema.Array(GuideQuestion),
+});
+
+export type GuideSection = typeof GuideSection.Type;
+
+export const ReadingGuide = Schema.Struct({
+  id: UUID,
+  item: ForgeItemTarget,
+  writer: ChosenModel,
+  headCommit: Schema.String,
+  status: AiReviewStatus,
+  message: Schema.NullOr(Schema.String),
+  createdAt: Schema.String,
+  writtenAt: Schema.NullOr(Schema.String),
+  sections: Schema.Array(GuideSection),
+  unexplained: Schema.Array(
+    Schema.Struct({ path: Schema.String, additions: Schema.Int, deletions: Schema.Int }),
+  ),
+});
+
+export type ReadingGuide = typeof ReadingGuide.Type;
+
 export const ChangedFile = Schema.Struct({
   path: Schema.NonEmptyString,
   originalPath: Schema.NullOr(Schema.NonEmptyString),
@@ -1355,6 +1850,7 @@ export const MissionActivity = Schema.Struct({
   missionId: MissionId,
   threadId: ThreadId,
   status: Schema.Literals(["preparing", "running", "awaiting-approval"]),
+  startedAt: Schema.optional(Schema.String),
 });
 
 export type MissionActivity = typeof MissionActivity.Type;
@@ -1363,6 +1859,7 @@ export const AgentChatActivity = Schema.Struct({
   botId: BotId,
   threadId: ThreadId,
   status: MissionActivity.fields.status,
+  startedAt: MissionActivity.fields.startedAt,
 });
 
 export type AgentChatActivity = typeof AgentChatActivity.Type;
@@ -1521,6 +2018,8 @@ export const GenerationKind = Schema.Literals([
   "commit-message",
   "cook-assistant",
   "prompt-suggestion",
+  "ai-review",
+  "reading-guide",
 ]);
 
 export type GenerationKind = typeof GenerationKind.Type;
@@ -1885,6 +2384,25 @@ export const MissionReport = Schema.Struct({
 
 export type MissionReport = typeof MissionReport.Type;
 
+export const ReactionEmoji = Schema.String.check(
+  Schema.isPattern(/^[^\s\w]+$/),
+  Schema.isMaxLength(16),
+);
+
+export type ReactionEmoji = typeof ReactionEmoji.Type;
+
+export const MessageReaction = Schema.Struct({ messageId: UUID, emoji: ReactionEmoji });
+
+export type MessageReaction = typeof MessageReaction.Type;
+
+export const heardTextLimit = 600;
+
+export const SpokenMessage = Schema.Struct({
+  heard: Schema.NullOr(Schema.String.check(Schema.isMaxLength(heardTextLimit))),
+});
+
+export type SpokenMessage = typeof SpokenMessage.Type;
+
 export const MessageContext = Schema.Struct({
   mentions: Schema.Array(PromptMention).check(Schema.isMaxLength(mentionCountLimit)),
   attachments: Schema.Array(MessageAttachment).check(Schema.isMaxLength(attachmentCountLimit)),
@@ -1894,20 +2412,26 @@ export const MessageContext = Schema.Struct({
   pullRequests: Schema.optional(
     Schema.Array(PullRequestWakeUp).check(Schema.isMaxLength(pullRequestWakeUpBatch)),
   ),
+  reaction: Schema.optional(MessageReaction),
+  spoken: Schema.optional(SpokenMessage),
 });
 
 export type MessageContext = typeof MessageContext.Type;
 
 export function messageContext(
-  requested: Pick<MessageContext, "mentions" | "reports" | "pullRequests">,
+  requested: Omit<MessageContext, "attachments">,
   attachments: MessageContext["attachments"],
 ): MessageContext {
-  const context = { mentions: requested.mentions, attachments };
-  const reported = requested.reports?.length ? { ...context, reports: requested.reports } : context;
+  const { mentions, reports, pullRequests, reaction, spoken } = requested;
 
-  return requested.pullRequests?.length
-    ? { ...reported, pullRequests: requested.pullRequests }
-    : reported;
+  return {
+    mentions,
+    attachments,
+    ...(reaction ? { reaction } : undefined),
+    ...(spoken ? { spoken } : undefined),
+    ...(reports?.length ? { reports } : undefined),
+    ...(pullRequests?.length ? { pullRequests } : undefined),
+  };
 }
 
 export const HeldMessage = Schema.Struct({
@@ -2125,6 +2649,13 @@ export type AgentChangeKind = typeof AgentChangeKind.Type;
 
 export const agentRuleLimit = 300;
 
+export const proposeRuleToolName = "propose_rule";
+
+export const AgentRuleText = Schema.String.check(
+  Schema.isPattern(/\S/),
+  Schema.isMaxLength(agentRuleLimit),
+);
+
 export const agentChangeSummaryLimit = 300;
 
 export const agentMemoryFileLimit = 64 * 1024;
@@ -2286,6 +2817,25 @@ export function messageAuthor(event: {
   );
 }
 
+export const MessageMatchPart = Schema.Struct({ text: Schema.String, match: Schema.Boolean });
+
+export type MessageMatchPart = typeof MessageMatchPart.Type;
+
+export const MessageMatch = Schema.Struct({
+  messageId: UUID,
+  missionId: Schema.NullOr(MissionId),
+  botId: Schema.NullOr(BotId),
+  name: Schema.String,
+  projectName: Schema.NullOr(Schema.String),
+  archived: Schema.Boolean,
+  author: Author,
+  createdAt: Schema.String,
+  excerpt: Schema.Array(MessageMatchPart),
+  score: Schema.Number,
+});
+
+export type MessageMatch = typeof MessageMatch.Type;
+
 export const ThreadEvent = Schema.Union([
   Schema.Struct({
     ...ThreadIdentity,
@@ -2328,6 +2878,7 @@ export const ThreadEvent = Schema.Union([
     ...ThreadIdentity,
     type: Schema.Literal("message-end"),
     messageId: UUID,
+    workDone: Schema.optional(Schema.Boolean),
     images: Schema.optional(
       Schema.Array(MessageImage).check(Schema.isMaxLength(attachmentCountLimit)),
     ),
@@ -2438,12 +2989,29 @@ export const ThreadEvent = Schema.Union([
     ...ThreadIdentity,
     type: Schema.Literal("agent-learned"),
     changeId: UUID,
+    proposalId: Schema.optional(UUID),
     ...AgentChangeLine,
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("rule-proposed"),
+    proposalId: UUID,
+    rule: AgentRuleText,
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("rule-refused"),
+    proposalId: UUID,
   }),
   Schema.Struct({
     ...ThreadIdentity,
     type: Schema.Literal("agent-change-undone"),
     changeId: UUID,
+  }),
+  Schema.Struct({
+    ...ThreadIdentity,
+    type: Schema.Literal("reaction-removed"),
+    ...MessageReaction.fields,
   }),
   Schema.Struct({
     ...ThreadIdentity,
@@ -2467,6 +3035,23 @@ export function withoutRewoundRuns(events: ReadonlyArray<ThreadEvent>): Readonly
   return rewound.size === 0
     ? events
     : events.filter((event) => event.type !== "thread-rewound" && !rewound.has(event.runId));
+}
+
+const reactionKey = ({ messageId, emoji }: MessageReaction) => `${messageId}:${emoji}`;
+
+export function reactionRun(
+  events: ReadonlyArray<ThreadEvent>,
+  reaction: MessageReaction,
+): string | null {
+  const wanted = reactionKey(reaction);
+  let runId: string | null = null;
+
+  for (const event of withoutRewoundRuns(events))
+    if (event.type === "message-start" && event.context?.reaction) {
+      if (reactionKey(event.context.reaction) === wanted) runId = event.runId;
+    } else if (event.type === "reaction-removed" && reactionKey(event) === wanted) runId = null;
+
+  return runId;
 }
 
 export const TerminalSession = Schema.Struct({

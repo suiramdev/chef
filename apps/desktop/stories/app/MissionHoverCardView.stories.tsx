@@ -18,7 +18,7 @@ const meta = {
   subcomponents: { WorkspaceRowView, PullRequestStateView },
   decorators: [
     (Story) => (
-      <div className="w-72 text-sm">
+      <div className="w-72 text-body">
         <Story />
       </div>
     ),
@@ -37,7 +37,7 @@ export const Working: Story = {
     state: "busy",
     elapsed: "now",
     ownerName: "Dev",
-    ownerAvatar: "triangle-ff8a00-round",
+    ownerAvatar: "toque-fba634-crown",
     children: (
       <>
         <li>

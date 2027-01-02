@@ -522,6 +522,7 @@ const migrated = (filename: string) =>
       enabled: true,
       model: null,
       effort: null,
+      automatic: false,
       includeImages: true,
       instructions: "Keep it short.",
     });

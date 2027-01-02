@@ -12,7 +12,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@chef/ui/components/empty";
-import { Spinner } from "@chef/ui/components/spinner";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconArchive } from "@pixilui/icons/react/archive";
 import { useId, type ReactNode } from "react";
 
@@ -45,9 +45,9 @@ export function ArchivedTime({ date }: { date: string }) {
   const archived = new Date(date);
 
   return (
-    <time dateTime={date} title={absoluteDate.format(archived)}>
-      {relative(archived)}
-    </time>
+    <WithTooltip label={absoluteDate.format(archived)}>
+      <time dateTime={date}>{relative(archived)}</time>
+    </WithTooltip>
   );
 }
 
@@ -67,7 +67,7 @@ export function ArchivedMissionsView({
       action={prune}
     >
       {children ? (
-        <div className="space-y-3">
+        <div className="flex flex-col gap-3">
           {selectionBar}
           <SettingsCard render={<ul aria-label="Archived missions" />}>{children}</SettingsCard>
         </div>
@@ -109,7 +109,7 @@ export function SelectionBarView({
 
   return (
     <div className="flex min-h-8 flex-wrap items-center gap-3 px-4">
-      <label htmlFor={id} className="flex items-center gap-3 text-sm">
+      <label htmlFor={id} className="flex items-center gap-3 text-body">
         <Checkbox
           id={id}
           checked={selected === total}
@@ -121,7 +121,7 @@ export function SelectionBarView({
       </label>
       {selected > 0 && (
         <>
-          <span className="flex-1 text-sm text-muted-foreground" aria-live="polite">
+          <span className="flex-1 text-body text-muted-foreground" aria-live="polite">
             {selected} selected
           </span>
           <div className="flex items-center gap-2">
@@ -207,10 +207,11 @@ export function ArchivedMissionRowView({
               variant="outline"
               size="sm"
               disabled={disabled}
+              loading={restoring}
               aria-label={`Restore ${name}`}
               onClick={() => onRestore()}
             >
-              {restoring && <Spinner />}Restore
+              Restore
             </Button>
             <Button
               type="button"

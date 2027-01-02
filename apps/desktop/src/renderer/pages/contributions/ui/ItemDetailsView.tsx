@@ -3,7 +3,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@chef/ui/components/collapsible";
-import { Spinner } from "@chef/ui/components/spinner";
+import { Speck } from "@chef/ui/components/speck";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
 import { IconCheck } from "@pixilui/icons/react/check";
@@ -40,9 +40,9 @@ export function ReviewerView({
   const { label, color } = reviewerStates[state];
 
   return (
-    <li className="flex min-w-0 items-center justify-between gap-2 text-sm">
+    <li className="flex min-w-0 items-center justify-between gap-2 text-body">
       <Person name={name} viewer={viewer} you />
-      <span className={`inline-flex shrink-0 items-center gap-1 text-xs ${color}`}>
+      <span className={`inline-flex shrink-0 items-center gap-1 text-caption ${color}`}>
         {state === "approved" && <IconCheck aria-hidden="true" className="size-3.5" />}
         {label}
       </span>
@@ -54,7 +54,7 @@ export function MissionsView({ count, children }: { count: number; children?: Re
   return (
     <DetailSection title={count === 1 ? "Mission" : "Missions"}>
       {count === 0 ? (
-        <p className="text-sm text-muted-foreground">No agent is on this yet</p>
+        <p className="text-body text-muted-foreground">No agent is on this yet</p>
       ) : (
         <ul className="-mx-2 flex flex-col">{children}</ul>
       )}
@@ -82,13 +82,13 @@ export function MissionLinkView({
       <Link
         to="/missions/$missionId"
         params={{ missionId }}
-        className="flex min-w-0 items-center gap-3 rounded-lg px-2 py-1.5 outline-none hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring"
+        className="flex min-w-0 items-center gap-3 rounded-control px-2 py-1.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring"
       >
         {agentIcon ?? <IconGitFork aria-hidden="true" className="size-5 shrink-0" />}
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-sm font-medium">{name}</span>
-          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            {working && <Spinner role={undefined} aria-hidden className="size-3" />}
+          <span className="truncate text-body weight-semibold">{name}</span>
+          <span className="flex items-center gap-1.5 text-caption text-muted-foreground">
+            {working && <Speck state="busy" className="size-3" />}
             {status}
           </span>
           {badges}
@@ -113,7 +113,7 @@ export function LinkedView({
       {children ? (
         <ul className="-mx-2 flex flex-col">{children}</ul>
       ) : (
-        <p className="text-sm text-muted-foreground">{empty}</p>
+        <p className="text-body text-muted-foreground">{empty}</p>
       )}
     </DetailSection>
   );
@@ -139,7 +139,7 @@ export function LinkedItemView({
       <Link
         to="/contributions/$itemId"
         params={{ itemId }}
-        className="flex min-w-0 items-start gap-2 rounded-lg px-2 py-1.5 text-sm outline-none hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring"
+        className="flex min-w-0 items-start gap-2 rounded-control px-2 py-1.5 text-body hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring"
       >
         <ItemStateIcon kind={kind} state={state} draft={draft} className="mt-0.5 size-4" />
         <span className="min-w-0 wrap-break-word">
@@ -199,18 +199,18 @@ export function ItemDetailsView({
     <Collapsible
       open={!collapsible || expanded}
       onOpenChange={onExpandedChange}
-      render={<div className={collapsible ? "min-w-0 rounded-xl border px-4" : "min-w-0"} />}
+      render={<div className={collapsible ? "min-w-0 rounded-container border px-4" : "min-w-0"} />}
     >
       {collapsible && (
         <CollapsibleTrigger
           render={
             <button
               type="button"
-              className="flex w-full min-w-0 cursor-pointer items-center gap-2 py-3 text-start text-sm outline-none focus-visible:outline-2 focus-visible:outline-ring"
+              className="flex w-full min-w-0 cursor-pointer items-center gap-2 py-3 text-start text-body focus-visible:outline-2 focus-visible:outline-ring"
             />
           }
         >
-          <span className="font-medium">Details</span>
+          <span className="weight-semibold">Details</span>
           <span className="min-w-0 flex-1 truncate text-muted-foreground">{summary}</span>
           <IconDisclosure aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         </CollapsibleTrigger>

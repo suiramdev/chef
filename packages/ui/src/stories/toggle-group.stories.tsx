@@ -32,7 +32,7 @@ function TextAlignment(args: ToggleGroupArgs) {
           <IconAlignJustify />
         </ToggleGroupItem>
       </ToggleGroup>
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-body text-muted-foreground">
         Alignment: {value[0] ?? "none"}
       </p>
     </div>
@@ -66,14 +66,14 @@ function TextFormatting(args: ToggleGroupArgs) {
       </ToggleGroup>
       <p
         className={[
-          value.includes("bold") ? "font-bold" : "",
+          value.includes("bold") ? "weight-bold" : "",
           value.includes("italic") ? "italic" : "",
           value.includes("underline") ? "underline" : "",
         ].join(" ")}
       >
         A preview of your text.
       </p>
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-body text-muted-foreground">
         Formatting: {value.length > 0 ? value.join(", ") : "none"}
       </p>
     </div>

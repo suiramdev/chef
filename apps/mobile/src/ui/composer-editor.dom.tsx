@@ -35,6 +35,7 @@ export default function ComposerEditorDom({
   pictures,
   forgeItems,
   placeholder,
+  suggestion,
   open,
   dark,
   disabled,
@@ -51,6 +52,7 @@ export default function ComposerEditorDom({
   readonly pictures: Readonly<Record<string, string>>;
   readonly forgeItems: Readonly<Record<string, ForgeItemIconProps["item"]>>;
   readonly placeholder: string;
+  readonly suggestion: string | null;
   readonly open: boolean;
   readonly dark: boolean;
   readonly disabled: boolean;
@@ -128,11 +130,25 @@ export default function ComposerEditorDom({
         }
         renderMentionIcon={picture}
         placeholder={placeholder}
+        suggestion={suggestion ?? undefined}
+        suggestionKey="Space"
         disabled={disabled}
         busy={wave === "working"}
         autoFocus={autoFocus}
         aria-label="Prompt"
       />
+      {suggestion ? (
+        <button
+          type="button"
+          className="sr-only"
+          onClick={() => {
+            editor.current?.focus();
+            editor.current?.setValue({ text: suggestion, mentions: [] });
+          }}
+        >
+          Use suggested message
+        </button>
+      ) : null}
     </ComposerEditorDomView>
   );
 }

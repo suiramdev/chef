@@ -21,7 +21,7 @@ const meta = {
     agentId: "dev",
     name: "Dev",
     title: "Software engineer",
-    avatar: "triangle-ff8a00-round",
+    avatar: "toque-fba634-crown",
     mood: "idle",
     current: false,
     selected: false,

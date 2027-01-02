@@ -1,5 +1,3 @@
-import { piAvatar } from "@chef/domain";
-
 import { botAvatarById } from "../ui/agent-avatar";
 import { liveData } from "./live-data";
 import { PluginAgentAvatarView } from "./PluginAgentAvatarView";
@@ -14,10 +12,12 @@ export function PluginAgentAvatar({
 }) {
   const agents = liveData.useSnapshots().flatMap(({ bots }) => bots);
 
+  if (agentId === null) return null;
+
   return (
     <PluginAgentAvatarView
       {...props}
-      avatar={agentId === null ? piAvatar : botAvatarById(agents, agentId)}
+      avatar={botAvatarById(agents, agentId)}
       className={className}
     />
   );

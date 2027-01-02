@@ -1,6 +1,6 @@
 import type { Server } from "node:http";
 
-import { requestPayloadLimit, Response, type Push } from "@chef/protocol";
+import { requestPayloadLimit, Response, type Push, type Snapshot } from "@chef/protocol";
 import { Schema } from "effect";
 import { WebSocketServer, type WebSocket } from "ws";
 
@@ -8,7 +8,10 @@ import { pushAllowed, type ConnectionAccess } from "../remote/access";
 
 const slowClientBacklog = 8 * 1024 * 1024;
 
-export function openConnections(server: Server) {
+export function openConnections(
+  server: Server,
+  shared: (snapshot: Snapshot) => void = () => undefined,
+) {
   const sockets = new WebSocketServer({ noServer: true, maxPayload: requestPayloadLimit });
   const access = new WeakMap<WebSocket, ConnectionAccess>();
 
@@ -99,6 +102,8 @@ export function openConnections(server: Server) {
   };
 
   const broadcast = (push: Push) => {
+    if (push.type === "snapshot-changed") shared(push.snapshot);
+
     const message = JSON.stringify(Schema.encodeSync(Response)(push));
 
     for (const client of sockets.clients) {

@@ -96,6 +96,8 @@
   --radius-2xl: 1rem;
   --radius-3xl: 1.5rem;
   --radius-4xl: 2rem;
+  --radius-control: var(--shape-input-radius, 0.5rem);
+  --radius-container: var(--shape-container-radius, 0.75rem);
 }
 
 :root {
@@ -322,6 +324,17 @@
   html {
     @apply font-sans font-normal antialiased;
   }
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
   ::selection {
     background-color: color-mix(in oklab, var(--fluid-accent) 25%, transparent);
   }
@@ -338,6 +351,80 @@
   * {
     scrollbar-width: thin;
     scrollbar-color: rgb(var(--overlay) / 0.08) transparent;
+  }
+}
+
+@utility weight-semibold {
+  font-weight: 550;
+}
+
+@utility weight-bold {
+  font-weight: 700;
+}
+
+@utility transition-grow {
+  transition-property: flex-grow;
+  transition-timing-function: var(--tw-ease, var(--default-transition-timing-function));
+  transition-duration: var(--tw-duration, var(--default-transition-duration));
+}
+
+@keyframes scroll-divider-start {
+  from {
+    opacity: 0;
+  }
+  0.01%,
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes scroll-divider-end {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@utility scroll-divider {
+  @supports (timeline-scope: --scroll-divider) {
+    timeline-scope: --scroll-divider;
+
+    & > .scroll-fade {
+      scroll-timeline: --scroll-divider y;
+    }
+
+    &::before,
+    &::after {
+      content: "";
+      position: absolute;
+      inset-inline: 0;
+      z-index: 1;
+      height: 1px;
+      background-color: var(--border);
+      pointer-events: none;
+      opacity: 0;
+    }
+
+    &::before {
+      top: 0;
+      animation: scroll-divider-start linear both;
+      animation-timeline: --scroll-divider;
+      animation-range: 0 480000px;
+    }
+
+    &::after {
+      bottom: 0;
+      animation: scroll-divider-end linear both;
+      animation-timeline: --scroll-divider;
+      animation-range: calc(100% - 48px) 100%;
+    }
+
+    &:first-child::before,
+    &:last-child::after {
+      content: none;
+    }
   }
 }
 
@@ -888,7 +975,8 @@
  * Pixel dither wave drawn by ComposerWave (#components/ui/composer) while AI edits a composer,
  * a MarkdownDocument (`data-assist`) or an `assist-field`, and once more as the edit lands.
  */
-[data-slot="composer-wave"] {
+[data-slot="composer-wave"],
+[data-slot="composer-voice-wave"] {
   --composer-wave-a: oklch(0.8 0.16 70);
   --composer-wave-b: oklch(0.97 0.02 90);
   --composer-wave-c: oklch(0.65 0.22 295);

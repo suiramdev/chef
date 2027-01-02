@@ -14,11 +14,11 @@ function Workspace({ orientation, withHandle, ...args }: ResizableStoryArgs) {
   const vertical = orientation === "vertical";
 
   return (
-    <div className="h-72 w-lg rounded-lg border">
+    <div className="h-72 w-lg rounded-control border">
       <ResizablePanelGroup {...args} orientation={orientation}>
         <ResizablePanel defaultSize="35" minSize="20">
-          <section aria-label={vertical ? "Editor" : "Files"} className="h-full p-4 text-sm">
-            <h4 className="font-medium">{vertical ? "Editor" : "Files"}</h4>
+          <section aria-label={vertical ? "Editor" : "Files"} className="h-full p-4 text-body">
+            <h4 className="weight-semibold">{vertical ? "Editor" : "Files"}</h4>
             <p className="text-muted-foreground">
               {vertical ? "Draft your message here." : "Readme, Changelog, License"}
             </p>
@@ -29,8 +29,8 @@ function Workspace({ orientation, withHandle, ...args }: ResizableStoryArgs) {
           aria-label={vertical ? "Resize editor" : "Resize files"}
         />
         <ResizablePanel defaultSize="65" minSize="20">
-          <section aria-label={vertical ? "Preview" : "Document"} className="h-full p-4 text-sm">
-            <h4 className="font-medium">{vertical ? "Preview" : "Document"}</h4>
+          <section aria-label={vertical ? "Preview" : "Document"} className="h-full p-4 text-body">
+            <h4 className="weight-semibold">{vertical ? "Preview" : "Document"}</h4>
             <p className="text-muted-foreground">
               {vertical
                 ? "The rendered message appears below the editor."

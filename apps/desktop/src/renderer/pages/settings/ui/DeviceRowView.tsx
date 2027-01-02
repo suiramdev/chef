@@ -6,6 +6,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconDelete } from "@pixilui/icons/react/delete";
 import { IconEdit } from "@pixilui/icons/react/edit";
 import { IconMore } from "@pixilui/icons/react/more";
@@ -73,7 +74,7 @@ export function DeviceRowView({
         />
       ) : (
         <div className="min-w-0 flex-1">
-          <div className="text-sm font-medium break-words">{name}</div>
+          <div className="text-body weight-semibold break-words">{name}</div>
           <ConnectionStatus tone={online ? "online" : "offline"} parts={[status, access]} />
         </div>
       )}
@@ -89,19 +90,21 @@ export function DeviceRowView({
         }}
       >
         <span className={editing ? "hidden" : "contents"}>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                ref={menuButton}
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={`Actions for ${name}`}
-              />
-            }
-          >
-            <IconMore aria-hidden="true" />
-          </DropdownMenuTrigger>
+          <WithTooltip label={`Actions for ${name}`}>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  ref={menuButton}
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`Actions for ${name}`}
+                />
+              }
+            >
+              <IconMore aria-hidden="true" />
+            </DropdownMenuTrigger>
+          </WithTooltip>
         </span>
         <DropdownMenuContent
           align="end"

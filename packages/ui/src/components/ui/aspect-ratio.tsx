@@ -1,4 +1,4 @@
-import { cn } from "cn"
+import { cn } from "../fluid/lib/utils"
 
 function AspectRatio({
   ratio,

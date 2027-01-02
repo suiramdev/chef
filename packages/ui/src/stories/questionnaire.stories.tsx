@@ -92,7 +92,7 @@ function PreferencesSurvey({ shortcuts }: SurveyProps) {
           <QuestionnaireSubmit />
         </QuestionnaireActions>
       </Questionnaire>
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-body text-muted-foreground">
         {result}
       </p>
     </div>

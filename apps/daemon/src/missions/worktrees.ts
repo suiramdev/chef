@@ -15,6 +15,7 @@ import {
   latestBase,
 } from "./branches";
 import { git } from "./git";
+import { requireSetup } from "./worktree-setup";
 
 export function inspectMissionCheckout(
   directory: string,
@@ -374,6 +375,8 @@ export function withWorktree(
               signal,
             ),
           ).pipe(Effect.ignore);
+
+        if (repository.worktreeSetup) yield* attempt(() => requireSetup(workspacePath, signal));
 
         yield* active;
         yield* attempt(() => save(workspace));

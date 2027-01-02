@@ -71,7 +71,7 @@ test("on Windows, an agent works in a worktree, its terminal opens there, and bo
         location.hash = `/missions/${id}`;
       }, started.missionId);
 
-    const answer = () => window.getByRole("article", { name: "Pi message", exact: true }).last();
+    const answer = () => window.getByRole("article", { name: "Agent message", exact: true }).last();
 
     await open();
 

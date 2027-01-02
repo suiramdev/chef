@@ -1,5 +1,4 @@
 import { Button } from "@chef/ui/components/button";
-import { Spinner } from "@chef/ui/components/spinner";
 import { IconUpgrade } from "@pixilui/icons/react/upgrade";
 
 import { SettingsCard, SettingsRow, SettingsSection } from "./SettingsLayout";
@@ -23,9 +22,9 @@ function UpdateAction({
 }: UpdateActions & { step: UpdateStep }) {
   if (step === "disabled") return null;
 
-  if (step === "download")
+  if (step === "download" || step === "downloading")
     return (
-      <Button type="button" size="sm" onClick={onDownload}>
+      <Button type="button" size="sm" loading={step === "downloading"} onClick={onDownload}>
         Download
       </Button>
     );
@@ -38,9 +37,14 @@ function UpdateAction({
     );
 
   return (
-    <Button type="button" variant="outline" size="sm" disabled={step !== "check"} onClick={onCheck}>
-      {step !== "check" && <Spinner aria-hidden="true" role={undefined} />}
-      {step === "downloading" ? "Downloading" : "Check for updates"}
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      loading={step === "checking"}
+      onClick={onCheck}
+    >
+      Check for updates
     </Button>
   );
 }

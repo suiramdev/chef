@@ -18,7 +18,6 @@ const meta = {
     placeholder: "Write a reply",
     body: "",
     sendLabel: "Reply",
-    busyLabel: "Sending…",
     onBodyChange: fn(),
     onSend: fn(),
     onCancel: fn(),
@@ -54,7 +53,7 @@ export const Written: Story = {
 export const Sending: Story = {
   args: { body: "Works well on a narrow window too.", busy: true },
   play: async ({ canvas }) => {
-    await expect(canvas.getByRole("button", { name: "Sending…" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Reply" })).toBeDisabled();
   },
 };
 

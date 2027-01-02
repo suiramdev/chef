@@ -76,7 +76,10 @@ export const ScrolledUp: Story = {
 export const LoadingEarlier: Story = {
   args: { scrolledUp: true, transcript: <EarlierMessagesView loading onLoad={load} /> },
   play: async ({ canvas }) => {
-    await expect(canvas.getByRole("button", { name: "Loading earlier messages…" })).toBeDisabled();
+    const load = canvas.getByRole("button", { name: "Load earlier messages" });
+
+    await expect(load).toBeDisabled();
+    await expect(load).toHaveAttribute("aria-busy", "true");
   },
 };
 

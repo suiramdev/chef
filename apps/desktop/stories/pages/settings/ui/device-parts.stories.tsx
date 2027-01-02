@@ -45,13 +45,13 @@ export const Icons: Story = {
 
 export const Details: Story = {
   render: () => (
-    <div className="w-md space-y-4">
+    <div className="w-md flex flex-col gap-4">
       <Summary>
         <SummaryRow label="Computer" value="Studio, Linux" />
         <SummaryRow label="Address" value="https://studio.tail1234.ts.net" mono copy />
       </Summary>
       <CommandLine label="command" command="chef-daemon pair" />
-      <p className="text-sm">
+      <p className="text-body">
         Run <Mono>chef-daemon</Mono> on the server.
       </p>
     </div>

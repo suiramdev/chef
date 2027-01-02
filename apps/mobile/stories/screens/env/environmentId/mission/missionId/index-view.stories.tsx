@@ -138,7 +138,6 @@ export const DetailsWithoutProject: Story = {
       <MissionDetailsView
         open
         title="Compare two libraries"
-        owner="Chef"
         model="Claude Opus 5.5"
         server="Studio"
         lastActivity="March 4, 2026 at 10:12"

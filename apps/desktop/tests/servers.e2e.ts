@@ -5,7 +5,7 @@ import type { Snapshot } from "@chef/protocol";
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "playwright";
 
-import { openMoreLink } from "./desktop-fixture";
+import { openFooterLink } from "./desktop-fixture";
 import { openMissionTool } from "./mission-sidebar";
 import { withPiDesktop } from "./pi-fixture";
 import { remoteProject, standaloneServer, startRemoteMission } from "./server-fixture";
@@ -58,7 +58,7 @@ function sidebar(window: Page) {
 }
 
 async function openServers(window: Page) {
-  await openMoreLink(window, "Settings");
+  await openFooterLink(window, "Settings");
   await window.getByRole("link", { name: "Connections", exact: true }).click();
 
   await expect(window.getByRole("heading", { name: "Connections", level: 1 })).toBeVisible();
@@ -282,6 +282,18 @@ test("the desktop app uses a second server over TCP next to This computer: add, 
             : false;
         })
         .toBe(true);
+
+      await window
+        .locator(".xterm-rows > div")
+        .filter({ hasText: /^from-kitchen/ })
+        .click({ clickCount: 3, position: { x: 10, y: 5 }, force: true });
+
+      await window.getByRole("button", { name: "Add to message", exact: true }).click();
+
+      const message = window.getByRole("combobox", { name: "Message", exact: true });
+
+      await expect(message).toBeFocused();
+      await expect(message).toContainText("from-kitchen");
 
       await openMissionTool(window, "Changes");
 

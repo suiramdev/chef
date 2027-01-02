@@ -20,7 +20,7 @@ function Feedback(args: ComponentProps<typeof Textarea>) {
         value={value}
         onChange={(event) => setValue(event.target.value)}
       />
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-body text-muted-foreground">
         {value.length} / {MAX_LENGTH} characters
       </p>
     </div>

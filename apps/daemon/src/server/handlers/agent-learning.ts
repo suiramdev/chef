@@ -9,6 +9,8 @@ const types = [
   "delete-agent-memory",
   "agent-change",
   "undo-agent-change",
+  "save-rule-proposal",
+  "refuse-rule-proposal",
 ] as const;
 
 export const isAgentLearningCommand = commandsOf(types);
@@ -19,11 +21,30 @@ export const agentLearningCommand: Handler<CommandOf<(typeof types)[number]>> = 
   command,
 ) =>
   Effect.gen(function* () {
-    if (command.type === "agent-change" || command.type === "undo-agent-change") {
+    if (command.type === "refuse-rule-proposal") {
+      yield* attempt(() => threads.refuseRuleProposal(command.proposalId));
+
+      send({ id, type: "thread-ack" });
+
+      return sent;
+    }
+
+    if (
+      command.type === "agent-change" ||
+      command.type === "undo-agent-change" ||
+      command.type === "save-rule-proposal"
+    ) {
       const change = yield* attempt(() =>
-        command.type === "agent-change"
-          ? threads.agentChange(command.changeId)
-          : threads.undoAgentChange(command.changeId),
+        Match.value(command).pipe(
+          Match.when({ type: "agent-change" }, ({ changeId }) => threads.agentChange(changeId)),
+          Match.when({ type: "undo-agent-change" }, ({ changeId }) =>
+            threads.undoAgentChange(changeId),
+          ),
+          Match.when({ type: "save-rule-proposal" }, ({ proposalId, rule }) =>
+            threads.saveRuleProposal(proposalId, rule),
+          ),
+          Match.exhaustive,
+        ),
       );
 
       send({ id, type: "agent-change", change });

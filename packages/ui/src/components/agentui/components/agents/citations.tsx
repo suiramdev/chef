@@ -4,10 +4,10 @@ import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
 import { IconBrowse } from "@pixilui/icons/react/browse";
 import { IconDisclosure } from "@pixilui/icons/react/disclosure";
 import { IconSources } from "@pixilui/icons/react/sources";
-import { cn } from "cn";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useCallback, useId, useState } from "react";
 
+import { cn } from "../../../fluid/lib/utils";
 import { EASE_OUT, SPRING_LAYOUT, SPRING_SWAP } from "../../lib/ease";
 import { useFavicon } from "../../lib/hooks/use-favicon";
 import { AgentDisclosure } from "./agent-disclosure";

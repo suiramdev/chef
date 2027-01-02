@@ -27,7 +27,7 @@ const meta = {
     missions: 1,
     icon: <IconProgress aria-hidden="true" />,
     open: true,
-    children: <li className="px-2 text-xs">Fix the sidebar scroll</li>,
+    children: <li className="px-2 text-caption">Fix the sidebar scroll</li>,
     onOpenChange: fn(),
     onNavigate: fn(),
     onHide: fn(),

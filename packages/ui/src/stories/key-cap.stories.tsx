@@ -22,7 +22,7 @@ export const Inverted: Story = {
   args: { tone: "inverted" },
   decorators: [
     (Story) => (
-      <div className="rounded-lg bg-foreground p-3">
+      <div className="rounded-control bg-foreground p-3">
         <Story />
       </div>
     ),

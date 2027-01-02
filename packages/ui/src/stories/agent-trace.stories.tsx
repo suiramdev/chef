@@ -31,7 +31,7 @@ import {
   MessageGroup,
   MessageHeader,
 } from "@chef/ui/components/message";
-import { Spinner } from "@chef/ui/components/spinner";
+import { Speck } from "@chef/ui/components/speck";
 import { IconAi } from "@pixilui/icons/react/ai";
 import { IconBrowse } from "@pixilui/icons/react/browse";
 import { IconChat } from "@pixilui/icons/react/chat";
@@ -70,7 +70,7 @@ const phrases = [
 function CookingStatus({ phrase, agent }: { phrase: string; agent: string }) {
   return (
     <span className="inline-flex items-center gap-1.5">
-      <Spinner aria-hidden="true" role={undefined} className="size-3.5" />
+      <Speck state="busy" />
       <span
         key={phrase}
         aria-hidden="true"
@@ -137,7 +137,8 @@ function ReviewerConversation({ live = false }: { live?: boolean }) {
       <AgentTraceMessage author="Lead" avatar={leadAvatar} meta="asked · 10:42">
         <p>
           Can you check whether the projection still orders delegated replies after the tool steps
-          they belong to? Focus on <code className="font-mono text-xs">thread-projection.ts</code>.
+          they belong to? Focus on{" "}
+          <code className="font-mono text-caption">thread-projection.ts</code>.
         </p>
       </AgentTraceMessage>
       <AgentTraceMessage author="Reviewer" avatar={reviewerAvatar} meta="asked Dev">
@@ -158,8 +159,8 @@ function ReviewerConversation({ live = false }: { live?: boolean }) {
         {live ? null : (
           <p>
             Ordering is fine, but a reply that arrives after{" "}
-            <code className="font-mono text-xs">settled</code> lands in a new turn. Keep it in the
-            open turn until the Run ends.
+            <code className="font-mono text-caption">settled</code> lands in a new turn. Keep it in
+            the open turn until the Run ends.
           </p>
         )}
       </AgentTraceMessage>
@@ -182,7 +183,7 @@ function CompletedSteps() {
         meta="3 of 3 done"
         collapsible
       >
-        <ul className="space-y-1 text-muted-foreground">
+        <ul className="flex flex-col gap-1 text-muted-foreground">
           {[
             "Find where the turn closes",
             "Keep late replies in the open turn",
@@ -736,7 +737,7 @@ export const Live: Story = {
 function Line({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="grid gap-1.5 border-b border-border/60 pb-4 last:border-0">
-      <span className="text-xs text-muted-foreground/70">{label}</span>
+      <span className="text-caption text-muted-foreground">{label}</span>
       {children}
     </div>
   );
@@ -776,7 +777,7 @@ export const StatusLines: Story = {
               Waiting for your approval
             </AgentTraceOutcome>
             <AgentTraceDetail>
-              <code className="font-mono text-xs">git push origin fix/late-replies</code>
+              <code className="font-mono text-caption">git push origin fix/late-replies</code>
             </AgentTraceDetail>
           </AgentTraceTrigger>
         </AgentTrace>

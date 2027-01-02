@@ -45,6 +45,7 @@ const allowed = {
   "apps/desktop": [
     "@chef/avatars",
     "@chef/domain",
+    "@chef/domain/patch-lines",
     "@chef/protocol",
     "@usechef/plugin-sdk/app",
     "@usechef/plugin-sdk/seams",
@@ -55,6 +56,7 @@ const allowed = {
   ],
   "apps/daemon": [
     "@chef/domain",
+    "@chef/domain/patch-lines",
     "@chef/protocol",
     "@chef/database",
     "@usechef/plugin-sdk/bun",
@@ -71,6 +73,7 @@ const allowed = {
   "apps/mobile": [
     "@chef/avatars",
     "@chef/domain",
+    "@chef/domain/patch-lines",
     "@chef/protocol",
     ...runtimeExports,
     "@chef/ui/components/composer",

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -278,7 +278,9 @@ await Effect.runPromise(
           );
         });
 
-        const completed = yield* probe(directory, "completed", model, {});
+        const completed = yield* probe(directory, "completed", model, {
+          SHELL: "/usr/bin/false",
+        });
 
         assert.equal(completed.tools.get("gh"), "installed");
         assert.equal(completed.tools.get("glab"), "installed");
@@ -298,6 +300,32 @@ await Effect.runPromise(
         assert.notEqual(completed.agentTools[0], "", "an agent's command finds gh");
         assert.equal(completed.agentTools[1], path.join(installed, "glab"));
         assert.equal(completed.agentTools[2], path.join(installed, "npm"));
+
+        const managed = path.join(directory, "managed");
+        const node = path.join(managed, "node-versions", "v24", "bin");
+        const link = path.join(managed, "fnm_multishells", "1_1");
+
+        yield* Effect.promise(async () => {
+          await mkdir(node, { recursive: true });
+          await mkdir(path.dirname(link), { recursive: true });
+          await symlink(path.dirname(node), link);
+          await script(node, "npm", `echo managed "$@" >> '${npmLog}'`);
+          await writeFile(
+            path.join(managed, ".profile"),
+            `echo Welcome back\ncase $- in *i*) export PATH="${link}/bin:$PATH";; esac\n`,
+          );
+        });
+
+        const versioned = yield* probe(directory, "versioned", model, { HOME: managed });
+
+        assert.doesNotMatch(versioned.install, /isn't available on the PATH/);
+        assert.match(
+          yield* Effect.promise(() => readFile(npmLog, "utf8")),
+          /^managed .*pi-shelf-kit/m,
+        );
+
+        assert.deepEqual(versioned.agentPath.slice(0, shortPath.length), shortPath);
+        assert.equal(versioned.agentTools[2], path.join(node, "npm"));
 
         const limited = yield* probe(directory, "limited", model, { CHEF_TOOLS_PATH_ONLY: "1" });
 

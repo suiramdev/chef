@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
+import { closeMissionSidebar } from "./mission-sidebar";
 import { choosePi, withPiDesktop } from "./pi-fixture";
 import {
   lastToolResult,
@@ -9,6 +10,7 @@ import {
   steps,
   type PiModelRequest,
 } from "./pi-model-server";
+import { openAgentWork } from "./thinking";
 
 const instructions = (request: PiModelRequest | undefined) =>
   (request?.messages ?? [])
@@ -119,14 +121,20 @@ test("an agent shows validated, capped interfaces through show_ui, and their act
     });
 
     await expect(streaming.getByRole("button")).toHaveCount(0);
-    await expect(window.getByText("“Broken” couldn't be shown.", { exact: true })).toBeVisible();
+    await expect(window.getByText("“Broken” couldn't be shown.", { exact: true })).toHaveCount(0);
+
+    const work = await openAgentWork(window);
+
+    await expect(work.getByText("“Broken” couldn't be shown.", { exact: true })).toBeVisible();
+
+    await closeMissionSidebar(window);
 
     await desktop.screenshot(test.info().outputPath("interface-streaming.png"));
 
     pi.server.release("streaming");
 
     const complete = window.getByRole("status").filter({ hasText: /^Response complete$/ });
-    const responses = window.getByRole("article", { name: "Pi message", exact: true });
+    const responses = window.getByRole("article", { name: "Agent message", exact: true });
     const prompts = window.getByRole("article", { name: "You message", exact: true });
     const shown = window.getByRole("region", { name: "Test results", exact: true });
 
@@ -221,7 +229,10 @@ test("interfaces default to when asked, and off removes the tools and the instru
     await composer.fill("And the sugar?");
     await window.getByRole("button", { name: "Send message", exact: true }).click();
 
-    await expect(window.getByRole("article", { name: "Pi message", exact: true })).toHaveCount(2);
+    await expect(window.getByRole("article", { name: "Agent message", exact: true })).toHaveCount(
+      2,
+    );
+
     await expect(complete).toBeVisible();
 
     const off = pi.server.conversationRequests().at(-1);

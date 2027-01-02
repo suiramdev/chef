@@ -1,9 +1,9 @@
 import type { Command, Reply } from "@chef/protocol";
 import { expect, test, type Page } from "@playwright/test";
 
-import { createTeam, withPiDesktop } from "./pi-fixture";
+import { createTeam, piAccount, piFixtureModelId, withPiDesktop } from "./pi-fixture";
 import { messageText, type PiModelRequest, type PiTurn } from "./pi-model-server";
-import { unfoldThinking } from "./thinking";
+import { openAgentWork, unfoldThinking } from "./thinking";
 
 const systemOf = (request: PiModelRequest) =>
   request.messages
@@ -23,7 +23,12 @@ function request(window: Page, command: Command): Promise<Reply> {
 
 const settled = (window: Page) =>
   window.waitForFunction(() =>
-    document.getAnimations().every((animation) => animation.playState !== "running"),
+    document
+      .getAnimations()
+      .every(
+        (animation) =>
+          !(animation.timeline instanceof DocumentTimeline) || animation.playState !== "running",
+      ),
   );
 
 test("an agent saves a rule and a memory from a correction: each shows in its chat with its diff and Undo, and its settings list, edit and delete the memory", async () => {
@@ -81,7 +86,8 @@ test("an agent saves a rule and a memory from a correction: each shows in its ch
       timeout: 30_000,
     });
 
-    const trace = transcript.locator('[data-slot="run-trace"]');
+    const work = await openAgentWork(window);
+    const trace = work.locator('[data-slot="run-trace"]');
 
     await unfoldThinking(trace);
 
@@ -90,7 +96,7 @@ test("an agent saves a rule and a memory from a correction: each shows in its ch
     for (const title of ["Added a rule", "Saved a memory"])
       await steps.filter({ hasText: title }).getByRole("button").first().click();
 
-    const lines = transcript.locator('[data-slot="agent-learned"]');
+    const lines = work.locator('[data-slot="agent-learned"]');
 
     await expect(lines).toHaveCount(2);
     await expect(lines.nth(0)).toContainText(`Rule${rule}`);
@@ -151,5 +157,117 @@ test("an agent saves a rule and a memory from a correction: each shows in its ch
       .click();
 
     await expect(window.getByText("No memory yet.", { exact: false })).toBeVisible();
+  });
+});
+
+test("an agent proposes a rule under its reply in a mission: nothing changes until the user edits and saves it, and a refused one goes away", async () => {
+  test.setTimeout(180_000);
+  await withPiDesktop(async (desktop, pi) => {
+    const rule = "Never edit generated files.";
+    const edited = "Never edit generated files: change the source they come from.";
+    const propose = (tag: string, text: string, reply: string) =>
+      pi.server.script(
+        (sent) => speaks("Dev")(sent) && lastPrompt(sent).includes(tag),
+        (_sent, step): PiTurn | undefined =>
+          [{ toolCall: { name: "propose_rule", arguments: { rule: text } } }, { text: reply }][
+            step
+          ],
+      );
+
+    propose(
+      "fixture:generated",
+      rule,
+      "Understood. I put the generated client back and changed its schema instead.",
+    );
+
+    propose("fixture:commits", "Write commit subjects in French.", "This commit is in French.");
+
+    const { window } = await pi.launch();
+
+    await createTeam(window);
+    await window.emulateMedia({ reducedMotion: "reduce" });
+
+    const account = await piAccount(window);
+    const bots = async () => {
+      const reply = await request(window, { type: "snapshot" });
+
+      if (reply.type !== "snapshot") throw new Error("Expected a snapshot");
+
+      return reply.snapshot.bots;
+    };
+
+    const dev = (await bots()).find((bot) => bot.name === "Dev");
+
+    if (!dev) throw new Error("Expected the created agents");
+
+    const instructions = async () => (await bots()).find((bot) => bot.id === dev.id)?.instructions;
+
+    const started = await request(window, {
+      type: "start-mission",
+      projectId: null,
+      agentAccountId: account.id,
+      ownerBotId: dev.id,
+      mode: "checkout",
+      prompt: "From now on, never edit generated files. fixture:generated",
+      context: { mentions: [], attachmentIds: [] },
+      model: piFixtureModelId,
+      effort: null,
+      approvalMode: "auto",
+    });
+
+    if (started.type !== "mission-started") throw new Error("Expected Dev's mission");
+
+    await window.evaluate((id) => {
+      location.hash = `/missions/${id}`;
+    }, started.missionId);
+
+    const log = window.getByRole("log", { name: "Messages", exact: true });
+    const proposal = log.getByRole("region", { name: "Remember this for next time?" });
+
+    await expect(proposal).toContainText(rule, { timeout: 30_000 });
+    expect(await instructions(), "nothing changes until the user saves").toBe(dev.instructions);
+
+    await settled(window);
+    await desktop.screenshot(test.info().outputPath("rule-proposal.png"));
+
+    await proposal.getByRole("button", { name: "Edit", exact: true }).click();
+    await proposal.getByRole("textbox", { name: "Rule", exact: true }).fill(edited);
+
+    await settled(window);
+    await desktop.screenshot(test.info().outputPath("rule-proposal-edit.png"));
+
+    await proposal.getByRole("button", { name: "Save rule", exact: true }).click();
+
+    const line = log.locator('[data-slot="agent-learned"]');
+
+    await expect(line).toContainText(`Rule${edited}`);
+    await expect(proposal).toHaveCount(0);
+    await expect.poll(instructions).toBe(`${dev.instructions}\n\n- ${edited}`.trimStart());
+
+    await line.getByRole("button", { name: /^Rule/ }).click();
+
+    const undo = line.getByRole("button", { name: "Undo", exact: true });
+
+    await expect(undo).toBeVisible();
+
+    await undo.scrollIntoViewIfNeeded();
+    await settled(window);
+    await desktop.screenshot(test.info().outputPath("rule-proposal-saved.png"));
+
+    await undo.click();
+
+    await expect(line).toContainText("Undone");
+    await expect.poll(instructions).toBe(dev.instructions);
+
+    await window.getByLabel("Message", { exact: true }).click();
+    await window.keyboard.type("Always write commit subjects in French. fixture:commits");
+    await window.keyboard.press("Enter");
+
+    await expect(proposal).toContainText("Write commit subjects in French.", { timeout: 30_000 });
+
+    await proposal.getByRole("button", { name: "No thanks", exact: true }).click();
+
+    await expect(proposal).toHaveCount(0);
+    await expect.poll(instructions).toBe(dev.instructions);
   });
 });

@@ -46,7 +46,6 @@ export function ThreadConversation({ thread }: { thread: ThreadEntry }) {
             label="Reply"
             placeholder="Write a reply"
             sendLabel="Reply"
-            busyLabel="Sending…"
             failure="Your reply wasn’t posted."
             autoFocus
             onCancel={() => setReplying(false)}

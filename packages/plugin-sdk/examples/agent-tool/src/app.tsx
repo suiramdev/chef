@@ -1,4 +1,5 @@
 import { type ChefApp, definePlugin } from "@usechef/plugin-sdk/app";
+import { Skeleton } from "@usechef/ui/components/skeleton";
 import { useEffect, useState } from "react";
 
 import type { Decision, DecisionsApi } from "./api";
@@ -18,7 +19,15 @@ const page = (chef: ChefApp<DecisionsApi>) =>
     }, []);
 
     if (problem) return <p className="decisions">{problem}</p>;
-    if (!decisions) return <p className="decisions">Loading…</p>;
+    if (!decisions)
+      return (
+        <div className="decisions" role="group" aria-busy="true" aria-label="Decisions">
+          <Skeleton />
+          <Skeleton />
+          <Skeleton />
+        </div>
+      );
+
     if (decisions.length === 0)
       return <p className="decisions">No decisions yet. Ask an agent to record one.</p>;
 
@@ -43,6 +52,7 @@ export default definePlugin<DecisionsApi>((chef) => {
 
   chef.styles(`
     .decisions { display: grid; align-content: start; gap: 12px; padding: 24px; font-size: 14px; }
+    .decisions [data-slot="skeleton"] { height: 20px; }
     .decision { font-size: 14px; color: var(--muted-foreground); }
   `);
 });

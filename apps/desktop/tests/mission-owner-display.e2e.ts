@@ -6,7 +6,12 @@ import { lastUserText } from "./pi-model-server";
 
 const settled = (window: Page) =>
   window.waitForFunction(() =>
-    document.getAnimations().every((animation) => animation.playState !== "running"),
+    document
+      .getAnimations()
+      .every(
+        (animation) =>
+          !(animation.timeline instanceof DocumentTimeline) || animation.playState !== "running",
+      ),
   );
 
 const request = async (window: Page, command: Parameters<Window["chef"]["request"]>[0]) =>
@@ -44,7 +49,7 @@ test("a mission's sidebar row and header show its owner agent, open the owner's 
     await window.keyboard.type("sort the shelves fixture:owner-row");
     await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
-    await expect(window.getByRole("article", { name: "Pi message", exact: true })).toContainText(
+    await expect(window.getByRole("article", { name: "Agent message", exact: true })).toContainText(
       "Shelves sorted.",
       { timeout: 30_000 },
     );

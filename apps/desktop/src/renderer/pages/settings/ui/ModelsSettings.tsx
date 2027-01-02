@@ -1,11 +1,11 @@
 import { fallbacksOf, modelOrder, routeOf } from "@chef/client-runtime/model-accounts";
 import { useCallback, useEffect, useState } from "react";
 
+import { AddAccountDialog, type AccountDialogTarget } from "../../../features/connect-provider";
 import { useDesktopState } from "../../../shared/api";
 import { useMinuteClock } from "../../../shared/lib/relative-time";
 import { useEnvironmentStore } from "../../../shared/model";
 import { AccountModelsSettings } from "./AccountModelsSettings";
-import { AddAccountDialog, type AccountDialogTarget } from "./AddAccountDialog";
 import { ModelExtras } from "./ModelExtras";
 import { ModelOrder } from "./ModelOrder";
 import {

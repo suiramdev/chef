@@ -2,7 +2,6 @@ import { type ModelTraits } from "@chef/client-runtime/agent-models";
 import { ellipsize } from "@chef/client-runtime/ellipsize";
 import { messageMention, sentMention } from "@chef/client-runtime/mentions";
 import { type Delegation, type ThreadMessage } from "@chef/client-runtime/thread-projection";
-import { workDoneStep, workDoneSuggestion } from "@chef/client-runtime/work-done";
 import {
   type Bot,
   replyExcerptLimit,
@@ -10,14 +9,24 @@ import {
   type Project,
   type Mission,
 } from "@chef/domain";
+import { Button } from "@chef/ui/components/button";
 import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
 import { useNavigate } from "@tanstack/react-router";
 import { Effect } from "effect";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type Ref,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 
 import { TeaserFruit } from "../../../features/fruit-easter-egg";
-import { ModelSelector, useAccountModels } from "../../../features/select-model";
+import { ModelSelector, useAccountModels, usePlanLimit } from "../../../features/select-model";
 import { usePromptSuggestion } from "../../../features/suggest-prompt";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { useKeepsTab, useUnsent } from "../../../shared/model";
@@ -33,16 +42,16 @@ import {
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
 import { ServerOffline } from "../../../shared/ui/server-offline";
-import { ChatTranscript, HeldMessages, type ThreadState } from "../../../widgets/chat-transcript";
+import {
+  ChatTranscript,
+  useVoiceConversation,
+  type ThreadState,
+  useSoughtMessage,
+} from "../../../widgets/chat-transcript";
 import { ConversationToasts } from "../../../widgets/conversation-toasts";
-import { useDismissedWorkDone } from "../model/use-dismissed-work-done";
-import { useMergedPullRequests } from "../model/use-merged-pull-requests";
-import { useMissionPrompt } from "../model/use-mission-prompt";
-import { useWorkDonePullRequests } from "../model/use-work-done-pull-requests";
+import { withCodeBlock } from "../lib/terminal-selection";
 import { ArchivedNotice } from "./ArchivedNotice";
-import { MergedToast } from "./MergedToast";
 import { MissionThreadView, ThreadComposerView, RunningSubmitView } from "./MissionThreadView";
-import { WorkDoneToast } from "./WorkDoneToast";
 
 const isActive = (status: Delegation["status"] | "idle") =>
   ["preparing", "running", "awaiting-approval"].includes(status);
@@ -77,7 +86,10 @@ const noRepositories: Project["repositories"] = [];
 
 const noBots: ReadonlyArray<Bot> = [];
 
+export type MissionThreadHandle = { addBlock(block: string): void };
+
 export function MissionThread({
+  ref,
   mission,
   threadId,
   project,
@@ -88,6 +100,7 @@ export function MissionThread({
   stopError,
   fileOpener,
 }: {
+  ref: Ref<MissionThreadHandle>;
   mission: Mission;
   threadId: string;
   fileOpener: FileOpener;
@@ -122,6 +135,7 @@ export function MissionThread({
   const [error, setError] = useState<string>();
   const mounted = useRef(true);
   const submitting = useRef(false);
+  const blocksWhileSending = useRef<string[]>([]);
   const input = useRef<PromptComposerHandle>(null);
   const restoreFocus = useRef(false);
   const focusComposer = useRef(false);
@@ -153,6 +167,9 @@ export function MissionThread({
 
   const catalog = useAccountModels(mission.agentAccountId);
 
+  const limit = usePlanLimit(mission.agentAccountId, selection.model, thread.status);
+  const [choosingModel, setChoosingModel] = useState(false);
+  const chooseModel = useCallback(() => setChoosingModel(true), []);
   const active = isActive(thread.status);
   const archived = mission.archivedAt !== null;
   const held = useMemo(
@@ -164,10 +181,6 @@ export function MissionThread({
   );
 
   const lastEntry = thread.entries.findLast((entry) => entry.kind === "message");
-  const missionPrompt = useMissionPrompt(mission, threadId, thread);
-  const workDone = useWorkDonePullRequests(mission, thread.workDoneMessageId);
-  const { dismissed, dismiss } = useDismissedWorkDone(mission.id, thread.workDoneMessageId);
-  const { merged, dismiss: dismissMerged } = useMergedPullRequests(mission);
   const suggestion = usePromptSuggestion(
     threadId,
     thread.status === "completed" &&
@@ -236,7 +249,21 @@ export function MissionThread({
     });
   }, []);
 
+  const addBlock = useCallback((block: string) => {
+    if (submitting.current) {
+      blocksWhileSending.current.push(block);
+
+      return;
+    }
+
+    focusComposer.current = true;
+    setPrompt((current) => ({ ...current, text: withCodeBlock(current.text, block) }));
+  }, []);
+
+  useImperativeHandle(ref, () => ({ addBlock }), [addBlock]);
+
   const missionId = mission.id;
+  const sought = useSoughtMessage(`/missions/${missionId}`);
   const repositories = project?.repositories ?? noRepositories;
 
   useEffect(() => {
@@ -327,6 +354,15 @@ export function MissionThread({
       approvalMode,
     });
 
+  const conversation = useVoiceConversation({
+    name: answerer?.name ?? "the agent",
+    thread,
+    active,
+    say: async (text, spoken) => {
+      await deliver(text, promptContext(emptyComposerValue, [], spoken));
+    },
+  });
+
   // SAFETY: a button or form in a generated interface sends its message with the composer's current model choice, leaving the composer's draft untouched.
   const sendInterfacePrompt = useRef<(text: string) => void>(() => {});
 
@@ -387,11 +423,10 @@ export function MissionThread({
         catch: (failure) => failure,
       }).pipe(
         Effect.map(() => {
-          if (mounted.current) {
-            suggestion.dismiss();
-            setPrompt(emptyComposerValue);
-            setAttachments([]);
-          }
+          setPrompt(emptyComposerValue);
+          setAttachments(noAttachments);
+
+          if (mounted.current) suggestion.dismiss();
         }),
         Effect.catch((failure) =>
           Effect.sync(() => {
@@ -405,6 +440,7 @@ export function MissionThread({
             if (mounted.current) {
               restoreFocus.current = true;
               setSending(false);
+              blocksWhileSending.current.splice(0).forEach(addBlock);
             }
           }),
         ),
@@ -423,14 +459,19 @@ export function MissionThread({
           active={active}
           connectionLost={connectionLost}
           account={account}
-          bots={bots}
           rootAgent={rootAgent}
+          held={held}
+          reactable={!archived && !connectionLost}
           onReply={archived ? undefined : reply}
           onRewind={archived ? undefined : rewind}
           onFork={fork}
           onPrompt={sendFromInterface}
           onFollowChange={setFollowing}
           viewportRef={viewport}
+          sought={sought}
+          onChooseModel={
+            limit?.reached && !archived && thread.status === "failed" ? chooseModel : undefined
+          }
         />
       }
       following={following}
@@ -446,60 +487,22 @@ export function MissionThread({
         !archived && (
           <ConversationToasts
             threadId={threadId}
+            limit={limit}
+            limitAction={
+              <Button type="button" variant="ghost" size="sm" onClick={chooseModel}>
+                Choose another model
+              </Button>
+            }
             connectionLoss={thread.connectionLoss}
             onContinue={async () => {
               await deliver("Continue", promptContext(emptyComposerValue, []));
               input.current?.focus();
             }}
             onDismissed={() => input.current?.focus()}
-          >
-            {workDone.flatMap((entry) => {
-              const suggestion = workDoneSuggestion(entry);
-
-              if (!suggestion) return [];
-              const step = workDoneStep(entry, suggestion);
-
-              return dismissed.has(step)
-                ? []
-                : [
-                    <WorkDoneToast
-                      key={entry.repositoryId}
-                      mission={mission}
-                      entry={entry}
-                      suggestion={suggestion}
-                      repository={repositories.find((item) => item.id === entry.repositoryId)}
-                      prompt={missionPrompt}
-                      onDismiss={() => {
-                        dismiss(step);
-                        input.current?.focus();
-                      }}
-                    />,
-                  ];
-            })}
-            {merged.length > 0 && (
-              <MergedToast
-                key="merged"
-                mission={mission}
-                merged={merged}
-                onDismiss={() => {
-                  dismissMerged();
-                  input.current?.focus();
-                }}
-              />
-            )}
-          </ConversationToasts>
+          />
         )
       }
-      held={
-        <>
-          <HeldMessages
-            threadId={threadId}
-            messages={held}
-            repositories={project?.repositories ?? noRepositories}
-          />
-          <TeaserFruit active={active} threadId={threadId} />
-        </>
-      }
+      teaser={<TeaserFruit active={active} threadId={threadId} />}
     >
       {archived ? (
         <ArchivedNotice
@@ -523,6 +526,12 @@ export function MissionThread({
             repositories={project?.repositories ?? noRepositories}
             fileOpener={fileOpener}
             onSubmit={() => void send()}
+            background={{
+              send: async (value, files) => {
+                await deliver(value.text, promptContext(value, files));
+              },
+              onValueChange: setPrompt,
+            }}
             formLabel="Send message"
             label="Message"
             placeholder={
@@ -537,6 +546,7 @@ export function MissionThread({
             blocked={thread.loading}
             error={error}
             contextUsage={thread.contextUsage}
+            conversation={thread.error ? null : conversation}
             controls={
               <ModelSelector
                 value={
@@ -554,6 +564,8 @@ export function MissionThread({
                 lockedAccountId={mission.agentAccountId}
                 placeholder="Account unavailable"
                 disabled={sending || !mission.agentAccountId}
+                open={choosingModel}
+                onOpenChange={setChoosingModel}
               />
             }
             submit={

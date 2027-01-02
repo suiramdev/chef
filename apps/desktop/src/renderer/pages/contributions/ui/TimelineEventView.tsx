@@ -70,11 +70,11 @@ function eventIcon(event: ForgeEventKind, kind: ForgeItemKind): EventIcon {
 }
 
 const Strong = ({ children }: { children: ReactNode }) => (
-  <span className="font-medium wrap-break-word text-foreground">{children}</span>
+  <span className="weight-semibold wrap-break-word text-foreground">{children}</span>
 );
 
 const Code = ({ children }: { children: ReactNode }) => (
-  <code className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
+  <code className="rounded-control bg-muted px-1.5 py-0.5 font-mono text-caption text-foreground">
     {children}
   </code>
 );
@@ -192,10 +192,10 @@ function EventLine({
   children: ReactNode;
 }) {
   return (
-    <div className="flex min-w-0 items-center gap-3 px-4 text-sm text-muted-foreground">
+    <div className="flex min-w-0 items-center gap-3 px-4 text-body text-muted-foreground">
       <span className="flex size-4 shrink-0 items-center justify-center">{icon}</span>
       <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">{children}</p>
-      <span className="shrink-0 text-xs">
+      <span className="shrink-0 text-caption">
         <Ago timestamp={timestamp} now={now} />
       </span>
     </div>
@@ -276,7 +276,7 @@ export function MissionEventView({
       <Link
         to="/missions/$missionId"
         params={{ missionId }}
-        className="min-w-0 truncate font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+        className="min-w-0 truncate weight-semibold text-foreground underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
       >
         {missionName}
       </Link>

@@ -1,14 +1,10 @@
 import type { AgentAvatarId } from "@chef/domain";
 
-import { lookOf } from "./cast";
-import { drawFace, drawSign } from "./face";
-import { type Felt, openFelt } from "./felt";
-import { Figure, type Moment } from "./figure";
-import { layoutOf } from "./layout";
+import { Figure } from "./figure";
 import type { AgentMood } from "./moods";
+import { drawToque } from "./toque";
 
 const spread = 1.9;
-const finelyDrawnUpTo = 90;
 const restingFrame = 1 / 31;
 
 export interface Role {
@@ -24,14 +20,10 @@ export interface Seat {
 interface View {
   readonly canvas: HTMLCanvasElement;
   readonly context: CanvasRenderingContext2D;
-  figure: Figure;
-  moment: Moment | null;
+  readonly figure: Figure;
   size: number;
   visible: boolean;
   drawn: boolean;
-  left: number;
-  top: number;
-  span: number;
 }
 
 const seconds = () => performance.now() / 1000;
@@ -62,17 +54,8 @@ class Stage {
     this.wake();
   });
 
-  constructor(private readonly felt: Felt) {
+  constructor() {
     this.calm.addEventListener("change", () => this.wake());
-    this.felt.canvas.addEventListener("webglcontextlost", (event) => {
-      event.preventDefault();
-      this.clear();
-    });
-
-    this.felt.canvas.addEventListener("webglcontextrestored", () => {
-      this.felt.restore();
-      this.wake();
-    });
   }
 
   seat(canvas: HTMLCanvasElement, role: Role): Seat | null {
@@ -80,19 +63,14 @@ class Stage {
     const place = canvas.parentElement;
 
     if (!context || !place) return null;
-    context.imageSmoothingQuality = "high";
 
     const view: View = {
       canvas,
       context,
       figure: new Figure(role.avatar, role.mood, seconds()),
-      moment: null,
       size: 0,
       visible: false,
       drawn: false,
-      left: 0,
-      top: 0,
-      span: 0,
     };
 
     const greet = () => view.figure.greet(seconds());
@@ -107,15 +85,8 @@ class Stage {
       play: ({ avatar, mood }) => {
         const now = seconds();
 
-        if (avatar === view.figure.avatar) view.figure.feel(mood, now);
-        else if (lookOf(avatar).shape === lookOf(view.figure.avatar).shape) {
-          view.figure.avatar = avatar;
-          view.figure.feel(mood, now);
-        } else {
-          view.figure = new Figure(avatar, mood, now);
-          view.figure.arrive(now);
-        }
-
+        view.figure.wear(avatar, now);
+        view.figure.feel(mood, now);
         this.wake();
       },
       leave: () => {
@@ -136,7 +107,6 @@ class Stage {
     view.canvas.height = pixels;
     view.canvas.style.width = `${size * spread}px`;
     view.canvas.style.height = `${size * spread}px`;
-    view.context.imageSmoothingQuality = "high";
   }
 
   private onStage(): View[] {
@@ -159,7 +129,7 @@ class Stage {
     this.request = undefined;
     const views = this.onStage();
 
-    if (this.calm.matches || views.length === 0 || this.felt.lost) return;
+    if (this.calm.matches || views.length === 0) return;
 
     this.request = requestAnimationFrame(this.tick);
     const now = time / 1000;
@@ -168,58 +138,19 @@ class Stage {
     if (elapsed < restingFrame && views.every((view) => view.drawn && view.figure.resting)) return;
 
     this.last = now;
-    this.arrange(views);
 
     for (const view of views) this.render(view, now, Math.min(0.05, elapsed));
-
-    for (const view of views) this.show(view);
   };
 
-  private arrange(views: ReadonlyArray<View>) {
-    let left = 0;
-    let top = 0;
-    let row = 0;
-
-    for (const view of views) {
-      view.span = Math.round(view.canvas.width * (view.size <= finelyDrawnUpTo ? 2 : 1.3));
-
-      if (left + view.span > this.felt.width) {
-        left = 0;
-        top += row;
-        row = 0;
-      }
-
-      view.left = left;
-      view.top = top;
-      left += view.span;
-      row = Math.max(row, view.span);
-    }
-
-    this.felt.clear(top + row);
-  }
-
   private render(view: View, now: number, elapsed: number) {
-    const { left, top, span, size } = view;
-    const bottom = this.felt.canvas.height - top - span;
-
-    view.moment = view.figure.advance(now, elapsed);
-    this.felt.draw(view.moment, layoutOf(view.moment), size, { left, bottom, span, room: spread });
-  }
-
-  private show(view: View) {
-    const { canvas, context, left, top, span, size, moment } = view;
-
-    if (!moment) return;
+    const { canvas, context, size } = view;
     const scale = canvas.width / (100 * spread);
     const margin = (canvas.width - 100 * scale) / 2;
 
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.clearRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(this.felt.canvas, left, top, span, span, 0, 0, canvas.width, canvas.height);
-
     context.setTransform(scale, 0, 0, scale, margin, margin);
-    drawFace(context, moment, layoutOf(moment), size);
-    drawSign(context, moment, size);
+    drawToque(context, view.figure.advance(now, elapsed), size);
 
     if (view.drawn) return;
     view.drawn = true;
@@ -227,13 +158,6 @@ class Stage {
   }
 }
 
-let stage: Stage | null | undefined;
+let stage: Stage | undefined;
 
-export function openStage(): Stage | null {
-  if (stage !== undefined) return stage;
-  const felt = openFelt();
-
-  stage = felt && new Stage(felt);
-
-  return stage;
-}
+export const openStage = (): Stage => (stage ??= new Stage());

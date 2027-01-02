@@ -33,7 +33,11 @@ export function ToolStatusIcon({
 }
 
 export function ToolStatusBadge({ status }: { status: LocalTool["status"] }) {
-  return <span className="shrink-0 rounded-md bg-muted px-2 py-0.5 text-xs">{labels[status]}</span>;
+  return (
+    <span className="shrink-0 rounded-control bg-muted px-2 py-0.5 text-caption">
+      {labels[status]}
+    </span>
+  );
 }
 
 export function releaseNumber(text: string | null): string | undefined {

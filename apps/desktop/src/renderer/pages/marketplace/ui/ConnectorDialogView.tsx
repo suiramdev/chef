@@ -26,8 +26,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@chef/ui/components/select";
-import { Spinner } from "@chef/ui/components/spinner";
 import { Textarea } from "@chef/ui/components/textarea";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconAdd } from "@pixilui/icons/react/add";
 import { IconDelete } from "@pixilui/icons/react/delete";
 import type { ReactNode, RefObject } from "react";
@@ -257,8 +257,7 @@ export function ConnectorFormView({
         <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" disabled={pending}>
-          {pending && <Spinner data-icon="inline-start" aria-hidden />}
+        <Button type="submit" loading={pending}>
           {server ? "Save" : "Add connector"}
         </Button>
       </DialogFooter>
@@ -441,6 +440,7 @@ export function SecretRowView({
   const copy = secretCopy[kind];
   const rowName = name.trim();
   const problem = nameProblem ?? valueProblem;
+  const removeLabel = rowName ? `Remove ${rowName}` : copy.unnamed;
 
   return (
     <Field data-invalid={problem !== undefined || undefined}>
@@ -469,16 +469,18 @@ export function SecretRowView({
           aria-invalid={valueProblem !== undefined || undefined}
           onChange={(event) => onValueChange(event.target.value)}
         />
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          disabled={disabled}
-          aria-label={rowName ? `Remove ${rowName}` : copy.unnamed}
-          onClick={onRemove}
-        >
-          <IconDelete aria-hidden="true" />
-        </Button>
+        <WithTooltip label={removeLabel}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            disabled={disabled}
+            aria-label={removeLabel}
+            onClick={onRemove}
+          >
+            <IconDelete aria-hidden="true" />
+          </Button>
+        </WithTooltip>
       </div>
       {problem !== undefined && <FieldError>{problem}</FieldError>}
     </Field>

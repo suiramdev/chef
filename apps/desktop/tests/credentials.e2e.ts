@@ -9,7 +9,7 @@ import { choosePi, createTeam, withPiDesktop } from "./pi-fixture";
 import { lastToolResult, type PiReply } from "./pi-model-server";
 
 const secret = "sk_test_p4ntry-basil-9412";
-const everyone = "Pi, Recruiter, Lead, Dev, Reviewer";
+const everyone = "No agent, Recruiter, Lead, Dev, Reviewer";
 
 async function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
@@ -107,7 +107,7 @@ test("an agent asks for an API key in a secure form, uses it in a command withou
     await input.press("Enter");
 
     await expect(
-      window.getByRole("article", { name: "Pi message", exact: true }).last(),
+      window.getByRole("article", { name: "Agent message", exact: true }).last(),
     ).toContainText(`Result: length ${secret.length}, key [hidden: BILLING_API_KEY]`, {
       timeout: 20_000,
     });
@@ -124,7 +124,7 @@ test("an agent asks for an API key in a secure form, uses it in a command withou
     const saved = window.getByRole("list", { name: "Credentials", exact: true });
 
     await expect(saved.getByRole("listitem")).toContainText("Billing API key");
-    await expect(saved.getByRole("listitem")).toContainText("Only Pi");
+    await expect(saved.getByRole("listitem")).toContainText("Only missions with no agent");
 
     await window.screenshot({ path: test.info().outputPath("credentials-settings.png") });
 
@@ -203,11 +203,11 @@ test("the user adds a credential in Settings, replaces it, and its value never s
 
     await value.fill(`${secret}-2`);
     await agents.click();
-    await window.getByRole("option", { name: "Pi", exact: true }).click();
+    await window.getByRole("option", { name: "No agent", exact: true }).click();
 
-    await expect(agents).toHaveText("Pi");
+    await expect(agents).toHaveText("No agent");
 
-    await window.getByRole("option", { name: "Pi", exact: true }).click();
+    await window.getByRole("option", { name: "No agent", exact: true }).click();
     await window.keyboard.press("Escape");
     await value.press("Enter");
 
@@ -277,7 +277,7 @@ test("the user adds a credential in Settings, replaces it, and its value never s
     await editor.getByLabel("Label", { exact: true }).fill("Shipping key");
     await editor.getByLabel("Variable name", { exact: true }).fill("SHIPPING_KEY");
     await editedAgents.click();
-    await window.getByRole("option", { name: "Pi", exact: true }).click();
+    await window.getByRole("option", { name: "No agent", exact: true }).click();
     await window.screenshot({ path: test.info().outputPath("credential-edit.png") });
     await window.keyboard.press("Escape");
     await editor.getByRole("button", { name: "Save", exact: true }).click();
@@ -288,7 +288,7 @@ test("the user adds a credential in Settings, replaces it, and its value never s
     const shipping = rows.filter({ hasText: "SHIPPING_KEY" });
 
     await expect(shipping).toContainText("Shipping key");
-    await expect(shipping).toContainText("Shared with 3 agents");
+    await expect(shipping).toContainText("Shared with 2 agents and missions with no agent");
 
     await window.screenshot({ path: test.info().outputPath("credentials-edited.png") });
 

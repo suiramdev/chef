@@ -8,7 +8,7 @@ export function PullRequestWakeUpRow({
   text,
 }: {
   wakeUps: ReadonlyArray<PullRequestWakeUp>;
-  answerer: string;
+  answerer: string | null;
   text: string;
 }) {
   return (

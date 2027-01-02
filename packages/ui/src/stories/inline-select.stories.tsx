@@ -31,7 +31,7 @@ function Headline({ disabled = false }: { disabled?: boolean }) {
 
   return (
     <div className="flex max-w-xl flex-col gap-3">
-      <h1 className="text-3xl font-semibold tracking-tight text-balance">
+      <h1 className="text-display weight-bold text-balance">
         What are we cooking today in{" "}
         <Select items={projects} value={value} onValueChange={setValue} disabled={disabled}>
           <InlineSelectTrigger aria-label="Project">
@@ -43,7 +43,7 @@ function Headline({ disabled = false }: { disabled?: boolean }) {
         </Select>{" "}
         ?
       </h1>
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-body text-muted-foreground">
         Project: {value ? projects[value] : "none"}
       </p>
     </div>
@@ -99,7 +99,7 @@ function ServerItem({ value, status }: { value: string; status: "Connected" | "O
   return (
     <SelectItem value={value} disabled={status === "Offline"}>
       <span className="truncate">{servers[value]}</span>
-      <span className="ml-auto pl-4 text-xs">{status}</span>
+      <span className="ml-auto pl-4 text-caption">{status}</span>
     </SelectItem>
   );
 }
@@ -111,7 +111,7 @@ function ServerHeadline() {
 
   return (
     <div className="flex max-w-xl flex-col gap-3">
-      <h1 className="text-3xl font-semibold tracking-tight text-balance">
+      <h1 className="text-display weight-bold text-balance">
         What are we cooking today on{" "}
         <Select items={servers} value={server} onValueChange={setServer}>
           <InlineSelectTrigger aria-label="Server">
@@ -143,7 +143,7 @@ function ServerHeadline() {
         </Select>{" "}
         ?
       </h1>
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-body text-muted-foreground">
         {adding ? "Adding a project" : "Picking a project"}
       </p>
     </div>

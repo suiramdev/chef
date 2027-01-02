@@ -89,7 +89,11 @@ export const WithoutProject: Story = {
   play: async ({ canvas }) => {
     const project = canvas.getByRole("combobox", { name: "Project" });
 
-    await expect(project).toHaveTextContent("No project");
+    await expect(project).toHaveTextContent("without a project");
+    await expect(canvas.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "What should we build without a project?",
+    );
+
     await userEvent.click(project);
     await userEvent.click(await screen.findByRole("option", { name: "Website" }));
     await expect(chooseProject).toHaveBeenCalledWith("website");
@@ -126,7 +130,7 @@ export const InProjectOnServer: Story = {
   },
   play: async ({ canvas }) => {
     await expect(canvas.getByRole("heading", { level: 1 })).toHaveTextContent(
-      "What should we build on Studio Mac in Website ?",
+      "What should we build on Studio Mac in Website?",
     );
 
     await userEvent.click(canvas.getByRole("combobox", { name: "Project" }));

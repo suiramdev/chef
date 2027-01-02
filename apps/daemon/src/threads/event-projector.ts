@@ -33,6 +33,7 @@ export interface ProjectorOptions {
   readonly checkpoint?: (sessionId: string, checkpoint: string) => Effect.Effect<void, unknown>;
   readonly end?: (messageId: string, text: string) => Effect.Effect<EventBody, unknown>;
   readonly coalescing?: Coalescing;
+  readonly silent?: () => boolean;
 }
 
 export interface Reply {
@@ -53,14 +54,15 @@ export interface EventProjector {
 
 type Delta =
   | { readonly type: "message-delta" }
+  | { readonly type: "draft-delta"; readonly callId: string; readonly messageId: string }
   | { readonly type: "thinking-delta" }
   | { readonly type: "interface-delta"; readonly callId: string };
 
 type Buffer = Delta & { text: string };
 
 const sameDelta = (left: Delta, right: Delta) =>
-  left.type === "interface-delta"
-    ? right.type === "interface-delta" && left.callId === right.callId
+  left.type === "interface-delta" || left.type === "draft-delta"
+    ? right.type === left.type && left.callId === right.callId
     : left.type === right.type;
 
 function slices(text: string): string[] {
@@ -79,6 +81,7 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
   let started = false;
   let reply = "";
   let buffered: Buffer | undefined;
+  const drafts = new Map<string, { readonly messageId: string; text: string }>();
   // SAFETY: each flush starts a new epoch, so a stale window timer never persists a later buffer early.
   let epoch = 0;
 
@@ -86,6 +89,11 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
     Match.value(pending).pipe(
       Match.discriminatorsExhaustive("type")({
         "message-delta": (): EventBody => ({ type: "message-delta", messageId, text }),
+        "draft-delta": (draft): EventBody => ({
+          type: "message-delta",
+          messageId: draft.messageId,
+          text,
+        }),
         "thinking-delta": (): EventBody => ({ type: "thinking-delta", text }),
         "interface-delta": ({ callId }): EventBody => ({ type: "interface-delta", callId, text }),
       }),
@@ -120,11 +128,69 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
   const emitNow = (events: ReadonlyArray<EventBody>) =>
     Semaphore.withPermit(lock, Effect.andThen(persistBuffer, options.emit(events)));
 
-  const sendMessage = (text: string, workDone?: boolean) =>
+  const endOf = (id: string, text: string): Effect.Effect<EventBody, unknown> =>
+    options.end ? options.end(id, text) : Effect.succeed({ type: "message-end", messageId: id });
+
+  const endDrafts = Semaphore.withPermit(
+    lock,
+    Effect.gen(function* () {
+      yield* persistBuffer;
+
+      for (const [callId, draft] of drafts) {
+        drafts.delete(callId);
+        yield* options.emit([yield* endOf(draft.messageId, draft.text)]);
+      }
+    }),
+  );
+
+  const draftMessage = (
+    callId: string,
+    text: string,
+    scope: Scope.Scope,
+    failed: Deferred.Deferred<never, unknown>,
+  ) =>
+    Effect.gen(function* () {
+      let draft = drafts.get(callId);
+
+      if (!draft) {
+        draft = { messageId: randomUUID(), text: "" };
+        drafts.set(callId, draft);
+        yield* emitNow([messageStart(draft.messageId, { sent: true })]);
+      }
+
+      draft.text += text;
+      yield* append(
+        { type: "draft-delta", callId, messageId: draft.messageId },
+        text,
+        scope,
+        failed,
+      );
+    });
+
+  const sendMessage = (text: string, workDone?: boolean, callId?: string) =>
     Semaphore.withPermit(
       lock,
       Effect.gen(function* () {
         yield* persistBuffer;
+        const draft = callId === undefined ? undefined : drafts.get(callId);
+
+        if (callId !== undefined && draft) {
+          drafts.delete(callId);
+          const rest = text.startsWith(draft.text) ? text.slice(draft.text.length) : "";
+          const ending = yield* endOf(draft.messageId, text);
+
+          yield* options.emit([
+            ...slices(rest).map((part): EventBody => ({
+              type: "message-delta",
+              messageId: draft.messageId,
+              text: part,
+            })),
+            ending.type === "message-end" && workDone ? { ...ending, workDone } : ending,
+          ]);
+
+          return;
+        }
+
         const id = randomUUID();
         const chunks = slices(text).map((part): EventBody => ({
           type: "message-delta",
@@ -132,11 +198,11 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
           text: part,
         }));
 
-        const end = options.end
-          ? yield* options.end(id, text)
-          : { type: "message-end" as const, messageId: id };
-
-        yield* options.emit([messageStart(id, { sent: true, workDone }), ...chunks, end]);
+        yield* options.emit([
+          messageStart(id, { sent: true, workDone }),
+          ...chunks,
+          yield* endOf(id, text),
+        ]);
       }),
     );
 
@@ -199,8 +265,15 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
             ? Effect.andThen(flush, options.checkpoint(sessionId, checkpoint))
             : Effect.void,
         "turn.started": () => flush,
-        "message.delta": ({ text }) => append({ type: "message-delta" }, text, scope, failed),
-        "message.sent": ({ text, workDone }) => sendMessage(text, workDone),
+        "message.delta": ({ text }) =>
+          append(
+            { type: options.silent?.() ? "thinking-delta" : "message-delta" },
+            text,
+            scope,
+            failed,
+          ),
+        "message.drafted": ({ callId, text }) => draftMessage(callId, text, scope, failed),
+        "message.sent": ({ text, workDone, callId }) => sendMessage(text, workDone, callId),
         "reasoning.delta": ({ text }) => append({ type: "thinking-delta" }, text, scope, failed),
         "tool.updated": ({ activity }) => emitNow([{ type: "tool-activity", ...activity }]),
         "interface.started": ({ callId, title }) =>
@@ -227,7 +300,7 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
           emitNow([
             { type: "notice", level, text, ...(source === undefined ? undefined : { source }) },
           ]),
-        "turn.completed": () => flush,
+        "turn.completed": () => endDrafts,
       }),
     );
 
@@ -240,7 +313,7 @@ export function makeEventProjector(options: ProjectorOptions): EventProjector {
         yield* session.events.pipe(
           Stream.interruptWhen(Deferred.await(failed)),
           Stream.runForEach((event) => project(session, event, scope, failed)),
-          Effect.tapCause(() => Effect.ignore(flush)),
+          Effect.tapCause(() => Effect.ignore(endDrafts)),
         );
 
         yield* flush;

@@ -1,48 +1,38 @@
-import { cotton, gazes, hatLobes, inkOn, layoutOf, lookOf, posing } from "@chef/avatars";
+import { inkOn, lookOf, outlineOf, toneOf } from "@chef/avatars";
 import type { AgentAvatarId } from "@chef/domain";
 import { Image } from "expo-image";
+import { useId } from "react";
 import { View } from "react-native";
-import Svg, { Circle, G, Polygon, Rect } from "react-native-svg";
+import Svg, { Defs, Ellipse, G, LinearGradient, Path, Stop } from "react-native-svg";
 
-const degrees = (radians: number) => (radians * 180) / Math.PI;
+const outline = outlineOf();
 
 function FlatAvatar({ avatar, size }: { readonly avatar: AgentAvatarId; readonly size: number }) {
-  const { color, eyes } = lookOf(avatar);
-  const { head, headPlace, hatPlace, hatScale } = layoutOf(posing(avatar));
+  const id = useId();
+  const { color } = lookOf(avatar);
+  const { top, low } = toneOf(color);
 
   return (
     <Svg width={size} height={size} viewBox="0 0 100 100">
-      <G transform={`translate(${headPlace.x} ${headPlace.y})`}>
-        <Polygon
-          points={head.corners.map(([x, y]) => `${x},${-y}`).join(" ")}
-          fill={color}
-          stroke={color}
-          strokeWidth={head.rounding * 2}
-          strokeLinejoin="round"
-        />
-        {gazes[eyes].map(([width, height, tilt], eye) => (
-          <Rect
-            key={eye === 0 ? "left" : "right"}
-            x={-width / 2}
-            y={-height / 2}
-            width={width}
-            height={height}
-            rx={Math.min(width, height) / 2}
+      <Defs>
+        <LinearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor={top} />
+          <Stop offset="1" stopColor={low} />
+        </LinearGradient>
+      </Defs>
+      <G transform="translate(4 6) scale(0.92)">
+        <Path d={outline} fill={`url(#${id})`} />
+        {[42.5, 59.5].map((x) => (
+          <Ellipse
+            key={x}
+            cx={x}
+            cy={57}
+            rx={4.1}
+            ry={7.8}
             fill={inkOn(color)}
-            transform={`translate(${eye === 0 ? -9.5 : 9.5} ${-head.eyeHeight}) rotate(${tilt})`}
+            transform={`rotate(10 ${x} 57)`}
           />
         ))}
-      </G>
-      <G
-        transform={`translate(${hatPlace.x} ${hatPlace.y}) rotate(${degrees(hatPlace.turn)}) scale(${hatScale})`}
-      >
-        <G fill={cotton.puff}>
-          {hatLobes.map(([x, y, radius]) => (
-            <Circle key={x} cx={x} cy={-y - 10} r={radius} />
-          ))}
-          <Rect x={-22} y={-34} width={44} height={26} />
-        </G>
-        <Rect x={-24} y={-11} width={48} height={13} rx={3} fill={cotton.cuff} />
       </G>
     </Svg>
   );

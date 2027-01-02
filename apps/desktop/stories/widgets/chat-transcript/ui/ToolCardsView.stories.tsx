@@ -20,10 +20,10 @@ const meta = {
     children: (
       <>
         <ToolCardView pluginName="Weather" toolName="forecast">
-          <p className="text-sm">Sunny in Paris, 24 °C.</p>
+          <p className="text-body">Sunny in Paris, 24 °C.</p>
         </ToolCardView>
         <ToolCardView pluginName="Calendar" toolName="next_event">
-          <p className="text-sm">Design review at 14:00.</p>
+          <p className="text-body">Design review at 14:00.</p>
         </ToolCardView>
       </>
     ),

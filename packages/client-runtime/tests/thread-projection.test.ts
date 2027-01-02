@@ -331,6 +331,46 @@ describe("thread Run outcome projection", () => {
     expect(loss()).toBeNull();
   });
 
+  test("a proposed rule follows the reply until the user answers: saved, its line takes the proposal's place; refused, it goes away", () => {
+    const { events, append, message } = history();
+    const kinds = () => projectThread(events).entries.map((entry) => entry.kind);
+    const rule = "Never edit generated files.";
+
+    message("run", "reply", "Left it alone.");
+    append("run", { type: "message-end", messageId: "reply" });
+    append("run", { type: "rule-proposed", proposalId: "proposal", rule });
+    append("run", { type: "run-status", status: "completed", message: null });
+
+    expect(kinds()).toEqual(["message", "rule-proposal"]);
+
+    const waiting = [...events];
+
+    append("run", { type: "rule-refused", proposalId: "proposal" });
+
+    expect(kinds()).toEqual(["message"]);
+
+    events.splice(0, events.length, ...waiting);
+    message("next", "later", "Next task done.");
+    append("run", {
+      type: "agent-learned",
+      changeId: "change",
+      proposalId: "proposal",
+      kind: "rule",
+      created: true,
+      target: null,
+      summary: "Never edit generated files: change their source.",
+    });
+
+    expect(kinds()).toEqual(["message", "agent-learned", "message"]);
+
+    append("run", { type: "agent-change-undone", changeId: "change" });
+
+    expect(projectThread(events).entries[1]).toMatchObject({
+      change: { summary: "Never edit generated files: change their source." },
+      undone: true,
+    });
+  });
+
   describe("messages an agent sends", () => {
     const sending = () => {
       const { events, append, message } = history();
@@ -1364,5 +1404,59 @@ describe("streamed thread history", () => {
       ["other", "stir", "another pot"],
       ["run", "stir", "one lap, two laps"],
     ]);
+  });
+});
+
+describe("reactions", () => {
+  const messageId = "answer";
+
+  function withReaction() {
+    const thread = history();
+
+    thread.message("first", messageId, "Shall I open it?");
+    thread.append("first", { type: "message-end", messageId });
+    thread.append("first", { type: "run-status", status: "completed", message: null });
+    thread.append("second", {
+      type: "message-start",
+      messageId: "reaction",
+      role: "user",
+      context: { mentions: [], attachments: [], reaction: { messageId, emoji: "👍" } },
+    });
+
+    thread.append("second", { type: "message-delta", messageId: "reaction", text: "I reacted" });
+    thread.append("second", { type: "message-end", messageId: "reaction" });
+    thread.message("second", "next", "Opening it.");
+
+    return thread;
+  }
+
+  const messages = (events: ReadonlyArray<ThreadEvent>) =>
+    projectThread(events).entries.flatMap((entry) =>
+      entry.kind === "message" ? [[entry.text, entry.reactions]] : [],
+    );
+
+  test("shows on its message instead of as a message, until it is taken back", () => {
+    const { events, append } = withReaction();
+
+    expect(messages(events)).toEqual([
+      ["Shall I open it?", ["👍"]],
+      ["Opening it.", []],
+    ]);
+
+    append("second", { type: "reaction-removed", messageId, emoji: "👍" });
+
+    expect(messages(events)[0]).toEqual(["Shall I open it?", []]);
+  });
+
+  test("goes with the runs a rewind drops", () => {
+    const { events, append } = withReaction();
+
+    append("third", { type: "thread-rewound", runIds: ["second"] });
+
+    expect(messages(events)).toEqual([["Shall I open it?", []]]);
+  });
+
+  test("reads as text while its message isn't loaded", () => {
+    expect(messages(withReaction().events.slice(4))[0]).toEqual(["I reacted", []]);
   });
 });

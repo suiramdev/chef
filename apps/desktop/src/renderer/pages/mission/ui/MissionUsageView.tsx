@@ -7,6 +7,7 @@ import {
 } from "@chef/ui/components/collapsible";
 import { PopoverDescription, PopoverTitle } from "@chef/ui/components/popover";
 import { Skeleton } from "@chef/ui/components/skeleton";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
 import { IconBack } from "@pixilui/icons/react/back";
 import { IconForward } from "@pixilui/icons/react/forward";
@@ -79,13 +80,15 @@ function AmountWithMutedSubCents({ cost }: { cost: number }) {
       <NumberFlow
         value={Number(subCents)}
         format={{ minimumIntegerDigits: subCents.length, useGrouping: false }}
-        className="text-muted-foreground/70"
+        className="text-muted-foreground"
       />
     </NumberFlowGroup>
   );
 }
 
 const swatches = ["bg-chart-2", "bg-chart-1", "bg-chart-4", "bg-chart-3", "bg-chart-5"];
+
+const estimateNote = "Reported API-equivalent estimate, not your subscription invoice";
 
 type UsageState = "Stale" | "Loading" | "Partial" | null;
 
@@ -106,36 +109,38 @@ export function MissionCostButtonView({
   const restoring = state === "Loading";
 
   return (
-    <Button
-      ref={ref}
-      type="button"
-      variant="ghost"
-      size="sm"
-      className="-mr-3"
-      aria-label={
-        restoring
-          ? "Mission usage: loading"
-          : `Mission usage: ${amount}${state ? `, ${state.toLowerCase()}` : ""}`
-      }
-      title="Reported API-equivalent estimate, not your subscription invoice"
-      onClick={onClick}
-    >
-      {restoring ? (
-        <Skeleton aria-hidden="true" className="h-3.5 w-14" />
-      ) : (
-        <span className="text-foreground tabular-nums">
-          {cost === null ? (
-            amount
-          ) : (
-            <>
-              ≈ <Cost cost={cost} />
-            </>
-          )}
-        </span>
-      )}
-      {!restoring && state && <span>· {state}</span>}
-      <IconForward aria-hidden="true" />
-    </Button>
+    <WithTooltip label={estimateNote}>
+      <Button
+        ref={ref}
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="-mr-3"
+        aria-label={
+          restoring
+            ? "Mission usage: loading"
+            : `Mission usage: ${amount}${state ? `, ${state.toLowerCase()}` : ""}`
+        }
+        aria-description={estimateNote}
+        onClick={onClick}
+      >
+        {restoring ? (
+          <Skeleton aria-hidden="true" className="h-3.5 w-14" />
+        ) : (
+          <span className="text-foreground tabular-nums">
+            {cost === null ? (
+              amount
+            ) : (
+              <>
+                ≈ <Cost cost={cost} />
+              </>
+            )}
+          </span>
+        )}
+        {!restoring && state && <span>· {state}</span>}
+        <IconForward aria-hidden="true" />
+      </Button>
+    </WithTooltip>
   );
 }
 
@@ -144,7 +149,7 @@ const metricRow = "flex justify-between gap-3";
 export function ModelShareView({ order, share }: { order: number; share: number }) {
   return (
     <div
-      className={`min-w-1 grow-(--share) rounded-full transition-all duration-300 ease-out motion-reduce:transition-none ${swatches[order % swatches.length]}`}
+      className={`min-w-1 grow-(--share) rounded-full transition-grow duration-300 ease-out motion-reduce:transition-none ${swatches[order % swatches.length]}`}
       style={{ "--share": share } as CSSProperties} // SAFETY: CSSProperties omits custom properties.
     />
   );
@@ -176,13 +181,13 @@ export function ModelCostView({
             className={`mt-1.5 size-2 shrink-0 rounded-full ${swatches[order % swatches.length]}`}
           />
         )}
-        <span className="min-w-0 wrap-anywhere" title={model}>
-          {name}
-        </span>
+        <WithTooltip label={model}>
+          <span className="min-w-0 wrap-anywhere">{name}</span>
+        </WithTooltip>
       </dt>
       <dd className="shrink-0 text-right tabular-nums">
         {share !== undefined && (
-          <span className="mr-2 text-xs text-muted-foreground">
+          <span className="mr-2 text-caption text-muted-foreground">
             <Share share={share} />
           </span>
         )}
@@ -192,11 +197,19 @@ export function ModelCostView({
           <Cost cost={cost} />
         )}
         {partial && cost !== null && (
-          <span className="block text-xs text-muted-foreground">Partial</span>
+          <span className="block text-caption text-muted-foreground">Partial</span>
         )}
       </dd>
     </div>
   );
+}
+
+function usageNote(state: UsageState, cost: number | null) {
+  if (state === "Stale") return "History could not sync. Showing last reported usage.";
+  if (state === "Loading") return "Loading history. Totals may be incomplete.";
+  if (cost === null) return "No cost reported. Missing usage is not zero.";
+
+  return state === "Partial" ? "Some queries have no complete report." : null;
 }
 
 export function MissionUsageDetailsView({
@@ -234,62 +247,60 @@ export function MissionUsageDetailsView({
 }) {
   const back = useRef<HTMLButtonElement>(null);
   useEffect(() => back.current?.focus(), []);
+  const note = usageNote(state, cost);
 
   return (
     <div
       style={{ "--number-flow-mask-width": 0 } as CSSProperties} // SAFETY: CSSProperties omits custom properties.
     >
-      <div className="space-y-3 p-4">
+      <div className="flex flex-col gap-3 p-4">
         <div className="flex items-center gap-1">
-          <Button
-            ref={back}
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="-ml-1.5"
-            aria-label="Back to mission details"
-            onClick={onBack}
-          >
-            <IconBack aria-hidden="true" />
-          </Button>
+          <WithTooltip label="Back to mission details">
+            <Button
+              ref={back}
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="-ml-1.5"
+              aria-label="Back to mission details"
+              onClick={onBack}
+            >
+              <IconBack aria-hidden="true" />
+            </Button>
+          </WithTooltip>
           <PopoverTitle>Mission usage</PopoverTitle>
         </div>
         <PopoverDescription>API-equivalent estimate · USD</PopoverDescription>
-        <div className="space-y-1">
+        <div className="flex flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
             <p
               className={
                 cost === null
-                  ? "text-lg font-semibold"
-                  : "text-3xl/none font-semibold tracking-tight tabular-nums"
+                  ? "text-title weight-semibold"
+                  : "text-display weight-bold tabular-nums"
               }
             >
               {cost === null ? amountOf(cost) : <AmountWithMutedSubCents cost={cost} />}
             </p>
             {state && <Badge variant="secondary">{state}</Badge>}
           </div>
-          {(state !== null || cost === null) && (
-            <p role="status" className="text-xs text-pretty text-muted-foreground">
-              {state === "Stale"
-                ? "History could not sync. Showing last reported usage."
-                : state === "Loading"
-                  ? "Loading history. Totals may be incomplete."
-                  : cost === null
-                    ? "No cost reported. Missing usage is not zero."
-                    : "Some queries have no complete report."}
-            </p>
-          )}
+          <p
+            role="status"
+            className={note === null ? "sr-only" : "text-caption text-pretty text-muted-foreground"}
+          >
+            {note}
+          </p>
         </div>
       </div>
       {children && (
-        <div className="space-y-3 border-t border-border/60 p-4">
-          <p className="text-xs font-medium text-muted-foreground">Cost by model</p>
+        <div className="flex flex-col gap-3 border-t border-border/60 p-4">
+          <p className="text-caption weight-semibold text-muted-foreground">Cost by model</p>
           {shares && (
             <div aria-hidden="true" className="flex h-1.5 gap-0.5 overflow-hidden rounded-full">
               {shares}
             </div>
           )}
-          <dl className="space-y-2">{children}</dl>
+          <dl className="flex flex-col gap-2">{children}</dl>
         </div>
       )}
       <div className="border-t border-border/60 p-1.5">
@@ -304,8 +315,8 @@ export function MissionUsageDetailsView({
             </span>
           </CollapsibleTrigger>
           <CollapsibleContent>
-            <div className="space-y-4 px-2.5 pt-2 pb-2.5">
-              <dl className="space-y-1.5">
+            <div className="flex flex-col gap-4 px-2.5 pt-2 pb-2.5">
+              <dl className="flex flex-col gap-1.5">
                 {(
                   [
                     ["Input tokens", inputTokens],
@@ -338,7 +349,7 @@ export function MissionUsageDetailsView({
                   </dd>
                 </div>
               </dl>
-              <div className="space-y-2 text-xs/relaxed text-pretty text-muted-foreground">
+              <div className="flex flex-col gap-2 text-caption/relaxed text-pretty text-muted-foreground">
                 <p>SDK-reported estimate, not a subscription invoice or an amount owed.</p>
                 <p>
                   Includes preparation and delegated agents. Resumed session totals are counted

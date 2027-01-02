@@ -11,6 +11,7 @@ import { IconKeyboard } from "@pixilui/icons/react/keyboard";
 import { IconNotify } from "@pixilui/icons/react/notify";
 import { IconResponsive } from "@pixilui/icons/react/responsive";
 import { IconSettings } from "@pixilui/icons/react/settings";
+import { IconVoiceMode } from "@pixilui/icons/react/voice-mode";
 
 export const forgePages = [
   { forge: "github", label: "GitHub", cli: "gh" },
@@ -45,6 +46,7 @@ export const settingsGroups = [
       { to: "/settings/credentials", label: "Credentials", icon: IconKey, submenu: null },
       { to: "/settings/models", label: "Models", icon: IconAiBrain, submenu: null },
       { to: "/settings/rephrase", label: "Rephrase", icon: IconEnhance, submenu: null },
+      { to: "/settings/voice", label: "Voice", icon: IconVoiceMode, submenu: null },
     ],
   },
   {

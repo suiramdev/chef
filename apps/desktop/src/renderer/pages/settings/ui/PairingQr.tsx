@@ -9,7 +9,7 @@ export function PairingQr({ link, expired }: { link: string; expired: boolean })
 
   return (
     <div
-      className={`relative size-52 shrink-0 overflow-hidden rounded-xl ${expired ? "bg-muted" : ""}`}
+      className={`relative size-52 shrink-0 overflow-hidden rounded-container ${expired ? "bg-muted" : ""}`}
       data-testid="pairing-qr"
     >
       <svg
@@ -27,7 +27,7 @@ export function PairingQr({ link, expired }: { link: string; expired: boolean })
         <path d={path} fill="black" className={modules} />
       </svg>
       {expired && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm font-medium text-foreground">
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-body weight-semibold text-foreground">
           <IconHourglass aria-hidden="true" className="size-6" />
           Expired
         </div>

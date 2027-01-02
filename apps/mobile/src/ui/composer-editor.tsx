@@ -4,14 +4,14 @@ import {
   type MentionedValue,
   payloadOf,
 } from "@chef/client-runtime/mentions";
-import { type AgentAvatarId, botAvatar, piAvatar, type Repository } from "@chef/domain";
+import { type AgentAvatarId, botAvatar, type Repository } from "@chef/domain";
 import type { Snapshot } from "@chef/protocol";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { StyleSheet } from "react-native";
 
 import { useTheme } from "../lib/theme";
 import type { Attachment } from "../model/attachments";
-import { useFeltStills } from "../model/felt-stills";
+import { useAvatarStills } from "../model/avatar-stills";
 import { editorValue, type MentionQuery, type Prompt, promptOf, samePrompt } from "../model/prompt";
 import { ComposerEditorView } from "./composer-editor-view";
 import ComposerEditorDom, { type EditorDraft } from "./composer-editor.dom";
@@ -38,6 +38,7 @@ export function ComposerEditor({
   readonly attachments: ReadonlyArray<Attachment>;
   readonly snapshot: Snapshot | null;
   readonly placeholder: string;
+  readonly suggestion: string | null;
   readonly open: boolean;
   readonly disabled: boolean;
   readonly autoFocus: boolean;
@@ -82,15 +83,12 @@ export function ComposerEditor({
     [snapshot, targets],
   );
 
-  const avatars = useMemo<ReadonlyArray<AgentAvatarId>>(
-    () => [piAvatar, ...bots.map(botAvatar)],
-    [bots],
-  );
+  const avatars = useMemo<ReadonlyArray<AgentAvatarId>>(() => bots.map(botAvatar), [bots]);
 
-  const stills = useFeltStills(avatars);
+  const stills = useAvatarStills(avatars);
 
   const pictures = useMemo(() => {
-    const found: Record<string, string | null | undefined> = { "agent:pi": stills[piAvatar] };
+    const found: Record<string, string | null | undefined> = {};
 
     for (const bot of bots) found[`agent:${bot.id}`] = bot.image ?? stills[botAvatar(bot)];
 

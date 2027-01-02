@@ -18,7 +18,7 @@ export const Default: Story = {};
 export const Large: Story = { args: { large: true, className: "size-24 shrink-0" } };
 
 export const Custom: Story = {
-  args: { avatar: "triangle-ff8a00-round", className: "size-24 shrink-0", label: "Dev" },
+  args: { avatar: "toque-fba634-crown", className: "size-24 shrink-0", label: "Dev" },
   play: async ({ canvas }) => {
     await expect(canvas.getByRole("img", { name: "Dev" })).toBeVisible();
   },

@@ -176,8 +176,14 @@ export const AccountOptions: Story = {
         count={2}
         usage={
           <UsageView>
-            <UsageWindowView label="5 hours" used={62.4} resets="18:00" />
-            <UsageWindowView label="Weekly" used={94} />
+            <UsageWindowView label="5 hours" used={62.4} status="allowed" resets="18:00" />
+            <UsageWindowView label="Weekly" used={94} status="warning" />
+            <UsageWindowView
+              label="Weekly (Opus)"
+              used={null}
+              status="reached"
+              resets="Mon 18:00"
+            />
           </UsageView>
         }
         onName={fn()}

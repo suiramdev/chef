@@ -1,7 +1,7 @@
 import { IconCheck } from "@pixilui/icons/react/check";
 import { IconPuzzle } from "@pixilui/icons/react/puzzle";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect } from "storybook/test";
+import { expect, screen, userEvent, waitFor } from "storybook/test";
 
 import {
   MissionBadgesView,
@@ -48,6 +48,10 @@ export const Icons: Story = {
     ),
   },
   play: async ({ canvas }) => {
-    await expect(canvas.getByTitle("Deploy: Failed")).toBeVisible();
+    const label = canvas.getByText("Deploy: Failed");
+
+    await expect(label.parentElement).toBeVisible();
+    await userEvent.hover(label.parentElement!);
+    await waitFor(() => expect(screen.getAllByText("Deploy: Failed")).toHaveLength(2));
   },
 };

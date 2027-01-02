@@ -18,8 +18,8 @@ function Dimensions(props: Pick<ComponentProps<typeof PopoverContent>, "side" | 
   const [height, setHeight] = useState("240");
 
   return (
-    <div className="space-y-4">
-      <p role="status" className="text-sm text-muted-foreground">
+    <div className="flex flex-col items-start gap-4">
+      <p role="status" className="text-body text-muted-foreground">
         Size: {width} × {height} px
       </p>
       <Popover>

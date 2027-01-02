@@ -120,7 +120,13 @@ await runPromise(
             const plugins = new Plugins(database, parts);
             const extensions = new PiExtensions({ dataDirectory, database, plugins });
 
-            await extensions.install(root);
+            const installed = await extensions.install(root);
+
+            assert.deepEqual(
+              installed.extensions.map(({ name }) => name),
+              ["Pot (bundled.js)", "Pot (stir.js)", "Pot (typed.ts)"],
+            );
+
             const sdk = await loadPiSdk();
             // SAFETY: the tools under test never read their context.
             const context = {} as ExtensionContext;

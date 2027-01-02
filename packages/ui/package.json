@@ -67,6 +67,7 @@
     "./components/progress": "./src/components/ui/progress.tsx",
     "./components/questionnaire": "./src/components/ui/questionnaire.tsx",
     "./components/radio-group": "./src/components/ui/radio-group.tsx",
+    "./components/reactions": "./src/components/ui/reactions.tsx",
     "./components/resizable": "./src/components/ui/resizable.tsx",
     "./components/scroll-area": "./src/components/ui/scroll-area.tsx",
     "./components/select": "./src/components/ui/select.tsx",

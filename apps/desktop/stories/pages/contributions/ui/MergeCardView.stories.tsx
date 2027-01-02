@@ -146,7 +146,9 @@ export const Merging: Story = {
     ),
   },
   play: async () => {
-    await expect(await screen.findByRole("button", { name: "Merging…" })).toBeDisabled();
+    await expect(
+      await screen.findByRole("button", { name: "Create a merge commit" }),
+    ).toBeDisabled();
   },
 };
 

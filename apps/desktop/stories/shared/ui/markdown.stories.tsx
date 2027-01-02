@@ -8,7 +8,7 @@ const meta = {
   component: ResponseMarkdown,
   decorators: [
     (Story) => (
-      <div className="w-xl text-sm">
+      <div className="w-xl text-body">
         <Story />
       </div>
     ),

@@ -20,7 +20,7 @@ test("the Marketplace browses, searches and installs entries, removes an agent w
     await window.emulateMedia({ reducedMotion: "reduce" });
     await desktop.resize(1440, 960);
     await window
-      .getByRole("navigation", { name: "Main", exact: true })
+      .getByRole("navigation", { name: "Shortcuts", exact: true })
       .getByRole("link", { name: "Marketplace", exact: true })
       .click();
 
@@ -224,9 +224,9 @@ test("an update waits for the user, and reviewing it keeps the instructions they
     await window.emulateMedia({ reducedMotion: "reduce" });
     await desktop.resize(1440, 960);
 
-    const main = window.getByRole("navigation", { name: "Main", exact: true });
+    const shortcuts = window.getByRole("navigation", { name: "Shortcuts", exact: true });
 
-    await expect(main.getByText("Updates available: 2")).toBeAttached();
+    await expect(shortcuts.getByText("Updates available: 2")).toBeAttached();
 
     await openInstalled(window, "Agents");
     const page = window.getByRole("tabpanel", { name: "Marketplace" });
@@ -273,7 +273,7 @@ test("Recruiter loads its Marketplace skills in a conversation", async () => {
 
     await window.emulateMedia({ reducedMotion: "reduce" });
     await window
-      .getByRole("navigation", { name: "Main", exact: true })
+      .getByRole("navigation", { name: "Shortcuts", exact: true })
       .getByRole("link", { name: "Marketplace", exact: true })
       .click();
 

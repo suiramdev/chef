@@ -9,7 +9,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
-import { Spinner } from "@chef/ui/components/spinner";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconAdd } from "@pixilui/icons/react/add";
 import { IconCloudDownload } from "@pixilui/icons/react/cloud-download";
 import { IconDelete } from "@pixilui/icons/react/delete";
@@ -60,12 +60,12 @@ export function PackBannerView({ slug, skills }: { slug: string; skills: number 
   return (
     <section
       aria-label={slug}
-      className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-xl bg-muted px-6 py-5"
+      className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-container bg-muted px-6 py-5"
     >
       <EntryIcon icon={packIcon} large />
       <div className="min-w-56 flex-1">
-        <h2 className="text-base font-semibold">{slug}</h2>
-        <p className="text-sm text-muted-foreground">
+        <h2 className="text-title weight-semibold">{slug}</h2>
+        <p className="text-body text-muted-foreground">
           {plural(skills, "skill")} for planning, writing less code and checking the work. Comes
           with Chef.
         </p>
@@ -103,9 +103,8 @@ export function SkillsUpdateView({
     <UpdateNotice
       title={`${slug} ${version} is available`}
       action={
-        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onUpdate}>
-          {busy && <Spinner data-icon="inline-start" aria-hidden />}
-          {busy ? "Updating…" : edited ? "Review update" : "Update"}
+        <Button type="button" variant="outline" size="sm" loading={busy} onClick={onUpdate}>
+          {edited ? "Review update" : "Update"}
         </Button>
       }
     >
@@ -202,15 +201,12 @@ export function UpdateAllButton({
       type="button"
       variant="ghost"
       size="sm"
-      disabled={disabled || updating}
+      disabled={disabled}
+      loading={updating}
       onClick={onUpdate}
     >
-      {updating ? (
-        <Spinner data-icon="inline-start" aria-hidden />
-      ) : (
-        <IconRegenerate data-icon="inline-start" aria-hidden="true" />
-      )}
-      {updating ? "Updating…" : "Update all from skills.sh"}
+      <IconRegenerate data-icon="inline-start" aria-hidden="true" />
+      Update all from skills.sh
     </Button>
   );
 }
@@ -278,18 +274,20 @@ export function InstalledEntryMenuView({
 }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`More actions for ${slug}`}
-          />
-        }
-      >
-        <IconMore aria-hidden="true" />
-      </DropdownMenuTrigger>
+      <WithTooltip label={`More actions for ${slug}`}>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`More actions for ${slug}`}
+            />
+          }
+        >
+          <IconMore aria-hidden="true" />
+        </DropdownMenuTrigger>
+      </WithTooltip>
       <DropdownMenuContent align="end" className="w-48">
         {onShowFolder && (
           <DropdownMenuItem onClick={onShowFolder}>
@@ -351,12 +349,12 @@ export function OwnSkillView({
           type="button"
           variant="ghost"
           size="sm"
-          disabled={cliMissing || updating}
-          aria-label={updating ? `Updating ${name}` : `Update ${name}`}
+          disabled={cliMissing}
+          loading={updating}
+          aria-label={`Update ${name}`}
           onClick={onUpdate}
         >
-          {updating && <Spinner data-icon="inline-start" aria-hidden />}
-          {updating ? "Updating…" : "Update"}
+          Update
         </Button>
       ) : (
         <Button
@@ -370,19 +368,21 @@ export function OwnSkillView({
         </Button>
       )}
       <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              disabled={fromSkillsSh && cliMissing}
-              aria-label={`More actions for ${name}`}
-            />
-          }
-        >
-          <IconMore aria-hidden="true" />
-        </DropdownMenuTrigger>
+        <WithTooltip label={`More actions for ${name}`}>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                disabled={fromSkillsSh && cliMissing}
+                aria-label={`More actions for ${name}`}
+              />
+            }
+          >
+            <IconMore aria-hidden="true" />
+          </DropdownMenuTrigger>
+        </WithTooltip>
         <DropdownMenuContent align="end" className="w-44">
           <DropdownMenuItem variant="destructive" onClick={onRemove}>
             <IconDelete aria-hidden="true" />

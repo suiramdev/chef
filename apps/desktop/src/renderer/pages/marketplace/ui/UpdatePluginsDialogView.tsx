@@ -43,21 +43,21 @@ export function PluginUpdateChanges({
 }) {
   return (
     <section aria-label={name} className="grid min-w-0 gap-2">
-      <h3 className="text-sm font-medium">
+      <h3 className="text-subtitle weight-semibold">
         {name} <span className="font-normal text-muted-foreground tabular-nums">{versions}</span>
       </h3>
       {problem && <CommandError message={`This version doesn’t work in your Chef. ${problem}`} />}
-      {parts && <ul className="grid gap-1 text-sm">{parts}</ul>}
+      {parts && <ul className="grid gap-1 text-body">{parts}</ul>}
       {overrides && (
         <ul
           aria-label={`Parts of Chef ${name} changes`}
-          className="divide-y rounded-lg border text-xs"
+          className="divide-y rounded-control border text-caption"
         >
           {overrides}
         </ul>
       )}
       {!parts && !overrides && (
-        <p className="text-sm text-muted-foreground">
+        <p className="text-body text-muted-foreground">
           Changes the same parts of Chef as the version you have.
         </p>
       )}
@@ -92,11 +92,9 @@ export function UpdatePluginsDialogView({
             than this list shows.
           </DialogDescription>
         </DialogHeader>
-        {loading && (
-          <p role="status" className="text-sm">
-            <LoadingText>Looking at the new version…</LoadingText>
-          </p>
-        )}
+        <p role="status" className="text-body empty:sr-only">
+          {loading && <LoadingText>Looking at the new version…</LoadingText>}
+        </p>
         {error !== undefined && <CommandError message={error} />}
         {children}
         <DialogFooter>

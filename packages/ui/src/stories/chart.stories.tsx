@@ -70,8 +70,8 @@ function ChartFigure({
   return (
     <figure className="flex flex-col gap-2">
       <figcaption>
-        <p className="font-medium">{title}</p>
-        <p className="text-sm text-muted-foreground">{description}</p>
+        <p className="weight-semibold">{title}</p>
+        <p className="text-body text-muted-foreground">{description}</p>
       </figcaption>
       {children}
     </figure>

@@ -15,7 +15,7 @@ export function PluginSectionFailedView({
   pluginName: string;
 }) {
   return (
-    <p className="px-2 py-1 text-xs text-sidebar-foreground/60">
+    <p className="px-2 py-1 text-caption text-sidebar-foreground/60">
       {title} stopped working. The error is on {pluginName}’s row in Marketplace › Plug-ins.
     </p>
   );

@@ -1,17 +1,16 @@
 import {
   type AgentAvatarId,
-  type AvatarEyes,
+  type AvatarAccessory,
+  avatarAccessories,
   avatarEyes,
   type AvatarPresetId,
-  type AvatarShape,
   avatarShapes,
   type CustomAvatarId,
 } from "@chef/domain";
 
 export interface AvatarLook {
-  readonly shape: AvatarShape;
   readonly color: string;
-  readonly eyes: AvatarEyes;
+  readonly accessory: AvatarAccessory;
 }
 
 export const palette: ReadonlyArray<{ readonly name: string; readonly color: string }> = [
@@ -41,60 +40,109 @@ export const palette: ReadonlyArray<{ readonly name: string; readonly color: str
 ];
 
 const presets: Readonly<Record<AvatarPresetId, AvatarLook>> = {
-  chef: { shape: "square", color: "#878fa1", eyes: "round" },
-  fox: { shape: "diamond", color: "#fba634", eyes: "angry" },
-  pup: { shape: "halfCircle", color: "#3fa768", eyes: "lean" },
-  alien: { shape: "circle", color: "#568afb", eyes: "odd" },
-  spider: { shape: "triangle", color: "#fb6939", eyes: "angry" },
-  turtle: { shape: "pentagon", color: "#36a3a3", eyes: "sleepy" },
-  cat: { shape: "hexagon", color: "#edbe32", eyes: "round" },
-  moth: { shape: "square", color: "#af8164", eyes: "sleepy" },
-  squid: { shape: "diamond", color: "#868d97", eyes: "lean" },
-  imp: { shape: "triangle", color: "#ee5da1", eyes: "wink" },
-  chick: { shape: "pill", color: "#eb5161", eyes: "round" },
-  rabbit: { shape: "pentagon", color: "#8969fa", eyes: "wide" },
-  snail: { shape: "circle", color: "#c98944", eyes: "lean" },
-  crab: { shape: "halfCircle", color: "#f66b54", eyes: "round" },
-  whale: { shape: "pill", color: "#499ce4", eyes: "sleepy" },
-  hedgehog: { shape: "hexagon", color: "#a88771", eyes: "round" },
-  snake: { shape: "diamond", color: "#7dba36", eyes: "sly" },
-  elephant: { shape: "pentagon", color: "#889bc1", eyes: "lean" },
-  bull: { shape: "halfCircle", color: "#c4616f", eyes: "angry" },
-  bat: { shape: "triangle", color: "#a572dd", eyes: "wink" },
-  dino: { shape: "hexagon", color: "#34b88f", eyes: "wide" },
-  caterpillar: { shape: "pill", color: "#a6bc2f", eyes: "odd" },
-  sheep: { shape: "square", color: "#b1a69a", eyes: "sleepy" },
-  octopus: { shape: "circle", color: "#e16fce", eyes: "round" },
+  chef: { color: "#878fa1", accessory: "none" },
+  fox: { color: "#fba634", accessory: "crown" },
+  pup: { color: "#3fa768", accessory: "headphones" },
+  alien: { color: "#568afb", accessory: "glasses" },
+  spider: { color: "#fb6939", accessory: "antennae" },
+  turtle: { color: "#36a3a3", accessory: "orbit" },
+  cat: { color: "#edbe32", accessory: "cap" },
+  moth: { color: "#af8164", accessory: "pencil" },
+  squid: { color: "#868d97", accessory: "bolt" },
+  imp: { color: "#ee5da1", accessory: "beret" },
+  chick: { color: "#eb5161", accessory: "friedEgg" },
+  rabbit: { color: "#8969fa", accessory: "flower" },
+  snail: { color: "#c98944", accessory: "catEars" },
+  crab: { color: "#f66b54", accessory: "stem" },
+  whale: { color: "#499ce4", accessory: "scarf" },
+  hedgehog: { color: "#a88771", accessory: "bearEars" },
+  snake: { color: "#7dba36", accessory: "sprout" },
+  elephant: { color: "#889bc1", accessory: "headphones" },
+  bull: { color: "#c4616f", accessory: "flame" },
+  bat: { color: "#a572dd", accessory: "bow" },
+  dino: { color: "#34b88f", accessory: "leaf" },
+  caterpillar: { color: "#a6bc2f", accessory: "antennae" },
+  sheep: { color: "#b1a69a", accessory: "beret" },
+  octopus: { color: "#e16fce", accessory: "catEars" },
 };
 
-const shapeNames: Readonly<Record<AvatarShape, string>> = {
-  circle: "Circle",
-  halfCircle: "Half circle",
-  triangle: "Triangle",
-  square: "Square",
-  diamond: "Diamond",
-  pentagon: "Pentagon",
-  hexagon: "Hexagon",
-  pill: "Pill",
+const accessoryNames: Readonly<Record<AvatarAccessory, string>> = {
+  none: "No accessory",
+  crown: "Crown",
+  headphones: "Headphones",
+  glasses: "Glasses",
+  antennae: "Antennae",
+  orbit: "Orbit",
+  cap: "Cap",
+  pencil: "Pencil",
+  bolt: "Bolt",
+  beret: "Beret",
+  friedEgg: "Fried egg",
+  flower: "Flower",
+  sprout: "Sprout",
+  catEars: "Cat ears",
+  stem: "Tomato stem",
+  scarf: "Scarf",
+  bearEars: "Bear ears",
+  bow: "Bow",
+  leaf: "Leaf",
+  flame: "Flame",
 };
+
+const wearable = avatarAccessories.filter((accessory) => accessory !== "none");
 
 const isPreset = (id: AgentAvatarId): id is AvatarPresetId => Object.hasOwn(presets, id);
 
+function accessoryFor(shape: string, eyes: string): AvatarAccessory {
+  const place =
+    avatarShapes.findIndex((name) => name === shape) * avatarEyes.length +
+    avatarEyes.findIndex((name) => name === eyes);
+
+  return wearable[Math.max(0, place) % wearable.length] ?? "none";
+}
+
 export function lookOf(id: AgentAvatarId): AvatarLook {
   if (isPreset(id)) return presets[id];
-  const [shape, color, eyes] = id.split("-");
+  const [kind = "", color = "", detail = ""] = id.split("-");
 
   return {
-    shape: avatarShapes.find((name) => name === shape) ?? "circle",
     color: `#${color}`,
-    eyes: avatarEyes.find((name) => name === eyes) ?? "round",
+    accessory:
+      kind === "toque"
+        ? (avatarAccessories.find((name) => name === detail) ?? "none")
+        : accessoryFor(kind, detail),
   };
 }
 
-export const avatarOf = ({ shape, color, eyes }: AvatarLook): CustomAvatarId =>
-  `${shape}-${color.slice(1).toLowerCase()}-${eyes}`;
+export const avatarOf = ({ color, accessory }: AvatarLook): CustomAvatarId =>
+  `toque-${color.slice(1).toLowerCase()}-${accessory}`;
 
-export const shapeName = (shape: AvatarShape): string => shapeNames[shape];
+export const accessoryName = (accessory: AvatarAccessory): string => accessoryNames[accessory];
 
 export const colorName = (color: string): string =>
   palette.find((swatch) => swatch.color === color)?.name ?? "Custom color";
+
+function anyUnused<T>(all: ReadonlyArray<T>, used: ReadonlyArray<T>): T {
+  const free = all.filter((item) => !used.includes(item));
+  const choices = free.length > 0 ? free : all;
+
+  return choices[Math.floor(Math.random() * choices.length)]!;
+}
+
+export function randomAvatar(
+  taken: ReadonlyArray<AgentAvatarId>,
+  current?: AgentAvatarId,
+): CustomAvatarId {
+  const looks = [...taken, ...(current ? [current] : [])].map(lookOf);
+
+  return avatarOf({
+    color: anyUnused(
+      palette.map(({ color }) => color),
+      looks.map(({ color }) => color),
+    ),
+    accessory: anyUnused(
+      wearable,
+      looks.map(({ accessory }) => accessory),
+    ),
+  });
+}

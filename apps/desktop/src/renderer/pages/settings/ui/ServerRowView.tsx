@@ -7,6 +7,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconCopyLink } from "@pixilui/icons/react/copy-link";
 import { IconDelete } from "@pixilui/icons/react/delete";
 import { IconEdit } from "@pixilui/icons/react/edit";
@@ -93,7 +94,7 @@ export function ServerRowView({
         />
       ) : (
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
+          <div className="flex flex-wrap items-center gap-2 text-body weight-semibold">
             <span className="min-w-0 break-words">{name}</span>
             {local && (
               <Badge variant="secondary" size="sm">
@@ -154,19 +155,21 @@ export function ServerRowView({
           }}
         >
           <span className={editing ? "hidden" : "contents"}>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  ref={menuButton}
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={`Actions for ${name}`}
-                />
-              }
-            >
-              <IconMore aria-hidden="true" />
-            </DropdownMenuTrigger>
+            <WithTooltip label={`Actions for ${name}`}>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    ref={menuButton}
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Actions for ${name}`}
+                  />
+                }
+              >
+                <IconMore aria-hidden="true" />
+              </DropdownMenuTrigger>
+            </WithTooltip>
           </span>
           <DropdownMenuContent
             align="end"
@@ -185,7 +188,7 @@ export function ServerRowView({
               Rename
             </DropdownMenuItem>
             {hasAddress && (
-              <DropdownMenuItem onClick={onCopyAddress}>
+              <DropdownMenuItem data-sound="off" onClick={onCopyAddress}>
                 <IconCopyLink aria-hidden="true" />
                 Copy address
               </DropdownMenuItem>

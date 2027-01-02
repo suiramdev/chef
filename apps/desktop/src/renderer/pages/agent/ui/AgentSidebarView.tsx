@@ -27,6 +27,7 @@ export function AgentMissionRow({
   finished,
   badges,
   badgesId,
+  onOpen,
 }: {
   missionId: string;
   name: string;
@@ -35,6 +36,7 @@ export function AgentMissionRow({
   finished: string;
   badges?: ReactNode;
   badgesId?: string;
+  onOpen?(): void;
 }) {
   return (
     <div role="listitem">
@@ -42,11 +44,11 @@ export function AgentMissionRow({
         size="sm"
         aria-label={name}
         aria-describedby={badgesId}
-        render={<Link to="/missions/$missionId" params={{ missionId }} />}
+        render={<Link to="/missions/$missionId" params={{ missionId }} onClick={onOpen} />}
       >
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium">{name}</span>
-          <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+          <span className="block truncate text-body weight-semibold">{name}</span>
+          <span className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
             <MissionStatusIcon status={status} />
             <span className="truncate">{project ?? "No project"}</span>
             {status === "Completed" && <span className="shrink-0">· {finished}</span>}
@@ -69,8 +71,8 @@ export function MissionGroupView({
   children: ReactNode;
 }) {
   return (
-    <section aria-label={title} className="space-y-2">
-      <h3 className="flex items-center gap-1.5 text-xs text-muted-foreground">
+    <section aria-label={title} className="flex flex-col gap-2">
+      <h3 className="flex items-center gap-1.5 text-caption text-muted-foreground">
         {title}
         <span className="tabular-nums">{count}</span>
       </h3>
@@ -80,11 +82,11 @@ export function MissionGroupView({
 }
 
 export function AgentMissionsView({ children }: { children: ReactNode }) {
-  return <div className="space-y-5 p-3">{children}</div>;
+  return <div className="flex flex-col gap-5 p-3">{children}</div>;
 }
 
 export function NoAgentMissions({ name }: { name: string }) {
-  return <p className="p-4 text-sm text-muted-foreground">{name} doesn’t own a mission yet.</p>;
+  return <p className="p-4 text-body text-muted-foreground">{name} doesn’t own a mission yet.</p>;
 }
 
 export function AgentSidebarView({
@@ -96,6 +98,7 @@ export function AgentSidebarView({
   tab,
   onTabChange,
   missions,
+  log,
   activity,
   details,
 }: {
@@ -107,6 +110,7 @@ export function AgentSidebarView({
   tab: AgentSidebarTab;
   onTabChange(tab: AgentSidebarTab): void;
   missions: ReactNode;
+  log?: ReactNode;
   activity: ReactNode;
   details: ReactNode;
 }) {
@@ -128,8 +132,8 @@ export function AgentSidebarView({
         <div className="-mb-2 flex shrink-0 flex-col items-center gap-4 border-b px-3 pt-6 pb-2">
           <AgentAvatarBadge avatar={avatar} mood={mood} large className="size-14" />
           <div className="max-w-full min-w-0 text-center">
-            <h2 className="truncate text-base font-semibold">{name}</h2>
-            <p className="truncate text-sm text-muted-foreground">{title}</p>
+            <h2 className="truncate text-title weight-semibold">{name}</h2>
+            <p className="truncate text-body text-muted-foreground">{title}</p>
           </div>
           <TabsList size="compact" aria-label={`${name} views`}>
             {agentSidebarTabs.map((value) => (
@@ -143,7 +147,10 @@ export function AgentSidebarView({
           <ScrollArea className="min-h-0 flex-1">{missions}</ScrollArea>
         </TabsContent>
         <TabsContent value="activity" className="flex min-h-0 flex-col">
-          <ScrollArea className="min-h-0 flex-1">{activity}</ScrollArea>
+          <ScrollArea className="min-h-0 flex-1">
+            {log && <div className="p-3 empty:hidden">{log}</div>}
+            {activity}
+          </ScrollArea>
         </TabsContent>
         <TabsContent value="details" className="flex min-h-0 flex-col">
           {details}

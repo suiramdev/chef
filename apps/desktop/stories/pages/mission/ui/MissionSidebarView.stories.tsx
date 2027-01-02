@@ -79,7 +79,7 @@ const meta = {
               missionId="windows-scroll"
               name="Check the scroll on Windows"
               status="In progress"
-              avatar={<AgentAvatar avatar="triangle-ff8a00-round" className="size-4 shrink-0" />}
+              avatar={<AgentAvatar avatar="toque-fba634-crown" className="size-4 shrink-0" />}
             />
           </ActivitySectionView>
           <ActivitySectionView title="Sub-agents" count={1} Icon={IconAgentTeam}>
@@ -129,7 +129,9 @@ export const StartedMissionWithBadge: Story = {
               missionId="windows-scroll"
               name="Check the scroll on Windows"
               status="In progress"
-              badges={<span className="text-xs text-muted-foreground">Time spent: 2 h 10 min</span>}
+              badges={
+                <span className="text-caption text-muted-foreground">Time spent: 2 h 10 min</span>
+              }
             />
           </ActivitySectionView>
         </ActivityListView>
@@ -161,7 +163,7 @@ export const SubAgent: Story = {
           status="Done"
           onBack={backToActivity}
         >
-          <p className="text-sm">The list remounts when a mission is archived.</p>
+          <p className="text-body">The list remounts when a mission is archived.</p>
         </DelegationDetailView>
       </MissionTabPanelView>
     ),
@@ -178,7 +180,7 @@ export const PullRequest: Story = {
     children: (
       <MissionTabPanelView value="changes">
         <PullRequestDetailView request="Pull request" onBack={fn()}>
-          <p className="p-3 text-sm">Keep the sidebar scroll</p>
+          <p className="p-3 text-body">Keep the sidebar scroll</p>
         </PullRequestDetailView>
       </MissionTabPanelView>
     ),
@@ -191,10 +193,10 @@ export const Changes: Story = {
     children: (
       <MissionTabPanelView value="changes">
         <PullRequestCardsView>
-          <p className="text-sm">Keep the sidebar scroll</p>
+          <p className="text-body">Keep the sidebar scroll</p>
         </PullRequestCardsView>
         <PullRequestWatchBarView>
-          <p className="text-xs">Watching pull requests</p>
+          <p className="text-caption">Watching pull requests</p>
         </PullRequestWatchBarView>
       </MissionTabPanelView>
     ),
@@ -206,7 +208,7 @@ export const PluginTab: Story = {
     children: (
       <MissionTabPanelView value="activity">
         <PluginTabContentView>
-          <p className="p-3 text-sm">2 h 10 min tracked</p>
+          <p className="p-3 text-body">2 h 10 min tracked</p>
         </PluginTabContentView>
       </MissionTabPanelView>
     ),

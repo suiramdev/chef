@@ -17,8 +17,8 @@ export function DraftCommentView({
   onRemove(): void;
 }) {
   return (
-    <article aria-label="Comment not sent yet" className="flex flex-col gap-2 px-4 py-3 text-sm">
-      <header className="flex flex-wrap items-center gap-2 text-xs">
+    <article aria-label="Comment not sent yet" className="flex flex-col gap-2 px-4 py-3 text-body">
+      <header className="flex flex-wrap items-center gap-2 text-caption">
         <Person name={author} />
         <Badge variant="outline">Not sent yet</Badge>
         <span className="ms-auto flex gap-1">

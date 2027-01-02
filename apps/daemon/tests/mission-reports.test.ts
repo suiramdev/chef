@@ -13,7 +13,7 @@ import { Effect } from "effect";
 import { attempt, runPromise } from "../src/shared/errors";
 import { externalFlags } from "./node-externals";
 
-test("missions report done, failed and waiting to their owner agent's chat, grouped, into a running turn, and across a restart", async () => {
+test("a mission's owner gets its outcome with the user's next message, the agent that started it gets one silent report per hand-off chain, only turns the user asked for mark an agent chat unread, and reports survive a restart", async () => {
   const execute = promisify(execFile);
 
   await runPromise(

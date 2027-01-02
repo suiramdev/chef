@@ -67,7 +67,7 @@ function FruitPicker({ disabled = false, size = "default" }: FruitPickerProps) {
           </SelectGroup>
         </SelectContent>
       </Select>
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-body text-muted-foreground">
         {value ? `Selected: ${fruits[value]}` : "No fruit selected"}
       </p>
     </div>

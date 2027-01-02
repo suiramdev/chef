@@ -1,4 +1,4 @@
-import { isMissionUnread, type Mission, type Thread } from "@chef/domain";
+import { isMissionUnread, type Mission, type Thread, type WaitingApproval } from "@chef/domain";
 
 export type MissionActivity = Pick<Mission, "id" | "lastActivityAt" | "lastReadAt" | "archivedAt">;
 
@@ -31,4 +31,11 @@ export function receivedUpdates(
       );
     })
     .map((mission) => mission.id);
+}
+
+export function newApprovals(
+  previous: ReadonlySet<string> | undefined,
+  waiting: ReadonlyArray<Pick<WaitingApproval, "approvalId">>,
+): boolean {
+  return previous !== undefined && waiting.some(({ approvalId }) => !previous.has(approvalId));
 }

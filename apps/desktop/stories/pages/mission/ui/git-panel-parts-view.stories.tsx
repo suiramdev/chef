@@ -83,7 +83,15 @@ export const ToPull: Story = {
   },
 };
 
-export const Pushing: Story = { args: { ahead: 2, pending: "push", disabled: true } };
+export const Pushing: Story = {
+  args: { ahead: 2, pending: "push", disabled: true },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole("button", { name: "Push 2" })).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+  },
+};
 
 export const Fetching: Story = { args: { pending: "fetch", disabled: true } };
 
@@ -253,7 +261,10 @@ export const Committing: Story = {
     />
   ),
   play: async ({ canvas }) => {
-    await expect(canvas.getByRole("button", { name: "Committing…" })).toBeDisabled();
+    const commit = canvas.getByRole("button", { name: "Commit" });
+
+    await expect(commit).toBeDisabled();
+    await expect(commit).toHaveAttribute("aria-busy", "true");
   },
 };
 

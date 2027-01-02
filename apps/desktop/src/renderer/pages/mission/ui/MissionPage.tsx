@@ -6,7 +6,7 @@ import {
   type Session,
 } from "@chef/domain";
 import { Effect } from "effect";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type Ref } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
@@ -27,7 +27,7 @@ import {
   RunStatusView,
 } from "./MissionPageView";
 import { missionActivity, MissionSidebar } from "./MissionSidebar";
-import { MissionThread } from "./MissionThread";
+import { MissionThread, type MissionThreadHandle } from "./MissionThread";
 
 const noEntries: ThreadState["entries"] = [];
 
@@ -113,6 +113,7 @@ function MissionScreen({
   const revision = activity.map((entry) => `${entry.threadId}:${entry.status}`).join();
   const explorer = useFileExplorer(mission, revision);
   const openFile = explorer.open;
+  const conversation = useRef<MissionThreadHandle>(null);
 
   useKeepsTab("workspace", explorer.opened !== null || terminal || (sidebar && tab !== "activity"));
 
@@ -141,6 +142,11 @@ function MissionScreen({
     [setSidebar, setTab],
   );
 
+  function addToMessage(block: string) {
+    explorer.close();
+    conversation.current?.addBlock(block);
+  }
+
   function closeFile() {
     explorer.close();
     document
@@ -150,41 +156,43 @@ function MissionScreen({
   }
 
   return (
-    <MissionScreenView
-      header={
-        <MissionHeaderArea
-          mission={mission}
-          project={project}
-          usage={usage}
-          sidebarId={sidebarId}
-          sidebarOpen={sidebar}
-          onSidebarOpenChange={setSidebar}
-        />
-      }
-      sidebar={
-        sidebar && (
-          <MissionSidebar
-            id={sidebarId}
+    <ActivityLinkContext value={openActivity}>
+      <MissionScreenView
+        header={
+          <MissionHeaderArea
             mission={mission}
             project={project}
-            sessions={sessions}
-            tab={tab}
-            onTabChange={setTab}
-            terminal={terminal}
-            onTerminalChange={setTerminal}
-            activity={handOffs}
-            selected={handOff}
-            onSelect={setHandOff}
-            changed={changed}
-            explorer={explorer}
-            revision={revision}
-            threadId={threadId}
-            onPromptSent={() => setSidebar(false)}
+            usage={usage}
+            sidebarId={sidebarId}
+            sidebarOpen={sidebar}
+            onSidebarOpenChange={setSidebar}
           />
-        )
-      }
-    >
-      <ActivityLinkContext value={openActivity}>
+        }
+        sidebar={
+          sidebar && (
+            <MissionSidebar
+              id={sidebarId}
+              mission={mission}
+              project={project}
+              sessions={sessions}
+              tab={tab}
+              onTabChange={setTab}
+              terminal={terminal}
+              onTerminalChange={setTerminal}
+              activity={handOffs}
+              entries={entries}
+              selected={handOff}
+              onSelect={setHandOff}
+              changed={changed}
+              explorer={explorer}
+              revision={revision}
+              threadId={threadId}
+              onPromptSent={() => setSidebar(false)}
+              onAddToMessage={addToMessage}
+            />
+          )
+        }
+      >
         <MissionContentView
           covered={explorer.opened !== null}
           file={
@@ -203,6 +211,7 @@ function MissionScreen({
           {threadId ? (
             <ConversationPane
               key={threadId}
+              ref={conversation}
               mission={mission}
               project={project}
               threadId={threadId}
@@ -214,8 +223,8 @@ function MissionScreen({
             <NoConversationView archived={archived} />
           )}
         </MissionContentView>
-      </ActivityLinkContext>
-    </MissionScreenView>
+      </MissionScreenView>
+    </ActivityLinkContext>
   );
 }
 
@@ -263,6 +272,7 @@ function useChangedFileCount(mission: Mission, revision: string): number | undef
 }
 
 function ConversationPane({
+  ref,
   mission,
   project,
   threadId,
@@ -270,6 +280,7 @@ function ConversationPane({
   onEntries,
   fileOpener,
 }: {
+  ref: Ref<MissionThreadHandle>;
   mission: Mission;
   project: Project | null;
   threadId: string;
@@ -372,6 +383,7 @@ function ConversationPane({
         }
       />
       <MissionThread
+        ref={ref}
         mission={mission}
         project={project}
         threadId={threadId}

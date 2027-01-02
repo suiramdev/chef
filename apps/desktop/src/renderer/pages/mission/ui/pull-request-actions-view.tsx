@@ -29,7 +29,7 @@ import {
 } from "@chef/ui/components/dialog";
 import { Label } from "@chef/ui/components/label";
 import { RadioGroup, RadioGroupItem } from "@chef/ui/components/radio-group";
-import { LoadingText, Spinner } from "@chef/ui/components/spinner";
+import { LoadingText } from "@chef/ui/components/spinner";
 import { IconEdit } from "@pixilui/icons/react/edit";
 import { IconGitMerge } from "@pixilui/icons/react/git-merge";
 import { useId, useState, type ReactNode } from "react";
@@ -71,12 +71,11 @@ export function EditPullRequestFormView({
     <TitleDescriptionForm
       label={`Edit ${request}`}
       submitLabel="Save changes"
-      busyLabel="Saving…"
       initialTitle={initialTitle}
       initialBody={initialBody}
       onCancel={onCancel}
       fields={(busy) => (
-        <div className="space-y-1.5">
+        <div className="flex flex-col gap-1.5">
           <Label htmlFor={`${id}-base`}>Base branch</Label>
           <Combobox
             items={branches}
@@ -106,7 +105,7 @@ export function EditPullRequestFormView({
           <p
             id={`${id}-base-help`}
             role={failed ? "alert" : undefined}
-            className={`text-xs ${failed ? "text-destructive" : "text-muted-foreground"}`}
+            className={`text-caption ${failed ? "text-destructive" : "text-muted-foreground"}`}
           >
             {loadingBranches ? (
               <LoadingText>{`Loading branches from ${forge}…`}</LoadingText>
@@ -194,7 +193,7 @@ export function MergePullRequestDialogView({
               : "Merging can't be undone from Chef."}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <p id={`${id}-method-label`} className="text-sm font-medium">
+        <p id={`${id}-method-label`} className="text-body weight-semibold">
           Merge method
         </p>
         <RadioGroup
@@ -208,7 +207,7 @@ export function MergePullRequestDialogView({
           }}
         >
           {methods.map((item) => (
-            <div key={item} className="flex items-center gap-3 rounded-lg border p-3">
+            <div key={item} className="flex items-center gap-3 rounded-control border p-3">
               <RadioGroupItem
                 id={`${id}-${item}`}
                 value={item}
@@ -222,7 +221,7 @@ export function MergePullRequestDialogView({
                   </span>
                   <span
                     id={`${id}-${item}-help`}
-                    className="mt-1 block text-xs font-normal text-muted-foreground"
+                    className="mt-1 block text-caption font-normal text-muted-foreground"
                   >
                     {mergeMethods[item].description(baseBranch)}
                   </span>
@@ -232,15 +231,14 @@ export function MergePullRequestDialogView({
           ))}
         </RadioGroup>
         {error && (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-body text-destructive">
             {error}
           </p>
         )}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={merging}>Cancel</AlertDialogCancel>
-          <Button type="button" disabled={!method || merging} onClick={onMerge}>
-            {merging && <Spinner data-icon="inline-start" aria-hidden />}
-            {merging ? "Merging…" : method ? mergeMethods[method].action : "Merge"}
+          <Button type="button" loading={merging} disabled={!method} onClick={onMerge}>
+            {method ? mergeMethods[method].action : "Merge"}
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -278,7 +276,7 @@ export function MergePullRequestView({
 }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-      <p id={reasonId} className="min-w-0 flex-1 text-xs text-muted-foreground">
+      <p id={reasonId} className="min-w-0 flex-1 text-caption text-muted-foreground">
         {reason}
       </p>
       {children}

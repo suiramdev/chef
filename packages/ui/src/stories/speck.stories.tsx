@@ -26,7 +26,7 @@ const turning = (element: Element) =>
 
 export const States: Story = {
   render: () => (
-    <ul className="flex flex-col gap-2 text-xs">
+    <ul className="flex flex-col gap-2 text-caption">
       <li className="flex items-center gap-2">
         <Speck state="idle" label="Idle" />
         Idle
@@ -61,7 +61,7 @@ function Approval() {
   const [waiting, setWaiting] = useState(false);
 
   return (
-    <div className="flex items-center gap-3 text-sm">
+    <div className="flex items-center gap-3 text-body">
       <Speck
         state={waiting ? "attention" : "busy"}
         label={waiting ? "Waiting for your approval" : "Working"}
@@ -87,7 +87,7 @@ export const AsksForApproval: Story = {
 
 export const Decorative: Story = {
   render: () => (
-    <span className="flex items-center gap-2 text-xs">
+    <span className="flex items-center gap-2 text-caption">
       <Speck state="busy" />
       Plan the menu
     </span>

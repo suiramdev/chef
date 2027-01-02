@@ -215,9 +215,19 @@ await runPromise(
         await threads.manager.sendToAgent(message(dev.id, "Think for a long time"));
         await hold.reached;
 
+        const [working] = threads.manager.chatActivity();
+
+        assert.ok(working?.startedAt, "a working chat says when it started");
         assert.deepEqual(
           threads.manager.chatActivity(),
-          [{ botId: dev.id, threadId: first.threadId, status: "running" }],
+          [
+            {
+              botId: dev.id,
+              threadId: first.threadId,
+              status: "running",
+              startedAt: working.startedAt,
+            },
+          ],
           "a working chat shows in the chat activity, by its agent",
         );
 

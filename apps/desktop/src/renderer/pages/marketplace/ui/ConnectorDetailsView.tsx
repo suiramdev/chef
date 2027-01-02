@@ -137,7 +137,7 @@ export function ConnectorDetailsView({
       }
     >
       <DetailSection title="What it does">
-        <p className="text-sm">{description}</p>
+        <p className="text-body">{description}</p>
       </DetailSection>
       {setup && (
         <Alert role="note">

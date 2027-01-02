@@ -12,6 +12,10 @@ import {
   ComposerMenuItem,
   ComposerMenuNote,
   ComposerMenuPopover,
+  ComposerVoiceEnd,
+  ComposerVoiceStatus,
+  ComposerVoiceText,
+  ComposerVoiceWave,
   ComposerWave,
   ComposerFooter,
   ComposerFooterEnd,
@@ -26,7 +30,7 @@ import {
   type ComposerEditorHandle,
   type ComposerEditorValue,
 } from "@chef/ui/components/composer-editor";
-import { Spinner } from "@chef/ui/components/spinner";
+import { Speck } from "@chef/ui/components/speck";
 import { IconAgent } from "@pixilui/icons/react/agent";
 import { IconAi } from "@pixilui/icons/react/ai";
 import { IconAiBrain } from "@pixilui/icons/react/ai-brain";
@@ -57,7 +61,7 @@ function ComposerDemo({ disabled = false }: { disabled?: boolean }) {
 
   return (
     <div className="flex w-full max-w-2xl flex-col gap-3">
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-body text-muted-foreground">
         {running ? `Running: ${lastPrompt}` : lastPrompt ? "Idle" : "No message sent"}
       </p>
       <Composer
@@ -278,11 +282,7 @@ function ToastsDemo() {
     <div className="flex w-full max-w-2xl flex-col">
       <ComposerToasts className="mx-6">
         {working && (
-          <ComposerToast
-            key="working"
-            icon={<Spinner role={undefined} aria-label={undefined} />}
-            title="Working on it…"
-          />
+          <ComposerToast key="working" icon={<Speck state="busy" />} title="Working on it…" />
         )}
         {notice && (
           <ComposerToast
@@ -360,7 +360,7 @@ export const Rephrasing: Story = {
   },
 };
 
-function SuggestionDemo() {
+function SuggestionDemo({ suggestionKey }: { suggestionKey?: "Tab" | "Space" }) {
   const [value, setValue] = useState(emptyValue);
 
   return (
@@ -372,6 +372,7 @@ function SuggestionDemo() {
           onChange={setValue}
           placeholder="Write a message…"
           suggestion="Run the full test suite, then open a pull request with a summary of the changes"
+          suggestionKey={suggestionKey}
         />
         <ComposerFooter>
           <ComposerFooterEnd>
@@ -419,9 +420,55 @@ export const Suggestion: Story = {
   },
 };
 
+export const SuggestionWithSpace: Story = {
+  render: () => <SuggestionDemo suggestionKey="Space" />,
+  play: async ({ canvas }) => {
+    const suggestion =
+      "Run the full test suite, then open a pull request with a summary of the changes";
+
+    const input = canvas.getByRole("combobox", { name: "Message" });
+    const clear = async () => {
+      await userEvent.keyboard("{Control>}a{/Control}{Backspace}");
+      await waitFor(() => expect(canvas.getByText("Space")).toBeVisible());
+    };
+
+    await expect(input).toHaveAttribute("aria-placeholder", suggestion);
+    await userEvent.click(input);
+
+    await userEvent.keyboard("Hi there");
+    await waitFor(() => expect(input.textContent).toBe("Hi there"));
+    await clear();
+
+    await userEvent.paste(" ");
+    await waitFor(() => expect(input.textContent).toBe(" "));
+    await clear();
+
+    input.dispatchEvent(
+      new InputEvent("beforeinput", {
+        bubbles: true,
+        cancelable: true,
+        inputType: "insertText",
+        data: "Hello ",
+      }),
+    );
+
+    await waitFor(() => expect(input.textContent).toBe("Hello "));
+    await clear();
+
+    await userEvent.keyboard(" ");
+    await waitFor(() => expect(input.textContent).toBe(suggestion));
+    await userEvent.keyboard(" now");
+    await waitFor(() => expect(input.textContent).toBe(`${suggestion} now`));
+    await clear();
+
+    await userEvent.keyboard("Other");
+    await waitFor(() => expect(input.textContent).toBe("Other"));
+  },
+};
+
 export const Mentions: Story = {
   render: () => (
-    <p className="max-w-md text-sm leading-7">
+    <p className="max-w-md text-body leading-7">
       Ask <ComposerMentionView kind="agent" prefix="@" label="Reviewer" title="Code reviewer" /> to
       run <ComposerMentionView kind="skill" label="code-review" /> on{" "}
       <ComposerMentionView
@@ -460,7 +507,7 @@ const openPullRequest = fn();
 
 export const OpenableMention: Story = {
   render: () => (
-    <p className="max-w-md text-sm leading-7">
+    <p className="max-w-md text-body leading-7">
       Compare{" "}
       <ComposerMentionView
         kind="pull-request"
@@ -541,7 +588,7 @@ function AnchoredMenu() {
 
   return (
     <div className="flex max-w-md flex-col gap-3 pt-40">
-      <p className="text-sm">
+      <p className="text-body">
         Open <span ref={anchor}>!dark</span>
       </p>
       <Button variant="outline" onClick={() => setOpen((current) => !current)}>
@@ -636,5 +683,28 @@ export const DropTarget: Story = {
   ),
   play: async ({ canvas }) => {
     await waitFor(() => expect(canvas.getByText("Drop files to attach")).toBeVisible());
+  },
+};
+
+const endVoice = fn();
+
+export const VoiceConversation: Story = {
+  render: () => (
+    <Composer className="isolate max-w-2xl">
+      <ComposerVoiceText>Can you also check it on Windows?</ComposerVoiceText>
+      <ComposerFooter>
+        <ComposerFooterStart />
+        <ComposerFooterEnd>
+          <ComposerVoiceStatus>Listening</ComposerVoiceStatus>
+          <ComposerVoiceEnd onClick={endVoice}>End</ComposerVoiceEnd>
+        </ComposerFooterEnd>
+      </ComposerFooter>
+      <ComposerVoiceWave speaker="you" level={() => 0.6} />
+    </Composer>
+  ),
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole("status")).toHaveTextContent("Listening");
+    await userEvent.click(canvas.getByRole("button", { name: "End" }));
+    await expect(endVoice).toHaveBeenCalledOnce();
   },
 };

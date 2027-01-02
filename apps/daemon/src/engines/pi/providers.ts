@@ -1,4 +1,9 @@
-import type { AgentAccountProvider, ProviderAccount, ProviderUsage } from "@chef/domain";
+import {
+  currentWindows,
+  type AgentAccountProvider,
+  type ProviderAccount,
+  type ProviderUsage,
+} from "@chef/domain";
 import type { CredentialInfo } from "@earendil-works/pi-ai";
 
 import type { PiAccountRuntime } from "./account-runtime";
@@ -35,14 +40,7 @@ function sourceLabel(
 }
 
 const currentUsage = (usage: ProviderUsage | null, now: number): ProviderUsage | null =>
-  usage && {
-    ...usage,
-    windows: usage.windows.map((window) =>
-      window.resetsAt !== null && window.resetsAt <= now
-        ? { ...window, usedPercent: 0, resetsAt: null }
-        : window,
-    ),
-  };
+  usage && { ...usage, windows: currentWindows(usage.windows, now) };
 
 const describeAccount = (
   accounts: ProviderAccounts,
@@ -81,6 +79,7 @@ export async function piProviders(pi: PiAccountRuntime): Promise<AgentAccountPro
   );
 
   const accounts = await pi.providerAccounts.all();
+  const usage = await pi.providerAccounts.usageWithoutAccount();
 
   return (
     runtime
@@ -108,6 +107,9 @@ export async function piProviders(pi: PiAccountRuntime): Promise<AgentAccountPro
             (status.configured ? (runtime.isUsingOAuth(provider.id) ? "oauth" : "api_key") : null),
           source: sourceLabel(status, storedType),
           signedIn: storedType !== undefined,
+          usage: accounts.some(({ providerId }) => providerId === provider.id)
+            ? null
+            : currentUsage(usage.get(provider.id) ?? null, Date.now()),
           accounts: accounts
             .filter(({ providerId }) => providerId === provider.id)
             .map((account) =>

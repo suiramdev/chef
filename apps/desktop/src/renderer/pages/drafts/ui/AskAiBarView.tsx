@@ -26,7 +26,7 @@ export function AppliedView({
   return (
     <Composer>
       <div className="flex min-h-14 flex-wrap items-center gap-2 px-4 py-2.5">
-        <span className="flex min-w-0 flex-1 items-center gap-2 text-sm">
+        <span className="flex min-w-0 flex-1 items-center gap-2 text-body">
           <IconCheck aria-hidden="true" className="size-4 shrink-0 text-chart-2" />
           <span className="truncate" role="status">
             {`Applied “${instruction}” to ${target}${retitled ? " and title" : ""}`}
@@ -47,7 +47,7 @@ export function AppliedView({
 
 export function AskAiHintView({ working, target }: { working: boolean; target: string }) {
   return (
-    <p className="flex items-center gap-1.5 px-4 pt-3 text-xs text-muted-foreground">
+    <p className="flex items-center gap-1.5 px-4 pt-3 text-caption text-muted-foreground">
       {working ? (
         <LoadingText>{`Working on ${target}…`}</LoadingText>
       ) : (

@@ -16,6 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@chef/ui/components/select";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconArrowUp } from "@pixilui/icons/react/arrow-up";
 import { IconDelete } from "@pixilui/icons/react/delete";
 import { IconMore } from "@pixilui/icons/react/more";
@@ -58,7 +59,7 @@ export function ModelOrderView({
         <div className="flex items-center gap-3 px-3 py-2">
           {selector}
           {empty && (
-            <span className="text-xs text-muted-foreground">
+            <span className="text-caption text-muted-foreground">
               Until you do, Chef picks a model you have access to.
             </span>
           )}
@@ -120,13 +121,13 @@ export function ModelRowView({
   return (
     <div className="flex min-h-16 items-center gap-2.5 py-3 ps-2 pe-3">
       {handle}
-      <span className="w-3 shrink-0 text-center text-xs text-muted-foreground tabular-nums">
+      <span className="w-3 shrink-0 text-center text-caption text-muted-foreground tabular-nums">
         {position}
       </span>
       <div className={`flex min-w-0 flex-1 items-center gap-3 ${dimmed ? "opacity-60" : ""}`}>
         <ProviderLogo providerId={providerId} name={providerName} />
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 text-sm font-medium">
+          <div className="flex items-center gap-2 text-body weight-semibold">
             <span className="truncate">{name}</span>
             {inUse && (
               <Badge variant="solid" color="accent">
@@ -134,7 +135,7 @@ export function ModelRowView({
               </Badge>
             )}
           </div>
-          <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
+          <p className="mt-0.5 text-caption text-muted-foreground">{description}</p>
         </div>
       </div>
       {levels.length > 0 && (
@@ -158,18 +159,20 @@ export function ModelRowView({
         </Select>
       )}
       <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={`More actions for ${name}`}
-            />
-          }
-        >
-          <IconMore aria-hidden="true" />
-        </DropdownMenuTrigger>
+        <WithTooltip label={`More actions for ${name}`}>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`More actions for ${name}`}
+              />
+            }
+          >
+            <IconMore aria-hidden="true" />
+          </DropdownMenuTrigger>
+        </WithTooltip>
         <DropdownMenuContent align="end">
           {!first && (
             <DropdownMenuItem onClick={onUseFirst}>

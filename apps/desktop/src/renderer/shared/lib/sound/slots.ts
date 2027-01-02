@@ -6,7 +6,9 @@ export const soundSlots = [
   "open",
   "close",
   "submit",
+  "copy",
   "success",
+  "warning",
   "error",
 ] as const;
 
@@ -148,6 +150,7 @@ export function resolveSoundSlot(
 
   if (isSlot(override)) return override;
   if (element.matches("[data-slot=composer-submit]:not([data-mode=stop])")) return null;
+  if (element.matches("[data-streamdown$=copy-button]")) return null;
   if (element.matches(radios)) return "toggle-on";
   if (element.matches(toggles)) return checked(element) ? "toggle-off" : "toggle-on";
   if (element.matches(closers)) return "close";

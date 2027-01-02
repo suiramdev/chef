@@ -50,6 +50,28 @@ function run() {
 }
 
 describe("Agent Trace steps", () => {
+  test("a worktree's setup names its repository, keeps its command, and still reads as run when it failed", () => {
+    const { append, tool, trace } = run();
+    const operation = { command: "bun install", path: "/worktrees/1/pantry" };
+
+    tool(1, "setup", "workspace_setup", "running", operation);
+
+    expect(trace().steps[0]).toMatchObject({
+      tool: "command",
+      status: "active",
+      title: "Setting up pantry",
+      summary: "bun install",
+    });
+
+    tool(2, "setup", "workspace_setup", "failed", operation);
+    append(3, { type: "run-status", status: "completed", message: null });
+
+    expect(trace().steps[0]).toMatchObject({
+      status: "failed",
+      title: "Ran the setup of pantry",
+    });
+  });
+
   test("a finished Run lists every action as its own row, each read included, with a title and a one-line summary, and names each kind of action once", () => {
     const { append, tool, trace } = run();
 

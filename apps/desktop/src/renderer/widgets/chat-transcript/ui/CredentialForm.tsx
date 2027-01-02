@@ -13,11 +13,13 @@ export function CredentialForm({
   threadId,
   approvalId,
   request,
+  bare,
 }: {
   missionId: string | null;
   threadId: string;
   approvalId: string;
   request: CredentialRequest;
+  bare?: boolean;
 }) {
   const id = useId();
   const [values, setValues] = useState<Readonly<Record<string, string>>>({});
@@ -88,6 +90,7 @@ export function CredentialForm({
       approvalId={approvalId}
       label={single ? "The agent needs a credential" : "The agent needs credentials"}
       reason={single ? undefined : reason}
+      bare={bare}
       audience={audience}
       pending={pending}
       error={error?.message}

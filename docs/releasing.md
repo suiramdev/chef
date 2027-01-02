@@ -95,11 +95,11 @@ The newest stable release gets the image tags `X.Y.Z`, `X.Y`, `X` and `latest`. 
 
 ## Publish the plug-in SDK
 
-`@usechef/plugin-sdk` isn't on npm yet: the `@chef` scope belongs to someone else, so ours is `@usechef`. No workflow publishes it: a maintainer in the `usechef` organization does, from the commit of a Chef release. First reserve the package name `chef-plugin`: without the SDK installed, `npx chef-plugin` runs whatever package has that name.
+The SDK is `@usechef/plugin-sdk` on npm: the `@chef` scope belongs to someone else. No workflow publishes it: a maintainer in the `usechef` organization does, from the commit of a Chef release. We also hold the package name `chef-plugin`, because `npx chef-plugin` runs it when the SDK isn't installed.
 
 Plug-in authors choose their own license: the package carries the [plug-in exception](../PLUGIN-EXCEPTION.md) next to Chef's `LICENSE`.
 
-For each version of the SDK:
+For each new version of the SDK:
 
 ```bash
 git switch --detach v0.4.0
@@ -110,9 +110,9 @@ npm pack --dry-run                                  # read the list of files
 npm publish
 ```
 
-Raise `version` in `packages/plugin-sdk/package.json` and `src/version.ts` together, in the pull request that changes the API. Don't pass `--chef`: a published SDK has no list of its own, so `chef-plugin check` uses the latest release.
+npm can hold the version until you approve it in the **Staged Packages** tab on npmjs.com. The SDK is published once `npm view @usechef/plugin-sdk version` shows it.
 
-After the first publication, update "Get the command" in [the plug-in guide](plugins.md), and replace `types/chef.d.ts` in Kitchen with the package.
+Raise `version` in `packages/plugin-sdk/package.json` and `src/version.ts` together, in the pull request that changes the API. Don't pass `--chef`: a published SDK has no list of its own, so `chef-plugin check` uses the latest release.
 
 ## How installed apps update
 

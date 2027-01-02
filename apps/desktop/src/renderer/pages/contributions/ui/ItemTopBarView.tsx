@@ -5,7 +5,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
-import { Spinner } from "@chef/ui/components/spinner";
+import { Speck } from "@chef/ui/components/speck";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconArrowLeft } from "@pixilui/icons/react/arrow-left";
 import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
 import { IconChevronUp } from "@pixilui/icons/react/chevron-up";
@@ -32,26 +33,30 @@ function Neighbour({
 }) {
   if (!itemId)
     return (
-      <Button variant="ghost" size="icon-sm" aria-label={label} disabled>
-        {children}
-      </Button>
+      <WithTooltip label={label}>
+        <Button variant="ghost" size="icon-sm" aria-label={label} disabled>
+          {children}
+        </Button>
+      </WithTooltip>
     );
 
   return (
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      aria-label={label}
-      render={
-        <Link
-          to="/contributions/$itemId"
-          params={{ itemId }}
-          state={() => (pageTab ? { replacesTab: pageTab } : {})}
-        />
-      }
-    >
-      {children}
-    </Button>
+    <WithTooltip label={label}>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={label}
+        render={
+          <Link
+            to="/contributions/$itemId"
+            params={{ itemId }}
+            state={() => (pageTab ? { replacesTab: pageTab } : {})}
+          />
+        }
+      >
+        {children}
+      </Button>
+    </WithTooltip>
   );
 }
 
@@ -74,7 +79,7 @@ export function PositionView({
       aria-label="Position in the list"
       className="flex shrink-0 items-center gap-1"
     >
-      <span className="px-1 text-xs text-muted-foreground tabular-nums">
+      <span className="px-1 text-caption text-muted-foreground tabular-nums">
         {`${position} of ${total}`}
       </span>
       <Neighbour itemId={previous} label="Previous item" pageTab={pageTab}>
@@ -111,20 +116,22 @@ export function ItemTopBarView({
 }) {
   return (
     <div className="flex min-h-11 min-w-0 shrink-0 items-center gap-2 border-b px-2">
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        aria-label="Back to contributions"
-        render={<Link to="/contributions" search={{ kind }} />}
-      >
-        <IconArrowLeft aria-hidden="true" />
-      </Button>
-      <p className="flex min-w-0 flex-1 items-center gap-2 text-sm">
+      <WithTooltip label="Back to contributions">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Back to contributions"
+          render={<Link to="/contributions" search={{ kind }} />}
+        >
+          <IconArrowLeft aria-hidden="true" />
+        </Button>
+      </WithTooltip>
+      <p className="flex min-w-0 flex-1 items-center gap-2 text-body">
         <ForgeLogo provider={provider} />
-        <span className="truncate font-medium">{repository}</span>
+        <span className="truncate weight-semibold">{repository}</span>
         <span className="shrink-0 text-muted-foreground tabular-nums">{reference}</span>
       </p>
-      {loading && <Spinner aria-label="Refreshing" className="size-3.5" />}
+      {loading && <Speck state="busy" label="Refreshing" />}
       {position}
       {url && (
         <Button
@@ -137,11 +144,13 @@ export function ItemTopBarView({
         </Button>
       )}
       <DropdownMenu>
-        <DropdownMenuTrigger
-          render={<Button variant="ghost" size="icon-sm" aria-label="More actions" />}
-        >
-          <IconMore aria-hidden="true" />
-        </DropdownMenuTrigger>
+        <WithTooltip label="More actions">
+          <DropdownMenuTrigger
+            render={<Button variant="ghost" size="icon-sm" aria-label="More actions" />}
+          >
+            <IconMore aria-hidden="true" />
+          </DropdownMenuTrigger>
+        </WithTooltip>
         <DropdownMenuContent align="end" className="w-56">
           {onEdit && (
             <DropdownMenuItem onClick={onEdit}>
@@ -150,7 +159,7 @@ export function ItemTopBarView({
             </DropdownMenuItem>
           )}
           {url && (
-            <DropdownMenuItem onClick={() => copyText(url, "Link copied")}>
+            <DropdownMenuItem data-sound="off" onClick={() => copyText(url, "Link copied")}>
               <IconLink aria-hidden="true" />
               Copy link
             </DropdownMenuItem>

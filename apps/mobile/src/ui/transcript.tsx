@@ -6,12 +6,16 @@ import {
   transcriptBlocks,
   type TranscriptBlock,
 } from "@chef/client-runtime/agent-exchange";
+import { agentLine } from "@chef/client-runtime/agent-line";
 import { unmentionedAttachments } from "@chef/client-runtime/mentions";
+import { ownerChangeParts } from "@chef/client-runtime/owner-change";
+import { reactionOf, waitingReactions } from "@chef/client-runtime/reactions";
 import { formatFullDate } from "@chef/client-runtime/relative-time";
 import type {
   AgentLearned,
   Delegation,
   OwnerChange,
+  RuleProposal,
   SentAgentMessage,
   StartedMission,
   ThreadMessage,
@@ -22,8 +26,6 @@ import {
   agentMessageStopReason,
   type AgentReference,
   botAvatar,
-  defaultAgentName,
-  piAvatar,
   pullRequestWakeUpSummary,
 } from "@chef/domain";
 import type { Snapshot } from "@chef/protocol";
@@ -38,6 +40,7 @@ import { Banner, Loading } from "./feedback";
 import { GenerativeUi } from "./generative-ui";
 import { Markdown } from "./markdown";
 import { MentionedText } from "./mentioned-text";
+import { ReactionChipView, ReactionsView } from "./reactions-view";
 import { WorkTrace } from "./trace";
 import {
   EmptyTranscriptView,
@@ -78,21 +81,20 @@ export type TranscriptProps = {
   readonly start?: ReactNode;
   readonly empty?: ReactNode;
   readonly onHold: (message: ThreadMessage) => void;
+  readonly picked?: ReadonlySet<string>;
+  readonly onReact?: (message: ThreadMessage, emoji: string) => void;
+  readonly onCelebrated?: (message: ThreadMessage, emoji: string) => void;
   readonly onPrompt: (text: string) => void;
   readonly onOpenMission: (missionId: string) => void;
   readonly onOpenRun: (runId: string) => void;
   readonly onOpenChange?: (changeId: string) => void;
+  readonly renderProposal?: (proposal: RuleProposal) => ReactNode;
   readonly listRef?: Ref<FlatList<Block>>;
   readonly onAway?: (away: boolean) => void;
 };
 
-function avatarOf(agent: AgentReference, snapshot: Snapshot | null) {
-  if (agent.botId === null) return piAvatar;
-
-  return botAvatar(
-    snapshot?.bots.find((bot) => bot.id === agent.botId) ?? { id: agent.botId, avatar: null },
-  );
-}
+const avatarOf = (botId: string, snapshot: Snapshot | null) =>
+  botAvatar(snapshot?.bots.find((bot) => bot.id === botId) ?? { id: botId, avatar: null });
 
 export function RunState({ status }: { readonly status: Delegation["status"] }) {
   return <RunStateView status={status} />;
@@ -139,22 +141,10 @@ function HandOffs({
 }
 
 export function ownerChangeText(change: OwnerChange, name: string): string {
-  const { author, to, from, note } = change;
-  const who =
-    author.type === "person"
-      ? (author.name ?? "You")
-      : author.type === "bot"
-        ? author.name
-        : author.type === "chef"
-          ? "Chef"
-          : defaultAgentName;
+  const { lead, trail } = ownerChangeParts(change);
+  const words = `${lead} ${name}${trail}`;
 
-  const words =
-    author.type === "bot" && author.botId === to?.botId
-      ? `${who} took over ${name}${from ? ` from ${from.name}` : ""}`
-      : `${who} handed ${name} to ${to?.name ?? defaultAgentName}`;
-
-  return note ? `${words}: ${note}` : words;
+  return change.note ? `${words}: ${change.note}` : words;
 }
 
 function ExchangeDetails({
@@ -187,7 +177,11 @@ function ExchangeDetails({
 
   return (
     <ExchangedMessageView
-      avatar={<AvatarImage avatar={avatarOf(from, snapshot)} size={18} />}
+      avatar={
+        from.botId === null ? null : (
+          <AvatarImage avatar={avatarOf(from.botId, snapshot)} size={18} />
+        )
+      }
       from={from.name}
       to={to?.name}
       text={text}
@@ -274,7 +268,7 @@ function PullRequestNews({
   answerer,
 }: {
   readonly message: ThreadMessage;
-  readonly answerer: string;
+  readonly answerer: string | null;
 }) {
   const wakeUps = message.context?.pullRequests ?? [];
   const [first] = wakeUps;
@@ -284,7 +278,7 @@ function PullRequestNews({
       icon="pull-request"
       onPress={first ? () => void openBrowserAsync(first.url) : undefined}
     >
-      {wakeUps.map(pullRequestWakeUpSummary).join("; ")}. {answerer} is on it.
+      {wakeUps.map(pullRequestWakeUpSummary).join("; ")}. {agentLine(answerer, "is on it")}.
     </MarkerView>
   );
 }
@@ -298,9 +292,17 @@ const Message = memo(function Message({
   readonly live: boolean;
 } & Pick<
   TranscriptProps,
-  "environmentKey" | "missionId" | "threadId" | "snapshot" | "onHold" | "highlight"
+  | "environmentKey"
+  | "missionId"
+  | "threadId"
+  | "snapshot"
+  | "onHold"
+  | "onReact"
+  | "picked"
+  | "onCelebrated"
+  | "highlight"
 >) {
-  const { environmentKey, missionId, threadId, snapshot, onHold } = props;
+  const { environmentKey, missionId, threadId, snapshot, onHold, onReact } = props;
   const mine = message.role === "user" && message.author.type === "person";
   const person = mine && message.author.type === "person" ? message.author.name : null;
   const attachments = message.context?.attachments ?? [];
@@ -308,6 +310,8 @@ const Message = memo(function Message({
   const agent =
     !mine && message.agentReply && message.author.type === "bot" ? message.author : null;
 
+  const waiting = waitingReactions(snapshot?.heldMessages ?? [], message.messageId);
+  const reactions = [...new Set([...message.reactions, ...waiting])];
   const found = Boolean(
     props.highlight && message.text.toLowerCase().includes(props.highlight.toLowerCase()),
   );
@@ -335,45 +339,55 @@ const Message = memo(function Message({
   );
 
   return (
-    <MessageView
-      mine={mine}
-      label={`${mine ? "You" : "Agent"}, ${formatFullDate(message.createdAt)}: ${message.text}`}
-      person={person}
-      agent={agent?.name}
-      avatar={
-        agent ? (
-          <AvatarImage
-            avatar={avatarOf({ botId: agent.botId, name: agent.name }, snapshot)}
-            size={20}
-          />
-        ) : null
-      }
-      attachments={
-        apart.length > 0 ? (
-          <AttachmentChips
-            environmentKey={environmentKey}
-            missionId={missionId}
-            threadId={threadId}
-            attachments={apart}
-          />
-        ) : null
-      }
-      embeds={
-        message.images.length > 0 ? (
-          <ResponseEmbeds
-            environmentKey={environmentKey}
-            missionId={missionId}
-            threadId={threadId}
-            images={message.images}
-          />
-        ) : null
-      }
-      found={found}
-      steered={message.steered}
-      onHold={() => onHold(message)}
-    >
-      {body}
-    </MessageView>
+    <>
+      <MessageView
+        mine={mine}
+        label={`${mine ? "You" : "Agent"}, ${formatFullDate(message.createdAt)}: ${message.text}`}
+        person={person}
+        agent={agent?.name}
+        avatar={agent ? <AvatarImage avatar={avatarOf(agent.botId, snapshot)} size={20} /> : null}
+        attachments={
+          apart.length > 0 ? (
+            <AttachmentChips
+              environmentKey={environmentKey}
+              missionId={missionId}
+              threadId={threadId}
+              attachments={apart}
+            />
+          ) : null
+        }
+        embeds={
+          message.images.length > 0 ? (
+            <ResponseEmbeds
+              environmentKey={environmentKey}
+              missionId={missionId}
+              threadId={threadId}
+              images={message.images}
+            />
+          ) : null
+        }
+        found={found}
+        steered={message.steered}
+        onHold={() => onHold(message)}
+      >
+        {body}
+      </MessageView>
+      {reactions.length > 0 ? (
+        <ReactionsView mine={mine}>
+          {reactions.map((emoji) => (
+            <ReactionChipView
+              key={emoji}
+              emoji={emoji}
+              label={reactionOf(emoji).label}
+              waiting={!message.reactions.includes(emoji)}
+              picked={props.picked?.has(`${message.messageId}:${emoji}`)}
+              onCelebrated={() => props.onCelebrated?.(message, emoji)}
+              onPress={onReact ? () => onReact(message, emoji) : undefined}
+            />
+          ))}
+        </ReactionsView>
+      ) : null}
+    </>
   );
 });
 
@@ -387,7 +401,7 @@ function EntryView({ entry, props }: { readonly entry: Entry; readonly props: Tr
       const live = active && !entry.complete;
 
       if (entry.author.type === "chef" && entry.context?.pullRequests?.length)
-        return <PullRequestNews message={entry} answerer={owner?.name ?? defaultAgentName} />;
+        return <PullRequestNews message={entry} answerer={owner?.name ?? null} />;
 
       if (entry.role === "assistant" && !entry.text && live) return null;
 
@@ -401,6 +415,9 @@ function EntryView({ entry, props }: { readonly entry: Entry; readonly props: Tr
           snapshot={snapshot}
           highlight={props.highlight}
           onHold={props.onHold}
+          onReact={props.onReact}
+          picked={props.picked}
+          onCelebrated={props.onCelebrated}
         />
       );
     }
@@ -433,6 +450,8 @@ function EntryView({ entry, props }: { readonly entry: Entry; readonly props: Tr
           onPress={onOpenChange ? () => onOpenChange(entry.changeId) : undefined}
         />
       );
+    case "rule-proposal":
+      return props.renderProposal?.(entry) ?? null;
     case "tasks":
       return <Tasks tasks={entry.tasks} />;
     case "delegation":

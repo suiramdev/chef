@@ -17,6 +17,7 @@ import {
   RepositoryRow,
 } from "./ProjectSettingsView";
 import { RelocateRepositoryDialog } from "./RelocateRepositoryDialog";
+import { WorktreeSetupSetting } from "./WorktreeSetupSetting";
 
 const providerNames = {
   github: "GitHub",
@@ -68,6 +69,9 @@ export function ProjectSettings({ projectId }: { projectId: string }) {
       }
       menu={<ProjectMenu project={project} />}
       onRestore={() => void setProjectArchived(project, false)}
+      worktrees={project.repositories.map((repository) => (
+        <WorktreeSetupSetting key={repository.id} projectId={project.id} repository={repository} />
+      ))}
     >
       {project.repositories.length > 0 &&
         project.repositories.map((repository) => (

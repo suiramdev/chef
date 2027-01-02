@@ -102,6 +102,8 @@ const legacyPullRequestsRoute = createRoute({
   },
 });
 
+const inboxRoute = createRoute({ getParentRoute: () => rootRoute, path: "inbox" });
+
 const draftsRoute = createRoute({ getParentRoute: () => rootRoute, path: "drafts" });
 
 const marketplaceRoute = createRoute({ getParentRoute: () => rootRoute, path: "marketplace" });
@@ -255,6 +257,7 @@ const legacyModelConnectionsRoute = createRoute({
 });
 
 const rephraseRoute = settingsPage("rephrase");
+const voiceRoute = settingsPage("voice");
 
 const legacySkillsRoute = createRoute({
   getParentRoute: () => settingsRoute,
@@ -327,6 +330,7 @@ const routeTree = rootRoute.addChildren([
   newContributionRoute,
   contributionRoute,
   legacyPullRequestsRoute,
+  inboxRoute,
   draftsRoute,
   pluginPageRoute,
   pluginAddressRoute,
@@ -359,6 +363,7 @@ const routeTree = rootRoute.addChildren([
     availableModelsRoute,
     legacyModelConnectionsRoute,
     rephraseRoute,
+    voiceRoute,
     projectsRoute,
     projectRoute,
     sourceControlRoute,

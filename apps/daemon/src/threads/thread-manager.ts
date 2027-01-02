@@ -5,6 +5,8 @@ import { join } from "node:path";
 import {
   AgentChangeConflict,
   type Database,
+  type RecordedEvent,
+  type RuleProposal,
   ThreadForkError,
   type ThreadRunContext,
 } from "@chef/database";
@@ -15,9 +17,11 @@ import {
   type Bot,
   botAvailableIn,
   defaultMissionName,
+  defaultAgentName,
   type ThreadStatus,
   type MessageAttachment,
   messageContext,
+  type MessageReaction,
   type Project,
   type Mission,
   type AgentChatActivity,
@@ -27,10 +31,13 @@ import {
   nameList,
   type PendingHandOff,
   pullRequestWakeUpBatch,
+  reactionRun,
   threadApprovalMode,
 } from "@chef/domain";
 import type {
   MessageDelivery,
+  ReactToMessageCommand,
+  RemoveReactionCommand,
   SendAgentMessageCommand,
   SendMessageCommand,
   StartMissionCommand,
@@ -47,6 +54,8 @@ import type { CredentialAnswer, CredentialVault } from "../agents/credentials";
 import {
   deleteMemory,
   listMemory,
+  ruleAddition,
+  ruleChange,
   saveMemory,
   undoFileChange,
   withoutRule,
@@ -77,17 +86,25 @@ import {
   MissionReports,
   reportDetail,
   reportedMissions,
+  outcomesPrompt,
   reportsPrompt,
   type ReportTiming,
   waitingDetail,
 } from "./mission-reports";
 import { chatMessages, PromptAssembler } from "./prompt-assembler";
+import { reactionPrompt } from "./reactions";
 import {
   type MissionStarter,
   type OwnerCaller,
+  type OwnerChanged,
   type OwnerRequest,
   RunService,
+  type SettledRun,
 } from "./run-service";
+
+const proposalAnswered = "This proposal was already answered.";
+
+const alreadyReacted = "You already reacted to this message with this emoji.";
 
 // SAFETY: a Mission whose Project is gone has no scope; a Mission outside any Project has a null one.
 function scopeOf(
@@ -182,6 +199,7 @@ export class ThreadManager {
   private readonly prompts: PromptAssembler;
   private readonly messenger: AgentMessenger;
   private readonly releasing = new Map<string, Promise<void>>();
+  private readonly reacting = new Set<string>();
   private readonly reports: MissionReports;
   private readonly reporting = new Set<Promise<void>>();
 
@@ -225,7 +243,7 @@ export class ThreadManager {
       sessions: options.sessions,
       credentials: options.credentials,
       coalescing: options.coalescing,
-      settled: (threadId, status, runId) => this.settled(threadId, status, runId),
+      settled: (run) => this.settled(run),
       waiting: {
         after: this.reports.timing.waitingMs,
         report: (run, approvalId, ask) => this.waitingReport(run, approvalId, ask),
@@ -485,7 +503,10 @@ export class ThreadManager {
     await this.changeOwner(mission, owner && availableTo(owner, mission), author, null);
   }
 
-  private async agentChangesOwner(caller: OwnerCaller, request: OwnerRequest): Promise<string> {
+  private async agentChangesOwner(
+    caller: OwnerCaller,
+    request: OwnerRequest,
+  ): Promise<OwnerChanged> {
     const snapshot = await this.database.snapshot();
     const mission = this.namedMission(snapshot.missions, request.mission ?? caller.missionId);
     const self = snapshot.bots.find((bot) => bot.id === caller.botId);
@@ -507,7 +528,10 @@ export class ThreadManager {
         request.note,
       );
 
-      return `You own "${mission.name}" now${owner ? `, instead of ${owner.name}` : ""}. Your turn in it starts with your note ${this.runs.busy(mission.id) ? "once its current run ends" : "now"}; do the work there, not here.`;
+      return {
+        here,
+        text: `You own "${mission.name}" now${owner ? `, instead of ${owner.name}` : ""}. Your turn in it starts with your note ${this.runs.busy(mission.id) ? "once its current run ends" : "now"}; do the work there, not here.`,
+      };
     }
 
     const allowed = self ? owner?.id === self.id : !owner && here;
@@ -555,7 +579,10 @@ export class ThreadManager {
         ].filter((part) => part !== null)
       : [];
 
-    return `${target.name} owns "${mission.name}" now and ${busy ? "takes over with your note once the mission's current run ends" : "has started on it with your note"}.${runs.length ? ` It runs ${runs.join(" ")} from now on.` : ""}${here ? " Stop working on this mission: end your turn with a short summary." : ""}`;
+    return {
+      here,
+      text: `${target.name} owns "${mission.name}" now and ${busy ? "takes over with your note once the mission's current run ends" : "has started on it with your note"}.${runs.length ? ` It runs ${runs.join(" ")} from now on.` : ""}${here ? " Your turn ends here." : ""}`,
+    };
   }
 
   private namedMission(missions: ReadonlyArray<Mission>, reference: string | null): Mission {
@@ -648,11 +675,47 @@ export class ThreadManager {
     } catch (cause) {
       if (this.runs.busy(missionId) || this.runs.closing) return;
       this.callbacks.reportError(cause);
-      await this.database
-        .dropHandOff(missionId)
-        .then((dropped) => (dropped ? this.callbacks.snapshotChanged() : undefined))
-        .catch((failure) => this.callbacks.reportError(failure));
+      await this.handOffFailed(missionId, cause).catch((failure) =>
+        this.callbacks.reportError(failure),
+      );
     }
+  }
+
+  private async handOffFailed(missionId: string, cause: unknown): Promise<void> {
+    const { missions, bots } = await this.database.snapshot();
+    const ownerBotId = missions.find((mission) => mission.id === missionId)?.ownerBotId;
+    const name = bots.find((bot) => bot.id === ownerBotId)?.name ?? "The new agent";
+    const reason = cause instanceof Error ? cause.message : "Chef couldn't start its turn.";
+    const message = `${name} couldn't start after the hand-off: ${reason}`.slice(0, 4096);
+
+    await this.turnFailed(await this.database.failHandOff(missionId, message), message);
+  }
+
+  private async collaborationFailed(
+    heldId: string,
+    { missionId, author }: { missionId: string; author?: Author },
+    cause: unknown,
+  ): Promise<void> {
+    const { missions, bots } = await this.database.snapshot();
+    const ownerBotId = missions.find((mission) => mission.id === missionId)?.ownerBotId;
+    const name = bots.find((bot) => bot.id === ownerBotId)?.name ?? defaultAgentName;
+    const answerer = author?.type === "bot" ? `${author.name}'s` : "the mentioned agent's";
+    const reason = cause instanceof Error ? cause.message : "Chef couldn't start its turn.";
+    const message = `${name} couldn't continue after ${answerer} answer: ${reason}`.slice(0, 4096);
+
+    await this.turnFailed(await this.database.failCollaboration(heldId, message), message);
+  }
+
+  private async turnFailed(failed: RecordedEvent | null, message: string): Promise<void> {
+    if (!failed) return;
+    this.callbacks.publish(failed.event, failed.threadId);
+    await this.callbacks.snapshotChanged();
+    await this.reports.report({
+      missionId: failed.threadId,
+      source: failed.event.runId,
+      kind: "failed",
+      detail: reportDetail(message),
+    });
   }
 
   async send(command: SendMessageCommand, author?: Author): Promise<MessageDelivery> {
@@ -670,6 +733,101 @@ export class ThreadManager {
   ): Promise<{ threadId: string; delivery: MessageDelivery }> {
     return this.sending({ type: "agent", agentId: command.botId }, command, author, (changed) =>
       this.sendToAgentNow(changed, author),
+    );
+  }
+
+  async react(command: ReactToMessageCommand): Promise<MessageDelivery> {
+    const { messageId, emoji } = command;
+    const reaction = { messageId, emoji };
+    const threadId = await this.target(command.missionId, command.threadId);
+    const key = `${threadId}:${messageId}:${emoji}`;
+
+    if (this.reacting.has(key)) throw new ThreadError(alreadyReacted);
+    this.reacting.add(key);
+
+    try {
+      const events = await this.prompts.replay(threadId);
+
+      if (
+        reactionRun(events, reaction) !== null ||
+        (await this.heldReactions(threadId, reaction)).length > 0
+      )
+        throw new ThreadError(alreadyReacted);
+
+      const { messages } = chatMessages(events);
+      const context = { mentions: [], attachmentIds: [], reaction };
+
+      if (command.missionId === null) {
+        const botId = (await this.database.thread(threadId))?.botId;
+
+        if (!botId) throw new ThreadError("This agent chat no longer exists.");
+
+        const { delivery } = await this.sendToAgent({
+          type: "send-agent-message",
+          botId,
+          prompt: reactionPrompt(messages, reaction, botId),
+          context,
+        });
+
+        return delivery;
+      }
+
+      const mission = this.namedMission(
+        (await this.database.snapshot()).missions,
+        command.missionId,
+      );
+
+      return await this.send({
+        type: "send-message",
+        missionId: mission.id,
+        threadId,
+        prompt: reactionPrompt(messages, reaction, mission.ownerBotId),
+        model: mission.model,
+        effort: mission.effort,
+        effortAuto: mission.effortAuto,
+        approvalMode: threadApprovalMode(await this.database.threadSettings()),
+        context,
+      });
+    } finally {
+      this.reacting.delete(key);
+    }
+  }
+
+  async removeReaction(command: RemoveReactionCommand): Promise<void> {
+    const { missionId, messageId, emoji } = command;
+    const reaction = { messageId, emoji };
+    const threadId = await this.target(missionId, command.threadId);
+
+    if (missionId !== null)
+      assertWritable(this.namedMission((await this.database.snapshot()).missions, missionId));
+
+    let released = false;
+
+    for (const id of await this.heldReactions(threadId, reaction))
+      released = (await this.database.releaseHeldMessage(id)) || released;
+
+    if (released) await this.callbacks.snapshotChanged();
+
+    const runId = reactionRun(await this.prompts.replay(threadId), reaction);
+
+    if (runId !== null)
+      this.callbacks.publish(
+        await this.database.removeReaction(missionId, threadId, runId, reaction),
+        threadId,
+      );
+  }
+
+  private async heldReactions(
+    threadId: string,
+    { messageId, emoji }: MessageReaction,
+  ): Promise<string[]> {
+    return (await this.database.snapshot()).heldMessages.flatMap(
+      ({ id, threadId: held, context }) =>
+        held === threadId &&
+        context.reaction?.messageId === messageId &&
+        context.reaction.emoji === emoji
+          ? [id]
+          : [],
     );
   }
 
@@ -873,6 +1031,59 @@ export class ThreadManager {
     return this.agentChange(changeId);
   }
 
+  private async waitingProposal(proposalId: string): Promise<RuleProposal> {
+    const proposal = await this.database.ruleProposal(proposalId);
+
+    if (!proposal) throw new ThreadError("This proposal no longer exists.");
+    if (proposal.status !== "waiting") throw new ThreadError(proposalAnswered);
+
+    return proposal;
+  }
+
+  async saveRuleProposal(proposalId: string, text: string): Promise<AgentChange> {
+    const { botId } = await this.waitingProposal(proposalId);
+    const bot = await this.database.bot(botId);
+
+    if (!bot) throw new ThreadError("This agent was deleted, so Chef can't save its rule.");
+
+    if (bot.archivedAt !== null)
+      throw new ThreadError(`${bot.name} is archived, so Chef can't save its rule.`);
+
+    const addition = ruleAddition(bot.instructions, text);
+
+    if (addition.type === "present")
+      throw new ThreadError(`This rule is already in ${bot.name}'s instructions.`);
+
+    if (addition.type === "refused") throw new ThreadError(addition.reason);
+
+    const change = ruleChange(bot, addition);
+
+    const saved = await this.database
+      .saveRuleProposal(proposalId, change, { before: bot.instructions, after: addition.after })
+      .catch((cause: unknown) => {
+        if (cause instanceof AgentChangeConflict)
+          throw new ThreadError("The instructions changed meanwhile. Try again.");
+
+        throw cause;
+      });
+
+    if (!saved) throw new ThreadError(proposalAnswered);
+
+    this.callbacks.publish(saved.event, saved.threadId);
+    await this.callbacks.snapshotChanged();
+
+    return this.agentChange(change.id);
+  }
+
+  async refuseRuleProposal(proposalId: string): Promise<void> {
+    await this.waitingProposal(proposalId);
+    const refused = await this.database.refuseRuleProposal(proposalId);
+
+    if (!refused) throw new ThreadError(proposalAnswered);
+
+    this.callbacks.publish(refused.event, refused.threadId);
+  }
+
   async deleteAgent(botId: string): Promise<void> {
     const threadId = await this.database.agentChat(botId);
 
@@ -927,6 +1138,13 @@ export class ThreadManager {
 
     return this.runs.claim(threadId, async () => {
       const snapshot = await this.database.snapshot();
+      const outcomes =
+        author === undefined || author.type === "person"
+          ? await this.reports.latest(
+              bot.id,
+              new Set(this.runs.waitingApprovals().map(({ missionId }) => missionId)),
+            )
+          : [];
 
       await this.runs.reserveChat(
         { threadId, bot, account },
@@ -936,9 +1154,10 @@ export class ThreadManager {
           missions: snapshot.missions,
         },
         prompt,
-        context,
+        outcomes.length ? { ...context, reports: reportedMissions(outcomes) } : context,
         author,
         releases,
+        outcomes.length ? outcomesPrompt(outcomes) : undefined,
       );
 
       await this.callbacks.snapshotChanged();
@@ -974,6 +1193,11 @@ export class ThreadManager {
       }
 
       const { command, author } = request;
+      const collaboration =
+        command.type === "send-message" &&
+        (await this.database.agentMessage(held.id))?.kind === "collaboration"
+          ? { missionId: command.missionId, author }
+          : null;
 
       if (!this.runs.busy(threadId)) {
         const outcome = await this.begin(command, author, held.id).then(
@@ -981,7 +1205,11 @@ export class ThreadManager {
           async (cause: unknown) => {
             if (this.runs.closing) return "closing" as const;
             if (this.runs.busy(threadId)) return "busy" as const;
-            await this.drop(held.id, cause);
+
+            if (collaboration) {
+              this.callbacks.reportError(cause);
+              await this.collaborationFailed(held.id, collaboration, cause);
+            } else await this.drop(held.id, cause);
 
             return "dropped" as const;
           },
@@ -993,6 +1221,7 @@ export class ThreadManager {
 
       const steered = await this.steerMessage(command, author, held.id).catch(
         async (cause: unknown) => {
+          if (collaboration) return false;
           await this.drop(held.id, cause);
 
           return true;
@@ -1116,12 +1345,12 @@ export class ThreadManager {
     });
   }
 
-  private settled(threadId: string, status: ThreadStatus, runId: string): void {
+  private settled({ threadId, status, id, continues }: SettledRun): void {
     const ending = this.messenger
       .answerAsks(threadId)
       .catch((cause: unknown) => this.callbacks.reportError(cause));
 
-    this.whileOpen(this.reportRun(threadId, status, runId));
+    if (!continues) this.whileOpen(this.reportRun(threadId, status, id));
 
     if (!this.runs.closing)
       void ending.then(() => this.handOver(threadId)).then(() => this.release(threadId));
@@ -1286,7 +1515,8 @@ export class ThreadManager {
     const thread = await this.database.thread(threadId);
     const botId = thread?.missionId === null ? thread.botId : null;
 
-    if (botId === null || botId === undefined || (await this.holds(threadId))) return;
+    if (botId === null || botId === undefined || this.runs.busy(threadId)) return;
+    if (await this.holds(threadId)) return;
     const reports = await this.reports.ready(botId);
 
     if (reports.length === 0) return;
@@ -1297,21 +1527,9 @@ export class ThreadManager {
       reports: reportedMissions(reports),
     };
 
-    if (!this.runs.busy(threadId)) {
-      const started = await this.beginChat(botId, prompt, context, chefAuthor).then(
-        () => true,
-        (cause: unknown) => {
-          if (this.runs.busy(threadId)) return false;
-
-          throw cause;
-        },
-      );
-
-      if (started) return;
-    }
-
-    if (await this.runs.steer(threadId, null, prompt, context, [], chefAuthor))
-      await this.callbacks.snapshotChanged();
+    await this.beginChat(botId, prompt, context, chefAuthor).catch((cause: unknown) => {
+      if (!this.runs.busy(threadId)) throw cause;
+    });
   }
 
   async target(missionId: string | null, threadId?: string): Promise<string> {

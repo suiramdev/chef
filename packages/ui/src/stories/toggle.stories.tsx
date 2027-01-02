@@ -12,8 +12,8 @@ function TextFormatting(args: ComponentProps<typeof Toggle>) {
       <Toggle {...args} aria-label="Bold" pressed={pressed} onPressedChange={setPressed}>
         <IconBold />
       </Toggle>
-      <p className={pressed ? "font-bold" : "font-normal"}>A preview of your text.</p>
-      <p role="status" className="text-sm text-muted-foreground">
+      <p className={pressed ? "weight-bold" : "font-normal"}>A preview of your text.</p>
+      <p role="status" className="text-body text-muted-foreground">
         {pressed ? "Bold on" : "Bold off"}
       </p>
     </div>

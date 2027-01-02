@@ -8,10 +8,10 @@ const meta = {
   component: AgentFold,
   args: { defaultOpen: false },
   render: (args) => (
-    <div className="w-80 text-sm">
+    <div className="w-80 text-body">
       <AgentFold {...args}>
         <AgentFoldTrigger>
-          <span className="font-medium">What changed</span>
+          <span className="weight-semibold">What changed</span>
         </AgentFoldTrigger>
         <AgentFoldPanel>
           <p className="pt-2">The theme is applied before the first paint.</p>

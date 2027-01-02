@@ -5,6 +5,7 @@ import {
   requestCredentialToolName,
   subagentToolName,
   type ThreadStatus,
+  worktreeSetupToolName,
 } from "@chef/domain";
 import { Match, Option, Schema } from "effect";
 
@@ -93,6 +94,7 @@ const toolKinds: Record<string, TraceToolKind> = {
   shell: "command",
   powershell: "command",
   exec: "command",
+  [worktreeSetupToolName]: "command",
   read: "read",
   view: "read",
   edit: "edit",
@@ -149,7 +151,10 @@ const titles: Record<
   TraceToolKind,
   (target: string | null, toolName: string, input: ToolMessage) => [string, string]
 > = {
-  command: () => ["Running a command", "Ran a command"],
+  command: (target, toolName) =>
+    toolName === worktreeSetupToolName
+      ? [`Setting up ${target ?? "the workspace"}`, `Ran the setup of ${target ?? "the workspace"}`]
+      : ["Running a command", "Ran a command"],
   read: (target) =>
     target ? [`Reading ${target}`, `Read ${target}`] : ["Reading a file", "Read a file"],
   edit: (target) =>

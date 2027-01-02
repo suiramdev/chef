@@ -7,6 +7,8 @@ const sdk = fileURLToPath(new URL("../plugin-sdk", import.meta.url));
 
 const command = `node ${JSON.stringify(`${sdk}/bin/chef-plugin.js`)}`;
 
+const pathStart = process.platform === "win32" ? "its drive, such as `C:/`, never `/c/`" : "`/`";
+
 const buildPlugin: BuiltinSkill = {
   name: "build-plugin",
   description:
@@ -109,7 +111,7 @@ Never turn a plug-in on, install one, or make Chef do it: not through its socket
 Tell the user:
 
 - what it changes, and anything it can do that they may not expect, such as sending data elsewhere or starting work;
-- to open **Marketplace › Plug-ins › Add plug-in** and enter the folder's full path, if it isn't there yet. Write the path on its own line, starting with \`/\`, without quotes or \`\\\` before spaces;
+- to open **Marketplace › Plug-ins › Add plug-in** and enter the folder's full path, if it isn't there yet. Write the path on its own line, starting with ${pathStart}, without quotes or \`\\\` before spaces;
 - what to try to see the change.
 
 Once they turned it on, Chef loads each new build of that folder by itself, so say when you build. A part you add later stays off until they turn it on. A new tool or skill reaches agents in new conversations. If a build doesn't start, Chef keeps the last one and says why on the Installed tab: ask the user for the message.

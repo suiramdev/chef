@@ -2,12 +2,13 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect } from "storybook/test";
 
 import {
-  HeldMessagesView,
+  HeldAnnouncementView,
   HeldMessageView,
 } from "../../../../src/renderer/widgets/chat-transcript/ui/HeldMessagesView";
 
 const meta = {
   title: "Chat transcript/Held messages",
+  component: HeldMessageView,
   decorators: [
     (Story) => (
       <div className="w-xl">
@@ -15,45 +16,23 @@ const meta = {
       </div>
     ),
   ],
-  component: HeldMessagesView,
-  args: {
-    count: 1,
-    announcement: "",
-    children: <HeldMessageView prompt="Run the tests too">Run the tests too</HeldMessageView>,
-  },
-} satisfies Meta<typeof HeldMessagesView>;
+  args: { children: "Run the tests too" },
+} satisfies Meta<typeof HeldMessageView>;
 
 export default meta;
 
 type Story = StoryObj<typeof meta>;
 
-export const One: Story = {
+export const Waiting: Story = {
   play: async ({ canvas }) => {
-    await expect(
-      canvas.getByRole("region", { name: "1 message waiting for the agent's next step" }),
-    ).toBeVisible();
-  },
-};
-
-export const Two: Story = {
-  args: {
-    count: 2,
-    announcement: "The agent reads your message at its next step.",
-    children: (
-      <>
-        <HeldMessageView prompt="Run the tests too">Run the tests too</HeldMessageView>
-        <HeldMessageView prompt="Compare with this">
-          Compare with this (2 attachments)
-        </HeldMessageView>
-      </>
-    ),
+    await expect(canvas.getByText("Run the tests too")).toBeVisible();
+    await expect(canvas.getByText("Waiting for the agent's next step:")).toBeInTheDocument();
   },
 };
 
 export const Read: Story = {
-  args: { count: 0, announcement: "The agent has your messages.", children: null },
+  render: () => <HeldAnnouncementView text="The agent has your messages." />,
   play: async ({ canvas }) => {
     await expect(canvas.getByRole("status")).toHaveTextContent("The agent has your messages.");
-    await expect(canvas.queryByRole("region", { name: /waiting/ })).not.toBeInTheDocument();
   },
 };

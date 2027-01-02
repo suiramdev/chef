@@ -50,6 +50,7 @@ export interface MarketplaceOptions {
   readonly location: SkillLocation;
   readonly hosted: Pick<HostedMarketplace, "current" | "state" | "retry">;
   readonly connectors: Pick<ConnectorCatalog, "current">;
+  readonly userPicksFirstAgent?: boolean;
 }
 
 const fileLimit = 256 * 1024;
@@ -109,7 +110,10 @@ export class Marketplace {
 
     const defaults = source.agents.filter((agent) => agent.default);
     const servers = await this.serverNames();
-    const starters = defaults.map((agent) => ({ agent, bot: this.botFor(agent, servers) }));
+    const starters = (this.options.userPicksFirstAgent ? [] : defaults).map((agent) => ({
+      agent,
+      bot: this.botFor(agent, servers),
+    }));
 
     if (await bots.seed(starters.map(({ bot }) => bot))) {
       for (const { agent, bot } of starters) await this.recordAgent(agent, bot.id);

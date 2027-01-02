@@ -5,7 +5,7 @@ import {
   useMessageScrollerScrollable,
   useMessageScrollerVisibility,
 } from "@shadcn/react/message-scroller"
-import { cn } from "cn"
+import { cn } from "../fluid/lib/utils"
 
 import { Button } from "./button"
 import { IconArrowDown } from "@pixilui/icons/react/arrow-down"

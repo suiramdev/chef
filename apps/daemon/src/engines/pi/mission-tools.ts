@@ -48,7 +48,7 @@ export const missionTool = (missions: AgentMissions): PiTool => ({
   name: "create_mission",
   label: "Start mission",
   description:
-    "Start a new Chef Mission that works on its own, in a worktree, owned by an agent who answers in it. Started from a Mission, it takes this Mission's agent account, model, effort and approval mode, and its owner by default; started from your agent chat, it is yours by default and takes its owner agent's model and effort, then the account defaults. Pass model or effort to run it on a cheaper model for mechanical work, or a stronger model or higher effort for hard work; the owner keeps its instructions, skills and MCP servers. A model or effort the agent account doesn't offer starts nothing and returns what is available. It returns the new Mission's id and name as soon as it starts; the name is provisional until the Mission gets its title. It reports to its owner agent's chat when a turn ends with the work done, when it fails and when it waits on the user, and to your chat too when it ends if you started it for another agent; a Mission with no agent reports to no one. Use it to split independent work, like one Mission per repository or per bug, or to hand work to another agent by making it the owner. From a Mission it is a Mission of its own unless you set subMission to list it under this one.",
+    "Start a new Chef Mission that works on its own, in a worktree, owned by an agent who answers in it. Started from a Mission, it takes this Mission's agent account, model, effort and approval mode, and its owner by default; started from your agent chat, it is yours by default and takes its owner agent's model and effort, then the account defaults. Pass model or effort to run it on a cheaper model for mechanical work, or a stronger model or higher effort for hard work; the owner keeps its instructions, skills and MCP servers. A model or effort the agent account doesn't offer starts nothing and returns what is available. It returns the new Mission's id and name as soon as it starts; the name is provisional until the Mission gets its title. The user follows it in its own conversation. If you started it for another agent, your chat gets its outcome when it is done or fails, in a turn where you can start follow-up work but can't message the user; a Mission with no agent reports to no one. Use it to split independent work, like one Mission per repository or per bug, or to hand work to another agent by making it the owner. From a Mission it is a Mission of its own unless you set subMission to list it under this one.",
   promptSnippet: "Start a new Chef Mission for independent work.",
   parameters: {
     type: "object",
@@ -115,7 +115,7 @@ export const ownerTools = (missions: AgentMissions): PiTool[] => [
     name: "hand_off_mission",
     label: "Hand off mission",
     description:
-      "Hand a Mission you own to another agent, who becomes its owner, answers in its conversation and continues the work in the same workspaces. Only the Mission's current owner can hand it off. The new owner gets a turn with your note once the Mission's current run ends, so your current turn finishes first: after handing off, stop working on the Mission and end your turn with a short summary. Pass model or effort to switch the Mission to them for the new owner's runs; a model or effort the Mission's agent account doesn't offer changes nothing and returns what is available.",
+      "Hand a Mission you own to another agent, who becomes its owner, answers in its conversation and continues the work in the same workspaces. Only the Mission's current owner can hand it off. Handing off the Mission you are working in ends your turn, and the new owner starts with your note: finish your own work first, and put what the new owner and the user need to know in the note. Don't also send it as a message: the user hears from the last agent who works on the Mission. Pass model or effort to switch the Mission to them for the new owner's runs; a model or effort the Mission's agent account doesn't offer changes nothing and returns what is available.",
     promptSnippet: "Hand a Mission you own to another agent.",
     parameters: {
       type: "object",
@@ -125,7 +125,7 @@ export const ownerTools = (missions: AgentMissions): PiTool[] => [
         mission: missionParameter,
         agent: { type: "string", description: "The agent who takes the Mission over, by name." },
         note: noteParameter(
-          "Where the work stands and what is left to do, for the new owner. It is shown in the Mission's conversation.",
+          "Where the work stands and what is left to do, for the new owner. It is shown in the Mission's conversation, in place of a message from you.",
         ),
         ...modelParameters("to keep the Mission's, then the new owner's, then the account's"),
       },

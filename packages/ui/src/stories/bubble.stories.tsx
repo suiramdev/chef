@@ -78,7 +78,7 @@ export const WithReactions: Story = {
         <BubbleContent>The release notes are ready for review.</BubbleContent>
         <BubbleReactions>
           <IconLike className="size-3.5" />
-          <span className="text-xs">2</span>
+          <span className="text-caption">2</span>
           <span className="sr-only">likes</span>
         </BubbleReactions>
       </Bubble>

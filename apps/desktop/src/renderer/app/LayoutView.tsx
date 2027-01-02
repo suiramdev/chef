@@ -17,6 +17,7 @@ export function LayoutView({
   navigation,
   tabs,
   children,
+  footer,
   onReconnect,
 }: {
   status: "loading" | "error" | "ready";
@@ -24,6 +25,7 @@ export function LayoutView({
   navigation: ReactNode;
   tabs: ReactNode;
   children: ReactNode;
+  footer?: ReactNode;
   onReconnect(): void;
 }) {
   return (
@@ -31,7 +33,7 @@ export function LayoutView({
       <button
         type="button"
         onClick={() => document.getElementById("main-content")?.focus()}
-        className="sr-only fixed z-50 rounded-md bg-background p-3 focus:not-sr-only"
+        className="sr-only fixed z-(--z-overlay) rounded-control bg-background p-3 focus:not-sr-only"
       >
         Skip to content
       </button>
@@ -48,7 +50,7 @@ export function LayoutView({
           id="main-content"
           tabIndex={-1}
           aria-busy={status === "loading"}
-          className="relative mx-2 mb-2 flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-muted/50 outline-none md:ml-0"
+          className="relative mx-2 mb-2 flex min-h-0 flex-1 flex-col overflow-hidden rounded-container border bg-muted/50 outline-none md:ml-0"
         >
           {status === "ready" && connectionLost && (
             <section aria-label="Service connection">
@@ -66,11 +68,15 @@ export function LayoutView({
               </Alert>
             </section>
           )}
-          {status === "loading" ? (
-            <div role="status" className="flex flex-1 items-center justify-center p-8">
-              <LoadingText>Connecting to your local workspace…</LoadingText>
-            </div>
-          ) : status === "error" ? (
+          <div
+            role="status"
+            className={
+              status === "loading" ? "flex flex-1 items-center justify-center p-8" : "sr-only"
+            }
+          >
+            {status === "loading" && <LoadingText>Connecting to your local workspace…</LoadingText>}
+          </div>
+          {status === "loading" ? null : status === "error" ? (
             <Empty>
               <EmptyHeader>
                 <EmptyTitle>
@@ -89,6 +95,7 @@ export function LayoutView({
           ) : (
             children
           )}
+          {status === "ready" && footer}
         </div>
       </SidebarInset>
     </SidebarProvider>

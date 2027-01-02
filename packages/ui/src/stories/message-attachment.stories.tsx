@@ -15,8 +15,8 @@ function Image({ onOpen }: { onOpen(): void }) {
     <MessageAttachment
       name="plating.png"
       meta="84 KB"
-      media={<img src={photo} alt="" />}
-      preview={<img src={photo} alt="" />}
+      media={<img src={photo} alt="" className="size-full object-cover" />}
+      preview={<img src={photo} alt="" className="size-full object-cover" />}
       render={<button type="button" aria-label="Open image plating.png" onClick={onOpen} />}
     />
   );
@@ -39,11 +39,11 @@ function Tray() {
             <MessageAttachment name="shelf.png" meta="1.2 MB" pending media={<IconAddImage />} />
           </li>
         </ul>
-        <p className="rounded-2xl bg-muted px-3.5 py-2 text-sm leading-6">
+        <p className="rounded-container bg-muted px-3.5 py-2 text-body leading-6">
           Compare <Image onOpen={() => setOpened((count) => count + 1)} /> with{" "}
           <MessageAttachment name="notes.txt" media={<IconFile />} /> before plating.
         </p>
-        <output className="text-xs text-muted-foreground">Opened {opened}</output>
+        <output className="text-caption text-muted-foreground">Opened {opened}</output>
       </div>
     </TooltipProvider>
   );

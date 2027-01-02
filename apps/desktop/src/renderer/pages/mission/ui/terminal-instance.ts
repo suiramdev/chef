@@ -11,6 +11,7 @@ export type TerminalViewState = {
   status: Pick<TerminalSession, "status" | "exitCode">;
   error: string | undefined;
   restored: boolean;
+  selected: boolean;
 };
 
 const keptTerminalLimit = 8;
@@ -93,6 +94,7 @@ export class TerminalInstance {
       status: { status: session.status, exitCode: session.exitCode },
       error: session.failure,
       restored: false,
+      selected: false,
     };
 
     this.element.className = "h-full w-full bg-background text-foreground";
@@ -185,6 +187,14 @@ export class TerminalInstance {
     else this.focusOnReady = true;
   }
 
+  selection(): string {
+    return this.terminal?.getSelection() ?? "";
+  }
+
+  clearSelection() {
+    this.terminal?.clearSelection();
+  }
+
   reconnect() {
     this.reconnectStream?.();
   }
@@ -209,7 +219,8 @@ export class TerminalInstance {
       merged.status.status === this.state.status.status &&
       merged.status.exitCode === this.state.status.exitCode &&
       merged.error === this.state.error &&
-      merged.restored === this.state.restored
+      merged.restored === this.state.restored &&
+      merged.selected === this.state.selected
     )
       return;
 
@@ -413,6 +424,12 @@ export class TerminalInstance {
     });
 
     this.cleanup.push(() => written.dispose());
+
+    const selection = terminal.onSelectionChange(() =>
+      this.update({ selected: /\S/.test(terminal.getSelection()) }),
+    );
+
+    this.cleanup.push(() => selection.dispose());
 
     const writes = new Set<() => void>();
     const stream = connectTerminal(desktop, this.session, {

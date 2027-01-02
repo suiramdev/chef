@@ -9,6 +9,7 @@ import {
   DrawerTitle,
   DrawerTrigger,
 } from "@chef/ui/components/drawer";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconAdd } from "@pixilui/icons/react/add";
 import { IconMinus } from "@pixilui/icons/react/minus";
 import type { Meta, StoryObj } from "@storybook/react-vite";
@@ -26,7 +27,7 @@ function StepGoal({
   const [draft, setDraft] = useState(goal);
 
   return (
-    <div className="space-y-4 p-8">
+    <div className="flex flex-col items-start gap-4 p-8">
       <p role="status">Daily goal: {goal.toLocaleString("en-US")} steps</p>
       <Drawer
         open={open}
@@ -46,29 +47,33 @@ function StepGoal({
               <DrawerDescription>Set how many steps you aim for each day.</DrawerDescription>
             </DrawerHeader>
             <div className="flex items-center justify-center gap-4 p-4">
-              <Button
-                variant="outline"
-                size="icon"
-                aria-label="Decrease"
-                disabled={draft <= STEP}
-                onClick={() => setDraft(draft - STEP)}
-              >
-                <IconMinus />
-              </Button>
+              <WithTooltip label="Decrease">
+                <Button
+                  variant="outline"
+                  size="icon"
+                  aria-label="Decrease"
+                  disabled={draft <= STEP}
+                  onClick={() => setDraft(draft - STEP)}
+                >
+                  <IconMinus />
+                </Button>
+              </WithTooltip>
               <output
                 aria-label="Steps per day"
-                className="min-w-32 text-center text-5xl font-semibold tabular-nums"
+                className="min-w-32 text-center text-display weight-bold tabular-nums"
               >
                 {draft.toLocaleString("en-US")}
               </output>
-              <Button
-                variant="outline"
-                size="icon"
-                aria-label="Increase"
-                onClick={() => setDraft(draft + STEP)}
-              >
-                <IconAdd />
-              </Button>
+              <WithTooltip label="Increase">
+                <Button
+                  variant="outline"
+                  size="icon"
+                  aria-label="Increase"
+                  onClick={() => setDraft(draft + STEP)}
+                >
+                  <IconAdd />
+                </Button>
+              </WithTooltip>
             </div>
             <DrawerFooter>
               <Button

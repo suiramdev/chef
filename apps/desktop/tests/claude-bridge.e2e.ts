@@ -58,7 +58,7 @@ test("A conversation on the Claude bridge answers through the user's claude", as
 
     await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
-    await expect(window.getByRole("article", { name: "Pi message", exact: true })).toContainText(
+    await expect(window.getByRole("article", { name: "Agent message", exact: true })).toContainText(
       /noted/i,
       { timeout: 90_000 },
     );

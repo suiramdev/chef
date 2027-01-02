@@ -132,7 +132,7 @@ export const Variants: Story = {
 
 export const Links: Story = {
   render: () => (
-    <div className="w-md rounded-lg border p-1">
+    <div className="w-md rounded-control border p-1">
       <Item size="sm" render={<a href="#general" />}>
         <ItemMedia variant="icon">
           <IconSettings />

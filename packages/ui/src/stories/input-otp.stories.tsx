@@ -39,7 +39,7 @@ function VerificationCode({ disabled = false }: { disabled?: boolean }) {
           <InputOTPSlot index={5} />
         </InputOTPGroup>
       </InputOTP>
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-body text-muted-foreground">
         {code.length === CODE_LENGTH
           ? `Code ${code} ready`
           : `${code.length} of ${CODE_LENGTH} digits`}

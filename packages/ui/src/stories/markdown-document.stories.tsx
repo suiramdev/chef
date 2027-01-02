@@ -53,10 +53,13 @@ function DocumentDemo({ defaultValue }: { defaultValue?: string }) {
         placeholder="Write, or press / for blocks"
         aria-label="Spec"
       />
-      <output aria-label="Selection" className="text-sm text-muted-foreground">
+      <output aria-label="Selection" className="text-body text-muted-foreground">
         {selected ?? "Nothing marked"}
       </output>
-      <pre aria-label="Markdown" className="rounded-lg bg-muted p-3 text-xs whitespace-pre-wrap">
+      <pre
+        aria-label="Markdown"
+        className="rounded-control bg-muted p-3 text-caption whitespace-pre-wrap"
+      >
         {markdown}
       </pre>
     </div>

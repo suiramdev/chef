@@ -10,7 +10,7 @@ const meta = {
   },
   render: (args) =>
     args.orientation === "vertical" ? (
-      <div className="flex h-5 items-center gap-4 text-sm">
+      <div className="flex h-5 items-center gap-4 text-body">
         <span>Docs</span>
         <Separator {...args} />
         <span>Changelog</span>
@@ -18,9 +18,9 @@ const meta = {
         <span>Support</span>
       </div>
     ) : (
-      <div className="w-72 text-sm">
-        <div className="space-y-1">
-          <h4 className="font-medium">Design system</h4>
+      <div className="w-72 text-body">
+        <div className="flex flex-col gap-1">
+          <h4 className="weight-semibold">Design system</h4>
           <p className="text-muted-foreground">Shared components for every screen.</p>
         </div>
         <Separator {...args} className="my-4" />
@@ -39,9 +39,9 @@ export const Vertical: Story = { args: { orientation: "vertical" } };
 
 export const Combined: Story = {
   render: () => (
-    <div className="w-72 text-sm">
-      <div className="space-y-1">
-        <h4 className="font-medium">Design system</h4>
+    <div className="w-72 text-body">
+      <div className="flex flex-col gap-1">
+        <h4 className="weight-semibold">Design system</h4>
         <p className="text-muted-foreground">Shared components for every screen.</p>
       </div>
       <Separator className="my-4" />

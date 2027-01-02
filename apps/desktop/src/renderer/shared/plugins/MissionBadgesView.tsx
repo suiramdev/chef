@@ -1,3 +1,4 @@
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import type { BadgeTone } from "@usechef/plugin-sdk/app";
 import type { ReactNode } from "react";
 
@@ -21,17 +22,16 @@ export function MissionBadgeView({
   tone?: BadgeTone;
   icons?: boolean;
 }) {
-  return (
-    <span
-      title={icons ? `${title}: ${label}` : undefined}
-      className={`flex min-w-0 items-center gap-1 ${icons ? "shrink-0" : ""} ${tones[tone]}`}
-    >
+  const badge = (
+    <span className={`flex min-w-0 items-center gap-1 ${icons ? "shrink-0" : ""} ${tones[tone]}`}>
       {icon}
       <span className={icons ? "sr-only" : "truncate"}>
         {title}: {label}
       </span>
     </span>
   );
+
+  return icons ? <WithTooltip label={`${title}: ${label}`}>{badge}</WithTooltip> : badge;
 }
 
 export function MissionBadgesView({
@@ -49,7 +49,7 @@ export function MissionBadgesView({
       className={
         icons
           ? "relative flex max-w-14 shrink-0 items-center gap-1.5 overflow-hidden empty:hidden"
-          : "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs empty:hidden"
+          : "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-caption empty:hidden"
       }
     >
       {children}

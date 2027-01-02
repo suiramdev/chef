@@ -14,7 +14,7 @@ function Terms(args: ComponentProps<typeof Checkbox>) {
         <Checkbox {...args} id={id} checked={checked} onCheckedChange={setChecked} />
         <Label htmlFor={id}>Accept the terms</Label>
       </div>
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-body text-muted-foreground">
         {checked ? "Terms accepted" : "Terms not accepted"}
       </p>
     </div>
@@ -69,7 +69,7 @@ function Notifications() {
           <Label htmlFor={`${baseId}-sms`}>SMS (unavailable)</Label>
         </div>
       </div>
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-body text-muted-foreground">
         {selected.length} of {CHANNELS.length} channels on
       </p>
     </div>

@@ -19,7 +19,7 @@ export const Key: Story = {};
 
 export const Shortcuts: Story = {
   render: () => (
-    <dl className="grid w-72 grid-cols-2 items-center gap-x-6 gap-y-3 text-sm">
+    <dl className="grid w-72 grid-cols-2 items-center gap-x-6 gap-y-3 text-body">
       <dt>Search</dt>
       <dd className="justify-self-end">
         <KbdGroup>
@@ -52,7 +52,7 @@ export const Shortcuts: Story = {
 
 export const InText: Story = {
   render: () => (
-    <p className="text-sm text-muted-foreground">
+    <p className="text-body text-muted-foreground">
       Press{" "}
       <KbdGroup>
         <Kbd>Ctrl</Kbd>
@@ -79,7 +79,7 @@ export const InButton: Story = {
 
 export const FromShortcutString: Story = {
   render: () => (
-    <dl className="grid w-72 grid-cols-2 items-center gap-x-6 gap-y-3 text-sm">
+    <dl className="grid w-72 grid-cols-2 items-center gap-x-6 gap-y-3 text-body">
       <dt>Command palette</dt>
       <dd className="justify-self-end">
         <KbdGroup keys="mod+shift+p" data-testid="palette" />

@@ -7,7 +7,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@chef/ui/components/empty";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger, WithTooltip } from "@chef/ui/components/tooltip";
 import { IconAdd } from "@pixilui/icons/react/add";
 import { IconDelete } from "@pixilui/icons/react/delete";
 import { IconEdit } from "@pixilui/icons/react/edit";
@@ -26,7 +26,8 @@ function AddCredentialButton({ onAdd }: { onAdd(): void }) {
 }
 
 export function CredentialHoldersView({ text, names }: { text: string; names: string | null }) {
-  if (names === null) return <span className="shrink-0 text-xs text-muted-foreground">{text}</span>;
+  if (names === null)
+    return <span className="shrink-0 text-caption text-muted-foreground">{text}</span>;
 
   return (
     <Tooltip>
@@ -34,7 +35,7 @@ export function CredentialHoldersView({ text, names }: { text: string; names: st
         render={
           <span
             tabIndex={0}
-            className="shrink-0 rounded-md text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="shrink-0 rounded-control text-caption text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           />
         }
       >
@@ -67,24 +68,28 @@ export function CredentialRow({
         description={<code className="font-mono">{name}</code>}
       >
         {holders}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`Edit ${label}`}
-          onClick={onEdit}
-        >
-          <IconEdit aria-hidden="true" />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`Delete ${label}`}
-          onClick={onDelete}
-        >
-          <IconDelete aria-hidden="true" />
-        </Button>
+        <WithTooltip label={`Edit ${label}`}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Edit ${label}`}
+            onClick={onEdit}
+          >
+            <IconEdit aria-hidden="true" />
+          </Button>
+        </WithTooltip>
+        <WithTooltip label={`Delete ${label}`}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Delete ${label}`}
+            onClick={onDelete}
+          >
+            <IconDelete aria-hidden="true" />
+          </Button>
+        </WithTooltip>
       </SettingsRow>
     </li>
   );
@@ -96,7 +101,7 @@ export function CredentialListView({ label, children }: { label: string; childre
 
 export function NoCredentials({ onAdd }: { onAdd(): void }) {
   return (
-    <div className="rounded-lg border border-dashed">
+    <div className="rounded-control border border-dashed">
       <Empty>
         <EmptyHeader>
           <EmptyMedia variant="icon">

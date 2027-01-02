@@ -166,9 +166,17 @@ await runPromise(
                   "This conversation already has an active run. Wait for it to finish or stop it first.",
             );
 
-            assert.deepEqual(runs.service.activity(), [
-              { missionId: busy.id, threadId: busy.id, status: "running" },
-            ]);
+            const [working, ...others] = runs.service.activity();
+
+            assert.ok(working?.startedAt, "a working run says when it started");
+            assert.ok(Date.parse(working.startedAt) <= Date.now());
+            assert.deepEqual(others, []);
+            assert.deepEqual(working, {
+              missionId: busy.id,
+              threadId: busy.id,
+              status: "running",
+              startedAt: working.startedAt,
+            });
 
             assert.deepEqual(await database.missionThreads(busy.id), [busy.id]);
 

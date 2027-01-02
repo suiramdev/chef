@@ -11,12 +11,12 @@ const meta = {
     status: "ready",
     connectionLost: false,
     navigation: (
-      <nav aria-label="Main" className="hidden w-64 bg-sidebar p-4 text-sm md:block">
+      <nav aria-label="Main" className="hidden w-64 bg-sidebar p-4 text-body md:block">
         New mission
       </nav>
     ),
-    tabs: <span className="text-xs font-medium">Fix the sidebar scroll</span>,
-    children: <p className="p-4 text-sm">The sidebar keeps its place now.</p>,
+    tabs: <span className="text-caption weight-semibold">Fix the sidebar scroll</span>,
+    children: <p className="p-4 text-body">The sidebar keeps its place now.</p>,
     onReconnect: fn(),
   },
 } satisfies Meta<typeof LayoutView>;

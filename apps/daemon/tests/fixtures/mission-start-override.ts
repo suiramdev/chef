@@ -152,7 +152,8 @@ await runPromise(
 
         assert.equal(sent?.isError, false, sent?.text);
         await threads.settle(
-          async () => pi.unanswered() === 0 && threads.manager.activity().length === 0,
+          async () =>
+            threads.userPrompts(child.id).length === 2 && threads.manager.activity().length === 0,
         );
 
         assert.deepEqual(threads.userPrompts(parent.id), ["Plan breakfast. Asked by a user."]);

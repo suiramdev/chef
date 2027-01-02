@@ -6,7 +6,7 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@chef/ui/components/empty";
-import { LoadingText } from "@chef/ui/components/spinner";
+import { Skeleton } from "@chef/ui/components/skeleton";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
@@ -24,8 +24,21 @@ const statusLabels = {
 
 export function MissionLoadingView() {
   return (
-    <div role="status" className="flex items-center justify-center p-6">
-      <LoadingText>Loading mission…</LoadingText>
+    <div aria-busy="true" className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <p role="status" className="sr-only">
+        Loading mission…
+      </p>
+      <div aria-hidden="true" className="flex min-h-11 shrink-0 items-center border-b px-4">
+        <Skeleton className="h-3.5 w-48" />
+      </div>
+      <div aria-hidden="true" className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-6">
+        <Skeleton className="h-10 w-1/2 self-end" />
+        <div className="flex flex-col gap-3">
+          <Skeleton className="h-3.5 w-5/6" />
+          <Skeleton className="h-3.5 w-full" />
+          <Skeleton className="h-3.5 w-2/3" />
+        </div>
+      </div>
     </div>
   );
 }

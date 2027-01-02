@@ -18,7 +18,7 @@ export const Default: Story = {};
 export const Slow: Story = { args: { duration: 5 } };
 
 export const Heading: Story = {
-  args: { as: "h2", className: "text-xl font-medium" },
+  args: { as: "h2", className: "text-xl weight-semibold" },
   play: async ({ canvas }) => {
     await expect(canvas.getByRole("heading", { name: "Preparing your workspace" })).toBeVisible();
   },

@@ -26,6 +26,13 @@ export const ThisMission: Story = {
   },
 };
 
+export const TakenBack: Story = {
+  args: { lead: "You took back", trail: " from Dev" },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole("note")).toHaveTextContent("You took back this mission from Dev");
+  },
+};
+
 export const OtherMission: Story = {
   args: { name: "Fix the sidebar", missionId: "fix-the-sidebar" },
   play: async ({ canvas }) => {

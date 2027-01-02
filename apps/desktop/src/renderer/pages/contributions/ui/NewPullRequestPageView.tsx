@@ -11,7 +11,8 @@ import {
 import { Input } from "@chef/ui/components/input";
 import { Label } from "@chef/ui/components/label";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
-import { LoadingText, Spinner } from "@chef/ui/components/spinner";
+import { LoadingText } from "@chef/ui/components/spinner";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconAi } from "@pixilui/icons/react/ai";
 import { IconArrowLeft } from "@pixilui/icons/react/arrow-left";
 import { IconArrowRight } from "@pixilui/icons/react/arrow-right";
@@ -48,7 +49,7 @@ export function NoRepositoryView() {
 
 export function ChooseBranchesView({ same }: { same: boolean }) {
   return (
-    <p className="text-sm text-muted-foreground">
+    <p className="text-body text-muted-foreground">
       {same ? "Choose two different branches." : "Choose the branch to merge."}
     </p>
   );
@@ -56,7 +57,7 @@ export function ChooseBranchesView({ same }: { same: boolean }) {
 
 export function ComparingView() {
   return (
-    <p role="status" className="text-sm">
+    <p role="status" className="text-body">
       <LoadingText>Comparing the branches…</LoadingText>
     </p>
   );
@@ -64,7 +65,7 @@ export function ComparingView() {
 
 export function ProblemWithRetryView({ message, onRetry }: { message: string; onRetry(): void }) {
   return (
-    <div className="flex flex-wrap items-center gap-2 text-sm">
+    <div className="flex flex-wrap items-center gap-2 text-body">
       <p role="alert" className="text-destructive">
         {message}
       </p>
@@ -91,7 +92,7 @@ export function FromMissionView({
       <Link
         to="/missions/$missionId"
         params={{ missionId }}
-        className="min-w-0 truncate font-medium text-foreground underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+        className="min-w-0 truncate weight-semibold text-foreground underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
       >
         {name}
       </Link>
@@ -119,7 +120,7 @@ export function ComparisonView({
   mission?: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-sm">
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-body">
       <p role="status" className="flex flex-wrap items-center gap-x-2 text-muted-foreground">
         {commits === 0 ? (
           `Nothing to compare. ${base} already has everything from ${head}.`
@@ -257,7 +258,7 @@ export function NewPullRequestFormView({
             )}
             {writing ? (
               <>
-                <span role="status" className="text-sm">
+                <span role="status" className="text-body">
                   <LoadingText>Reading the changes…</LoadingText>
                 </span>
                 <Button type="button" variant="ghost" size="sm" onClick={onWritingCancel}>
@@ -288,18 +289,18 @@ export function NewPullRequestFormView({
           onChange={onDescriptionChange}
         />
         {writingError && (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-body text-destructive">
             {`Couldn’t write the description. ${writingError}`}
           </p>
         )}
         {fromTemplate && (
-          <p className="text-xs text-muted-foreground">
+          <p className="text-caption text-muted-foreground">
             {`Filled from the repository’s ${request} template.`}
           </p>
         )}
       </div>
       {error && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-body text-destructive">
           {error}
         </p>
       )}
@@ -321,13 +322,12 @@ export function NewPullRequestFormView({
           type="button"
           variant="outline"
           disabled={!creatable}
+          loading={creating === "draft"}
           onClick={() => onCreate(true)}
         >
-          {creating === "draft" && <Spinner data-icon="inline-start" aria-hidden />}
           Create as draft
         </Button>
-        <Button type="submit" disabled={!creatable}>
-          {creating === "ready" && <Spinner data-icon="inline-start" aria-hidden />}
+        <Button type="submit" disabled={!creatable} loading={creating === "ready"}>
           {`Create ${request}`}
         </Button>
       </div>
@@ -354,24 +354,22 @@ export function NewPullRequestPageView({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-11 min-w-0 shrink-0 items-center gap-2 border-b px-2">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Back to contributions"
-          render={<Link to="/contributions" search={{ kind: "pull-request" }} />}
-        >
-          <IconArrowLeft aria-hidden="true" />
-        </Button>
+        <WithTooltip label="Back to contributions">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Back to contributions"
+            render={<Link to="/contributions" search={{ kind: "pull-request" }} />}
+          >
+            <IconArrowLeft aria-hidden="true" />
+          </Button>
+        </WithTooltip>
         <ForgeLogo provider={provider} />
-        <span className="truncate text-sm font-medium">{repository}</span>
+        <span className="truncate text-body weight-semibold">{repository}</span>
       </div>
       <ScrollArea className="min-h-0 flex-1">
         <div ref={bodyRef} className="relative flex min-w-0 flex-col gap-6 px-6 pt-6 pb-16">
-          <h1
-            ref={headingRef}
-            tabIndex={-1}
-            className="text-xl font-semibold tracking-tight outline-none"
-          >
+          <h1 ref={headingRef} tabIndex={-1} className="text-display weight-bold outline-none">
             {`New ${request}`}
           </h1>
           <div className={`flex min-w-0 ${wide ? "items-start gap-8" : "flex-col gap-6"}`}>

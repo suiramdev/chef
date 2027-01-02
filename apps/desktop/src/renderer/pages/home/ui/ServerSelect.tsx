@@ -2,6 +2,7 @@ import { localServerId, serverStatusLabels, type ServerView } from "../../../sha
 import { ServerOption, ServerSelectView } from "./ServerSelectView";
 
 const localServerName = "This computer";
+const localServerInHeadline = "this computer";
 
 export function ServerSelect({
   value,
@@ -19,7 +20,7 @@ export function ServerSelect({
       value={value}
       name={
         value === localServerId
-          ? localServerName
+          ? localServerInHeadline
           : servers.find(({ info }) => info.id === value)?.info.name
       }
       disabled={disabled}

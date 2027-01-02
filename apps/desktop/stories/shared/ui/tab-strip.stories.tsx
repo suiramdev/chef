@@ -52,8 +52,16 @@ export const Overflows: Story = {
     ),
   },
   play: async ({ canvas }) => {
-    await waitFor(() =>
-      expect(canvas.getByRole("tablist")).toHaveAttribute("data-scroll-right", "true"),
-    );
+    const strip = canvas.getByRole("tablist");
+    const fade = (edge: "s" | "e") =>
+      getComputedStyle(strip).getPropertyValue(`--scroll-fade-${edge}`);
+
+    await waitFor(() => expect(fade("e")).toBe("32px"));
+    await expect(fade("s")).toBe("0px");
+
+    strip.scrollLeft = strip.scrollWidth;
+
+    await waitFor(() => expect(fade("s")).toBe("32px"));
+    await expect(fade("e")).toBe("0px");
   },
 };

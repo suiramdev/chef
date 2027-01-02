@@ -35,7 +35,7 @@ const meta = {
     ratio: { control: { type: "number", min: 0.25, max: 4, step: 0.05 } },
   },
   render: (args) => (
-    <div className="w-80 overflow-hidden rounded-lg bg-muted">
+    <div className="w-80 overflow-hidden rounded-control bg-muted">
       <AspectRatio {...args}>
         <Landscape />
       </AspectRatio>

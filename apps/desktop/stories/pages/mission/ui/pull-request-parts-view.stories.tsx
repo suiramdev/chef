@@ -58,7 +58,7 @@ export const ChecksNotLoaded: Story = {
 
 export const States: Story = {
   render: () => (
-    <ul className="space-y-2 text-sm [&_svg]:size-4">
+    <ul className="flex flex-col gap-2 text-body [&_svg]:size-4">
       <li className="flex items-center gap-2">
         <PullRequestStateIcon state="open" /> {stateLabels.open}
       </li>
@@ -145,7 +145,7 @@ export const QuickPrompt: Story = {
 
 export const QuickPromptUnavailable: Story = {
   render: () => (
-    <div className="flex items-center gap-3 text-xs text-muted-foreground">
+    <div className="flex items-center gap-3 text-caption text-muted-foreground">
       <QuickPromptButtonView
         label="Fix conflicts"
         disabled
@@ -166,7 +166,7 @@ export const QuickPromptUnavailable: Story = {
 
 export const QuickPromptFailed: Story = {
   render: () => (
-    <div className="flex items-center gap-3 text-xs text-muted-foreground">
+    <div className="flex items-center gap-3 text-caption text-muted-foreground">
       <QuickPromptButtonView
         label="Fix conflicts"
         disabled={false}

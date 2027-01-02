@@ -100,15 +100,15 @@ export function BranchPickerView({
               <Tooltip key={branch}>
                 <TooltipTrigger render={<div />}>
                   <ComboboxItem value={branch} disabled aria-description={checkedOutReason}>
-                    <span className="truncate font-mono text-xs">{branch}</span>
-                    <span className="ml-auto shrink-0 text-xs">checked out</span>
+                    <span className="truncate font-mono text-caption">{branch}</span>
+                    <span className="ml-auto shrink-0 text-caption">checked out</span>
                   </ComboboxItem>
                 </TooltipTrigger>
                 <TooltipContent side="right">{checkedOutReason}</TooltipContent>
               </Tooltip>
             ) : (
               <ComboboxItem key={branch} value={branch}>
-                <span className="truncate font-mono text-xs">{branch}</span>
+                <span className="truncate font-mono text-caption">{branch}</span>
               </ComboboxItem>
             )
           }

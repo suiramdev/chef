@@ -17,8 +17,8 @@ const addAnother = fn();
 
 const usage = (
   <>
-    <UsageMeter label="5 hours" usedPercent={42} resetsAt={null} now={0} />
-    <UsageMeter label="Week" usedPercent={86} resetsAt={null} now={0} />
+    <UsageMeter label="5 hours" usedPercent={42} status="allowed" resetsAt={null} now={0} />
+    <UsageMeter label="Week" usedPercent={86} status="warning" resetsAt={null} now={0} />
   </>
 );
 
@@ -95,6 +95,24 @@ export const TwoProviders: Story = {
 };
 
 export const Refreshing: Story = { args: { updated: null, refreshing: true } };
+
+export const SetOutsideChef: Story = {
+  args: {
+    children: (
+      <ProviderGroup
+        providerId="claude"
+        name="Claude"
+        accounts={0}
+        source="Configured"
+        usage={usage}
+      />
+    ),
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole("meter", { name: "Week quota" })).toBeVisible();
+    await expect(canvas.queryByText(/An account you add here/)).not.toBeInTheDocument();
+  },
+};
 
 export const NeedsAttention: Story = {
   args: {

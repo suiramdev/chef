@@ -44,7 +44,7 @@ const meta = {
     title: "Software developer",
     saveStatus: "Saved",
     avatar: (
-      <AgentAvatarBadge avatar="triangle-ff8a00-round" mood="idle" className="size-10 shrink-0" />
+      <AgentAvatarBadge avatar="toque-fba634-crown" mood="idle" className="size-10 shrink-0" />
     ),
     memory: (
       <AgentMemoryView agentName="Dev">
@@ -55,9 +55,7 @@ const meta = {
     fields: (
       <>
         <ProfileSectionView
-          avatarPicker={
-            <AvatarPicker value="triangle-ff8a00-round" taken={[]} onValueChange={fn()} />
-          }
+          avatarPicker={<AvatarPicker value="toque-fba634-crown" taken={[]} onValueChange={fn()} />}
         >
           <TextInputView
             id="agent-name"

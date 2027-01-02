@@ -21,7 +21,7 @@ const meta = {
     defaultOn: true,
     watching: true,
     archived: false,
-    answerer: "Chef",
+    answerer: "Dev",
     announcement: "",
     onChoose: fn(),
     children: <WatchStatusView unavailable={false}>Watching #42.</WatchStatusView>,
@@ -45,6 +45,16 @@ export const Watching: Story = {
     await userEvent.click(picker);
     await userEvent.click(await screen.findByRole("option", { name: "Off" }));
     await expect(args.onChoose).toHaveBeenCalledWith("off");
+  },
+};
+
+export const NoAgent: Story = {
+  args: { answerer: null },
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole("button", { name: /Watch pull requests/ }));
+    await waitFor(() =>
+      expect(canvas.getByText(/and continues the work when a check fails/)).toBeVisible(),
+    );
   },
 };
 

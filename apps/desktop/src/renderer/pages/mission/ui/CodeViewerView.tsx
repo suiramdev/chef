@@ -48,7 +48,7 @@ export function EditBarView({
     <div className="flex min-h-11 shrink-0 items-center gap-2 border-t pr-2 pl-4">
       <p
         role={error || conflict ? "alert" : "status"}
-        className={`min-w-0 flex-1 text-xs ${error ? "text-destructive" : "text-muted-foreground"}`}
+        className={`min-w-0 flex-1 text-caption ${error ? "text-destructive" : "text-muted-foreground"}`}
       >
         {message}
       </p>

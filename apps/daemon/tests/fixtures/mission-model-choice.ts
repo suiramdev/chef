@@ -36,7 +36,11 @@ type Args = {
 
 type Call = readonly [id: string, tool: string, args: Args];
 
-type Turn = { readonly prompt: string; readonly calls: ReadonlyArray<Call>; readonly done: string };
+type Turn = {
+  readonly prompt: string;
+  readonly calls: ReadonlyArray<Call>;
+  readonly done: string | null;
+};
 
 type Result = { readonly text: string; readonly isError: boolean };
 
@@ -124,7 +128,11 @@ await runPromise(
 
           const next = turn.calls[answered.length];
 
-          return next ? act(fauxToolCall(next[1], next[2], { id: next[0] })) : reply(turn.done);
+          assert.ok(next || turn.done !== null, "a hand-off ends its turn");
+
+          return next
+            ? act(fauxToolCall(next[1], next[2], { id: next[0] }))
+            : reply(turn.done ?? "");
         };
 
         const pi = {
@@ -147,7 +155,9 @@ await runPromise(
         const script = (...added: Turn[]) => {
           turns.push(...added);
           pi.script(
-            ...added.flatMap((turn) => Array.from({ length: turn.calls.length + 1 }, () => route)),
+            ...added.flatMap((turn) =>
+              Array.from({ length: turn.calls.length + (turn.done === null ? 0 : 1) }, () => route),
+            ),
           );
         };
 
@@ -398,7 +408,7 @@ await runPromise(
               ["hand-unknown", "hand_off_mission", { agent: "Reviewer", note, model: "faux/m9" }],
               ["hand-effort", "hand_off_mission", { agent: "Reviewer", note, effort: "high" }],
             ],
-            done: "Handed over.",
+            done: null,
           };
 
           const reviewerTurn: Turn = {
@@ -406,7 +416,7 @@ await runPromise(
             calls: [
               ["hand-model", "hand_off_mission", { agent: "Dev", note: back, model: fauxModel }],
             ],
-            done: "Handed back.",
+            done: null,
           };
 
           script(devTurn, reviewerTurn, { prompt: back, calls: [], done: "Labels checked." });
@@ -427,11 +437,18 @@ await runPromise(
           await threads.settle(async () => threads.outcomes(mission.id).length >= 3);
           assert.deepEqual(threads.outcomes(mission.id), ["completed", "completed", "completed"]);
 
+          const handedOff = (callId: string) =>
+            threads.events.findLast(
+              (event): event is Extract<ThreadEvent, { type: "tool-activity" }> =>
+                event.type === "tool-activity" &&
+                event.callId === callId &&
+                event.status === "completed",
+            )?.output ?? "";
+
           refused("hand-unsupported", /faux\/m2 doesn't support max effort/);
           refused("hand-unknown", /faux\/m9 isn't available/);
-          assert.match(results.get("hand-effort")?.text ?? "", /at high effort from now on/);
-          assert.equal(results.get("hand-effort")?.isError, false);
-          assert.equal(results.get("hand-model")?.isError, false, results.get("hand-model")?.text);
+          assert.match(handedOff("hand-effort"), /at high effort from now on/);
+          assert.match(handedOff("hand-model"), /^Dev owns /);
 
           const changes = threads.events.filter(
             (event): event is Extract<ThreadEvent, { type: "owner-changed" }> =>

@@ -18,7 +18,6 @@ import {
   InputGroupInput,
   InputGroupText,
 } from "@chef/ui/components/input-group";
-import { Spinner } from "@chef/ui/components/spinner";
 import { IconBroom } from "@pixilui/icons/react/broom";
 import { useId, type ReactNode } from "react";
 
@@ -125,14 +124,18 @@ export function PruneFormView({
         </FieldDescription>
       </Field>
       {error && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-body text-destructive">
           {error}
         </p>
       )}
       <AlertDialogFooter>
         <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-        <Button type="submit" variant="destructive" disabled={!valid || count === 0 || pending}>
-          {pending && <Spinner aria-hidden />}
+        <Button
+          type="submit"
+          variant="destructive"
+          disabled={!valid || count === 0}
+          loading={pending}
+        >
           {count === 0 ? "Prune" : `Prune ${plural(count, "mission")}`}
         </Button>
       </AlertDialogFooter>

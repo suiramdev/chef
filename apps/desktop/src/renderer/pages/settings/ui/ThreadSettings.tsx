@@ -3,6 +3,8 @@ import {
   threadBackgroundCompaction,
   threadCompactionWindow,
   threadGenerativeUi,
+  threadKeepAwake,
+  threadKeepAwakeOnBattery,
   threadSuggestPrompts,
   threadWatchPullRequests,
   type ApprovalMode,
@@ -33,13 +35,20 @@ const compactionAnnouncements: Record<CompactionWindow, string> = {
   "model-max": "Conversations now use each model's whole context.",
 };
 
-export function ThreadSettings({ settings }: { settings: Settings }) {
+export function ThreadSettings({
+  settings,
+  keepAwakeUnavailable,
+}: {
+  settings: Settings;
+  keepAwakeUnavailable?: string;
+}) {
   const [error, setError] = useState<string>();
   const [announcement, setAnnouncement] = useState("");
   const saving = useRef(false);
   const approvalMode = threadApprovalMode(settings);
   const interfaceMode = threadGenerativeUi(settings);
   const compactionWindow = threadCompactionWindow(settings);
+  const keepAwake = keepAwakeUnavailable === undefined && threadKeepAwake(settings);
 
   async function save(next: Settings, message: string) {
     if (saving.current) return;
@@ -82,6 +91,9 @@ export function ThreadSettings({ settings }: { settings: Settings }) {
       backgroundCompaction={threadBackgroundCompaction(settings)}
       watchPullRequests={threadWatchPullRequests(settings)}
       suggestPrompts={threadSuggestPrompts(settings)}
+      keepAwake={keepAwake}
+      keepAwakeOnBattery={threadKeepAwakeOnBattery(settings)}
+      keepAwakeUnavailable={keepAwakeUnavailable}
       error={error}
       announcement={announcement}
       onApprovalModeChange={chooseApproval}
@@ -109,6 +121,22 @@ export function ThreadSettings({ settings }: { settings: Settings }) {
           suggestPrompts
             ? "Chef now suggests your next prompts."
             : "Chef no longer suggests your next prompts.",
+        )
+      }
+      onKeepAwakeChange={(next) =>
+        void save(
+          { ...settings, keepAwake: next },
+          next
+            ? "Chef now keeps the computer awake while agents work."
+            : "Chef no longer keeps the computer awake.",
+        )
+      }
+      onKeepAwakeOnBatteryChange={(keepAwakeOnBattery) =>
+        void save(
+          { ...settings, keepAwakeOnBattery },
+          keepAwakeOnBattery
+            ? "Chef now keeps the computer awake on battery too."
+            : "Chef now keeps the computer awake only when it is plugged in.",
         )
       }
     />

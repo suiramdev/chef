@@ -10,7 +10,7 @@ import { EngineRegistry } from "../engines/registry";
 import { attempt } from "../shared/errors";
 
 type Recording =
-  | { readonly kind: GenerationUsageKind }
+  | { readonly kind: Exclude<GenerationUsageKind, "ai-review" | "reading-guide"> }
   | {
       readonly kind: "title";
       readonly record: (progress: GenerationProgress) => Promise<void>;

@@ -4,7 +4,8 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@chef/ui/components/collapsible";
-import { Spinner } from "@chef/ui/components/spinner";
+import { Speck } from "@chef/ui/components/speck";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconAdd } from "@pixilui/icons/react/add";
 import { IconArrowRight } from "@pixilui/icons/react/arrow-right";
 import { IconCopyCheck } from "@pixilui/icons/react/copy-check";
@@ -79,94 +80,104 @@ export function ChangedFileRowView({
     ? `${additions} added lines, ${deletions} removed lines`
     : "Line counts unavailable";
 
+  const stageLabel = status === "conflicted" ? `Mark ${path} as resolved` : `Stage ${path}`;
+
   return (
     <li className="group/row min-w-0">
       <Collapsible open={open} onOpenChange={onOpenChange}>
         <div className="flex min-w-0 items-center hover:bg-hover has-focus-visible:bg-hover">
-          <CollapsibleTrigger
-            aria-label={`${path} — ${staged ? "Staged" : "Working tree"}`}
-            title={path}
-            render={
-              <button
-                type="button"
-                className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pr-1 pl-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-              />
-            }
+          <WithTooltip
+            side="left"
+            label={[path, label, ...(counted ? [] : [countsLabel])].join(" · ")}
           >
-            <IconForward aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-            <span role="img" aria-label={label} title={label} className={`flex shrink-0 ${color}`}>
-              <Icon still aria-hidden="true" className="size-3.5" />
-            </span>
-            <span className="flex min-w-0 flex-1 items-baseline gap-2">
-              <span className="truncate font-medium">{name}</span>
-              {directory && (
-                <span className="truncate text-xs text-muted-foreground">{directory}</span>
-              )}
-            </span>
-            <span
-              role="img"
-              aria-label={countsLabel}
-              title={countsLabel}
-              className="flex shrink-0 items-center gap-1.5 text-xs tabular-nums"
+            <CollapsibleTrigger
+              aria-label={`${path} — ${staged ? "Staged" : "Working tree"}`}
+              render={
+                <button
+                  type="button"
+                  className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pr-1 pl-2 text-left text-body outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                />
+              }
             >
-              {counted ? (
-                <>
-                  <span className="text-diff-added-foreground">+{additions}</span>
-                  <span className="text-diff-removed-foreground">−{deletions}</span>
-                </>
-              ) : (
-                <span className="text-muted-foreground">—</span>
-              )}
-            </span>
-          </CollapsibleTrigger>
+              <IconForward aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+              <span role="img" aria-label={label} className={`flex shrink-0 ${color}`}>
+                <Icon still aria-hidden="true" className="size-3.5" />
+              </span>
+              <span className="flex min-w-0 flex-1 items-baseline gap-2">
+                <span className="truncate weight-semibold">{name}</span>
+                {directory && (
+                  <span className="truncate text-caption text-muted-foreground">{directory}</span>
+                )}
+              </span>
+              <span
+                role="img"
+                aria-label={countsLabel}
+                className="flex shrink-0 items-center gap-1.5 text-caption tabular-nums"
+              >
+                {counted ? (
+                  <>
+                    <span className="text-diff-added-foreground">+{additions}</span>
+                    <span className="text-diff-removed-foreground">−{deletions}</span>
+                  </>
+                ) : (
+                  <span className="text-muted-foreground">—</span>
+                )}
+              </span>
+            </CollapsibleTrigger>
+          </WithTooltip>
           {!readOnly && (
             <div
               className={`flex shrink-0 items-center pr-1.5 transition-opacity duration-100 ease-out motion-reduce:transition-none ${busy ? "" : "pointer-fine:opacity-0 pointer-fine:group-hover/row:opacity-100 pointer-fine:group-focus-within/row:opacity-100"}`}
             >
               {busy ? (
                 <span className="flex size-6 items-center justify-center">
-                  <Spinner aria-hidden="true" />
+                  <Speck state="busy" />
                 </span>
               ) : staged ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={`Unstage ${path}`}
-                  title="Unstage"
-                  disabled={disabled}
-                  onClick={onUnstage}
-                >
-                  <IconMinus aria-hidden="true" />
-                </Button>
-              ) : (
-                <>
-                  {status !== "conflicted" && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-xs"
-                      aria-label={`Discard changes to ${path}`}
-                      title={status === "untracked" ? "Delete file" : "Discard changes"}
-                      disabled={disabled}
-                      onClick={onDiscard}
-                    >
-                      <IconUndo aria-hidden="true" />
-                    </Button>
-                  )}
+                <WithTooltip label={`Unstage ${path}`}>
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon-xs"
-                    aria-label={
-                      status === "conflicted" ? `Mark ${path} as resolved` : `Stage ${path}`
-                    }
-                    title={status === "conflicted" ? "Mark as resolved" : "Stage"}
+                    aria-label={`Unstage ${path}`}
                     disabled={disabled}
-                    onClick={onStage}
+                    onClick={onUnstage}
                   >
-                    <IconAdd aria-hidden="true" />
+                    <IconMinus aria-hidden="true" />
                   </Button>
+                </WithTooltip>
+              ) : (
+                <>
+                  {status !== "conflicted" && (
+                    <WithTooltip
+                      label={
+                        status === "untracked" ? `Delete ${path}` : `Discard changes to ${path}`
+                      }
+                    >
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label={`Discard changes to ${path}`}
+                        disabled={disabled}
+                        onClick={onDiscard}
+                      >
+                        <IconUndo aria-hidden="true" />
+                      </Button>
+                    </WithTooltip>
+                  )}
+                  <WithTooltip label={stageLabel}>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={stageLabel}
+                      disabled={disabled}
+                      onClick={onStage}
+                    >
+                      <IconAdd aria-hidden="true" />
+                    </Button>
+                  </WithTooltip>
                 </>
               )}
             </div>
@@ -195,21 +206,19 @@ export function FileDiffSectionView({
     <section
       aria-label="File diff"
       aria-busy={reading}
-      className="min-w-0 space-y-2 border-t bg-card"
+      className="min-w-0 flex flex-col gap-2 border-t bg-card"
     >
       {originalPath && (
-        <p className="px-3 pt-3 text-xs break-all text-muted-foreground">
+        <p className="px-3 pt-3 text-caption break-all text-muted-foreground">
           {originalPath} → {path}
         </p>
       )}
       <p className="sr-only">
         {staged ? "Staged changes: HEAD → index" : "Working tree changes: index → file"}
       </p>
-      {reading && (
-        <p role="status" className="sr-only">
-          Reading file diff…
-        </p>
-      )}
+      <p role="status" className="sr-only">
+        {reading && "Reading file diff…"}
+      </p>
       {children}
     </section>
   );
@@ -217,7 +226,7 @@ export function FileDiffSectionView({
 
 export function FileDiffLoadingView() {
   return (
-    <div aria-hidden="true" className="space-y-3 px-3 py-4">
+    <div aria-hidden="true" className="flex flex-col gap-3 px-3 py-4">
       <div className="h-2 w-2/3 rounded-sm bg-muted" />
       <div className="h-2 w-1/2 rounded-sm bg-muted" />
       <div className="h-2 w-3/4 rounded-sm bg-muted" />
@@ -227,7 +236,7 @@ export function FileDiffLoadingView() {
 
 export function FileDiffErrorView({ message }: { message: string }) {
   return (
-    <p role="alert" className="px-3 py-4 text-sm text-destructive">
+    <p role="alert" className="px-3 py-4 text-body text-destructive">
       {message}
     </p>
   );
@@ -235,7 +244,7 @@ export function FileDiffErrorView({ message }: { message: string }) {
 
 export function NoFileDiffView({ reason }: { reason: "binary" | "empty" }) {
   return (
-    <p className="px-3 py-4 text-sm text-muted-foreground">
+    <p className="px-3 py-4 text-body text-muted-foreground">
       {reason === "binary"
         ? "This file contains binary or non-UTF-8 data. Review it in your local editor."
         : "This file is empty."}

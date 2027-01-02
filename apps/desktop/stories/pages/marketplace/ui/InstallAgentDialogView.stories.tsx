@@ -79,7 +79,7 @@ export const NameTaken: Story = {
 export const Installing: Story = {
   args: { pending: true },
   play: async ({ args }) => {
-    await expect(await screen.findByRole("button", { name: "Installing…" })).toBeDisabled();
+    await expect(await screen.findByRole("button", { name: "Install" })).toBeDisabled();
     await userEvent.keyboard("{Escape}");
     await expect(args.onClose).not.toHaveBeenCalled();
   },

@@ -12,6 +12,7 @@ import {
   RepositoryRow,
 } from "../../../../src/renderer/pages/settings/ui/ProjectSettingsView";
 import { RelocateRepositoryDialogView } from "../../../../src/renderer/pages/settings/ui/RelocateRepositoryDialogView";
+import { WorktreeSetupSettingView } from "../../../../src/renderer/pages/settings/ui/WorktreeSetupSettingView";
 
 const relocate = (
   <RelocateRepositoryDialogView name="chef" open={false} onOpenChange={fn()}>
@@ -40,6 +41,16 @@ const meta = {
       />
     ),
     onRestore: fn(),
+    worktrees: (
+      <WorktreeSetupSettingView
+        repositoryName="chef"
+        files=".env"
+        command="bun install"
+        saving={false}
+        error={undefined}
+        onSave={fn()}
+      />
+    ),
     children: (
       <>
         <RepositoryRow

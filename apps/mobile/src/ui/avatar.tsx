@@ -1,7 +1,7 @@
 import { type AgentAvatarId, type Bot, botAvatar } from "@chef/domain";
 import { memo } from "react";
 
-import { useFeltStill } from "../model/felt-stills";
+import { useAvatarStill } from "../model/avatar-stills";
 import { AvatarView, PictureAvatarView } from "./avatar-view";
 
 export const AvatarImage = memo(function AvatarImage({
@@ -11,7 +11,7 @@ export const AvatarImage = memo(function AvatarImage({
   readonly avatar: AgentAvatarId;
   readonly size?: number;
 }) {
-  const still = useFeltStill(avatar);
+  const still = useAvatarStill(avatar);
 
   return <AvatarView avatar={avatar} still={still} size={size} />;
 });

@@ -7,7 +7,9 @@ import {
   SelectValue,
 } from "@chef/ui/components/select";
 import { Slider } from "@chef/ui/components/slider";
+import { Switch } from "@chef/ui/components/switch";
 import { IconDownload } from "@pixilui/icons/react/download";
+import { IconKeyboard } from "@pixilui/icons/react/keyboard";
 import { IconNotify } from "@pixilui/icons/react/notify";
 import { IconVolumeLow } from "@pixilui/icons/react/volume-low";
 import { IconWaveform } from "@pixilui/icons/react/waveform";
@@ -42,7 +44,7 @@ export function UpdateSoundRowView({
     <SettingsRow
       icon={<IconNotify />}
       title={<label htmlFor={`${id}-update`}>Update sound</label>}
-      description="Plays when a mission gets a reply you haven’t read, even while Chef is in the background."
+      description="Plays when a mission gets a reply you haven’t read, or when an agent needs you, even while Chef is in the background."
     >
       <div className="flex shrink-0 items-center gap-2">
         <Button variant="outline" size="sm" disabled={loading} onClick={onImport}>
@@ -90,8 +92,11 @@ export function SoundSettingsView({
   pack,
   silent,
   volume,
+  typing,
+  typingDisabled,
   updateSound,
   onPackChange,
+  onTypingChange,
   onVolumeChange,
   onVolumeCommitted,
 }: {
@@ -100,8 +105,11 @@ export function SoundSettingsView({
   pack: string;
   silent: boolean;
   volume: number;
+  typing: boolean;
+  typingDisabled: boolean;
   updateSound: ReactNode;
   onPackChange(pack: string): void;
+  onTypingChange(typing: boolean): void;
   onVolumeChange(volume: number): void;
   onVolumeCommitted(): void;
 }) {
@@ -132,6 +140,22 @@ export function SoundSettingsView({
             ))}
           </SelectContent>
         </Select>
+      </SettingsRow>
+      <SettingsRow
+        icon={<IconKeyboard />}
+        title="Typing sounds"
+        description={
+          typingDisabled
+            ? "Choose a sound pack to hear typing sounds."
+            : "Plays a soft sound as you type, except in passwords, the terminal, and the code editor."
+        }
+      >
+        <Switch
+          checked={typing}
+          disabled={typingDisabled}
+          aria-label="Typing sounds"
+          onCheckedChange={onTypingChange}
+        />
       </SettingsRow>
       {updateSound}
       <SettingsRow

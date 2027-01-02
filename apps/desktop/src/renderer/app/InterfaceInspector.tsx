@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, userMessage } from "../shared/api";
+import { writeClipboard } from "../shared/lib/clipboard";
 import {
   type InterfacePart,
   overrideStarter,
@@ -16,7 +17,7 @@ const stopped = ["pointerdown", "pointerup", "mousedown", "mouseup", "auxclick",
 const partName = ({ address }: InterfacePart) => address.slice(address.indexOf("#") + 1);
 
 const copy = (text: string, message: string) =>
-  navigator.clipboard.writeText(text).then(
+  writeClipboard(text).then(
     () => toast.success(message),
     (cause: unknown) => toast.error(userMessage(cause)),
   );

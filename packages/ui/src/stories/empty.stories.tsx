@@ -16,7 +16,7 @@ const meta = {
   title: "Primitives/Empty",
   component: Empty,
   render: (args) => (
-    <div className="w-md rounded-xl border border-dashed">
+    <div className="w-md rounded-container border border-dashed">
       <Empty {...args}>
         <EmptyHeader>
           <EmptyMedia variant="icon">

@@ -6,9 +6,9 @@ import {
   CollapsibleTrigger,
 } from "@chef/ui/components/collapsible";
 import { Input } from "@chef/ui/components/input";
+import { Kbd, useKeyboardShortcut } from "@chef/ui/components/kbd";
 import { RadioGroup, RadioGroupItem } from "@chef/ui/components/radio-group";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
-import { Spinner } from "@chef/ui/components/spinner";
 import { Elevated } from "@chef/ui/fluid/elevated";
 import { IconAgent } from "@pixilui/icons/react/agent";
 import { IconEdit } from "@pixilui/icons/react/edit";
@@ -19,7 +19,7 @@ import { IconQuestion } from "@pixilui/icons/react/question";
 import { IconSearch } from "@pixilui/icons/react/search";
 import { IconTerminal } from "@pixilui/icons/react/terminal";
 import { IconWarning } from "@pixilui/icons/react/warning";
-import type { ComponentType, KeyboardEvent, ReactNode, Ref } from "react";
+import { useRef, type ComponentType, type KeyboardEvent, type ReactNode, type Ref } from "react";
 
 export type ApprovalKind = "command" | "edit" | "read" | "search" | "question" | "mission" | "tool";
 
@@ -55,6 +55,7 @@ export function QuestionOptionView({
   checked,
   disabled,
   controlRef,
+  shortcut,
   onCheckedChange,
 }: {
   id: string;
@@ -64,12 +65,19 @@ export function QuestionOptionView({
   checked: boolean;
   disabled: boolean;
   controlRef?: Ref<HTMLElement>;
+  shortcut?: string;
   onCheckedChange(checked: boolean): void;
 }) {
   const control = { ref: controlRef, "aria-labelledby": id, className: "mt-0.5" };
+  const row = useRef<HTMLLabelElement>(null);
+
+  useKeyboardShortcut(shortcut ?? null, () => row.current?.click(), { enabled: !disabled });
 
   return (
-    <label className="flex items-start gap-2 text-sm">
+    <label
+      ref={row}
+      className={`flex items-start gap-2 text-body ${shortcut ? `rounded-control border p-3 ${checked ? "border-foreground" : "border-border hover:bg-hover"}` : ""}`}
+    >
       {multiple ? (
         <Checkbox
           {...control}
@@ -80,10 +88,13 @@ export function QuestionOptionView({
       ) : (
         <RadioGroupItem {...control} value={label} />
       )}
-      <span id={id}>
+      <span id={id} className="min-w-0 flex-1">
         {label}
-        {description && <span className="block text-xs text-muted-foreground">{description}</span>}
+        {description && (
+          <span className="block text-caption text-muted-foreground">{description}</span>
+        )}
       </span>
+      {shortcut && <Kbd aria-hidden="true">{shortcut}</Kbd>}
     </label>
   );
 }
@@ -117,6 +128,7 @@ export function QuestionChoiceView({
 
 export function ApprovalQuestionView({
   question,
+  titled = false,
   errorId,
   busy,
   otherAnswer,
@@ -125,6 +137,7 @@ export function ApprovalQuestionView({
   children,
 }: {
   question: string;
+  titled?: boolean;
   errorId?: string;
   busy: boolean;
   otherAnswer: string;
@@ -133,11 +146,11 @@ export function ApprovalQuestionView({
   children?: ReactNode;
 }) {
   return (
-    <fieldset disabled={busy} className="space-y-2" aria-describedby={errorId}>
-      <legend className="mb-2 text-sm font-medium">{question}</legend>
+    <fieldset disabled={busy} className="flex flex-col gap-2" aria-describedby={errorId}>
+      <legend className={titled ? "sr-only" : "mb-2 text-body weight-semibold"}>{question}</legend>
       {children}
-      <label className="block space-y-1 text-sm">
-        <span className="text-xs text-muted-foreground">Other answer</span>
+      <label className="flex flex-col gap-1 text-body">
+        <span className="text-caption text-muted-foreground">Other answer</span>
         <Input
           type="text"
           value={otherAnswer}
@@ -161,6 +174,7 @@ export function ApprovalRequestView({
   input,
   alwaysLabel,
   answering = false,
+  bare = false,
   pending,
   error,
   onAllow,
@@ -179,6 +193,7 @@ export function ApprovalRequestView({
   input: string;
   alwaysLabel?: string;
   answering?: boolean;
+  bare?: boolean;
   pending?: "deny" | "once" | "always";
   error?: string;
   onAllow(): void;
@@ -202,37 +217,43 @@ export function ApprovalRequestView({
     }
   }
 
-  return (
-    <Elevated
-      offset={2}
-      render={
-        <section
-          id={`approval-${approvalId}`}
-          tabIndex={-1}
-          aria-label="Agent approval"
-          aria-busy={busy}
-          onKeyDown={onKeyDown}
-        />
-      }
-      className="space-y-3 rounded-2xl p-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-    >
-      <header className="flex items-start gap-2.5">
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-          <ToolIcon aria-hidden="true" className="size-4" />
-        </span>
-        <div className="min-w-0 flex-1 pt-px">
-          <h2 className="text-sm leading-5 font-semibold">{title}</h2>
-          {delegatedTools === undefined ? (
-            description !== undefined && (
-              <p className="text-xs leading-5 break-words text-muted-foreground">{description}</p>
-            )
-          ) : (
-            <p className="text-xs leading-5 text-muted-foreground">{delegatedTools}</p>
-          )}
-        </div>
-      </header>
+  const caption = delegatedTools ?? description;
+
+  const request = {
+    id: `approval-${approvalId}`,
+    tabIndex: -1,
+    "aria-label": "Agent approval",
+    "aria-busy": busy,
+    onKeyDown,
+  };
+
+  const content = (
+    <>
+      {bare ? (
+        caption !== undefined && (
+          <p className="text-body break-words text-muted-foreground">{caption}</p>
+        )
+      ) : (
+        <header className="flex items-start gap-2.5">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-control bg-muted text-muted-foreground">
+            <ToolIcon aria-hidden="true" className="size-4" />
+          </span>
+          <div className="min-w-0 flex-1 pt-px">
+            <h2 className="text-subtitle leading-5 weight-semibold">{title}</h2>
+            {delegatedTools === undefined ? (
+              description !== undefined && (
+                <p className="text-caption leading-5 break-words text-muted-foreground">
+                  {description}
+                </p>
+              )
+            ) : (
+              <p className="text-caption leading-5 text-muted-foreground">{delegatedTools}</p>
+            )}
+          </div>
+        </header>
+      )}
       {reason && (
-        <p className="flex items-start gap-1.5 text-xs leading-5 text-destructive">
+        <p className="flex items-start gap-1.5 text-caption leading-5 text-destructive">
           <IconWarning aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
           <span>
             <span className="sr-only">Why Chef asks: </span>
@@ -241,14 +262,14 @@ export function ApprovalRequestView({
         </p>
       )}
       {task !== undefined ? (
-        <p className="rounded-sm bg-muted px-2.5 py-2 text-sm leading-6 whitespace-pre-wrap break-words">
+        <p className="rounded-sm bg-muted px-2.5 py-2 text-body leading-6 whitespace-pre-wrap break-words">
           {task}
         </p>
       ) : (
         target && (
           <div className="overflow-hidden rounded-sm bg-muted">
             <ScrollArea className="flex max-h-40 flex-col">
-              <pre className="px-2.5 py-2 font-mono text-xs leading-5 whitespace-pre-wrap break-all">
+              <pre className="px-2.5 py-2 font-mono text-caption leading-5 whitespace-pre-wrap break-all">
                 {target}
               </pre>
             </ScrollArea>
@@ -266,7 +287,7 @@ export function ApprovalRequestView({
         <CollapsibleContent>
           <div className="mt-1.5 overflow-hidden rounded-sm bg-muted">
             <ScrollArea className="flex max-h-64 flex-col">
-              <pre className="px-2.5 py-2 font-mono text-xs leading-5 whitespace-pre-wrap break-words">
+              <pre className="px-2.5 py-2 font-mono text-caption leading-5 whitespace-pre-wrap break-words">
                 {input}
               </pre>
             </ScrollArea>
@@ -274,37 +295,60 @@ export function ApprovalRequestView({
         </CollapsibleContent>
       </Collapsible>
       {error && (
-        <p id={errorId} role="alert" className="text-sm text-destructive">
+        <p id={errorId} role="alert" className="text-body text-destructive">
           {error}
         </p>
       )}
       <footer className="flex flex-wrap items-center gap-2">
         {alwaysLabel !== undefined && (
-          <p id={rememberId} className="min-w-0 flex-1 text-xs leading-5 text-muted-foreground">
+          <p
+            id={rememberId}
+            className="min-w-0 flex-1 text-caption leading-5 text-muted-foreground"
+          >
             Always allow remembers <LabelText text={alwaysLabel} />
           </p>
         )}
         <div className="ml-auto flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="ghost" disabled={busy} onClick={onDeny}>
-            {pending === "deny" && <Spinner />}Deny
+          <Button
+            type="button"
+            variant="ghost"
+            loading={pending === "deny"}
+            disabled={busy}
+            onClick={onDeny}
+          >
+            Deny
           </Button>
           {alwaysLabel !== undefined && (
             <Button
               type="button"
               variant="outline"
+              loading={pending === "always"}
               disabled={busy}
               aria-describedby={rememberId}
               onClick={onAlwaysAllow}
             >
-              {pending === "always" && <Spinner />}Always allow
+              Always allow
             </Button>
           )}
-          <Button type="button" disabled={busy} onClick={onAllow}>
-            {pending === "once" && <Spinner />}
+          <Button type="button" loading={pending === "once"} disabled={busy} onClick={onAllow}>
             {answering ? "Send answers" : "Allow once"}
           </Button>
         </div>
       </footer>
+    </>
+  );
+
+  return bare ? (
+    <section {...request} className="flex flex-col gap-4 outline-none">
+      {content}
+    </section>
+  ) : (
+    <Elevated
+      offset={2}
+      render={<section {...request} />}
+      className="flex flex-col gap-3 rounded-container p-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    >
+      {content}
     </Elevated>
   );
 }

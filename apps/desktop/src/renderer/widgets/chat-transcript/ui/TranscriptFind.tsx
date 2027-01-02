@@ -42,7 +42,7 @@ export function TranscriptFind({
     <Elevated
       ref={bar}
       offset={3}
-      className="absolute inset-x-10 top-1 z-10 ms-auto max-w-80 rounded-lg"
+      className="absolute inset-x-10 top-1 z-10 ms-auto max-w-80 rounded-control"
     >
       <FindBar
         label="Find in conversation"

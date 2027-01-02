@@ -9,6 +9,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconDisclosure } from "@pixilui/icons/react/disclosure";
 import { IconHandoff } from "@pixilui/icons/react/handoff";
 import { Link } from "@tanstack/react-router";
@@ -34,7 +35,7 @@ export function AgentOptionView({
       {icon}
       <span className="flex min-w-0 flex-col py-1.5">
         <span className="truncate">{name}</span>
-        <span className="truncate text-xs text-muted-foreground">{title}</span>
+        <span className="truncate text-caption text-muted-foreground">{title}</span>
       </span>
     </DropdownMenuItem>
   );
@@ -49,7 +50,7 @@ export function HandOffView({ noun, children }: { noun: string; children: ReactN
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent className="w-64">
         {children}
-        <p className="mt-1 border-t px-2 pt-2 pb-1 text-xs text-pretty text-muted-foreground">
+        <p className="mt-1 border-t px-2 pt-2 pb-1 text-caption text-pretty text-muted-foreground">
           {`Opens the agent’s chat with this ${noun} tagged, ready to send.`}
         </p>
       </DropdownMenuSubContent>
@@ -86,11 +87,13 @@ export function StartMissionView({
         </Button>
       )}
       <DropdownMenu>
-        <DropdownMenuTrigger
-          render={<Button variant={variant} size="icon" aria-label="More ways to start work" />}
-        >
-          <IconDisclosure aria-hidden="true" />
-        </DropdownMenuTrigger>
+        <WithTooltip label="More ways to start work">
+          <DropdownMenuTrigger
+            render={<Button variant={variant} size="icon" aria-label="More ways to start work" />}
+          >
+            <IconDisclosure aria-hidden="true" />
+          </DropdownMenuTrigger>
+        </WithTooltip>
         <DropdownMenuContent align="end" className="w-48">
           {missionId !== undefined && (
             <DropdownMenuItem onClick={onStart}>Start another mission</DropdownMenuItem>

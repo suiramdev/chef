@@ -58,13 +58,13 @@ export function ActivityOverviewView({
       className={`@container mx-auto flex w-full max-w-3xl flex-col gap-8 pb-8 ${compact ? "px-4 pt-4" : "px-6 pt-6"}`}
     >
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="activity-overview" className="text-sm font-medium">
+        <h2 id="activity-overview" className="text-subtitle weight-semibold">
           Overview
         </h2>
         <div className="flex items-center gap-2">{filters}</div>
       </header>
       {error !== undefined && (
-        <div role="alert" className="flex items-center justify-between gap-3 text-sm">
+        <div role="alert" className="flex items-center justify-between gap-3 text-body">
           <p className="text-muted-foreground">{error}</p>
           <Button type="button" variant="outline" size="sm" onClick={onRetry}>
             Retry
@@ -145,8 +145,8 @@ export function StatView({
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-1 @xl:border-s @xl:ps-5 @xl:first:border-s-0 @xl:first:ps-0">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="text-2xl font-semibold tracking-tight tabular-nums">
+      <dt className="text-caption text-muted-foreground">{label}</dt>
+      <dd className="text-display weight-bold tabular-nums">
         {value ?? <Skeleton className="my-1 h-6 w-14" />}
       </dd>
       <dd className="min-h-4">{children}</dd>
@@ -155,7 +155,7 @@ export function StatView({
 }
 
 export function StatNoteView({ children }: { children: ReactNode }) {
-  return <p className="text-xs text-muted-foreground">{children}</p>;
+  return <p className="text-caption text-muted-foreground">{children}</p>;
 }
 
 export function DeltaView({
@@ -182,12 +182,12 @@ export function DeltaView({
       : "bg-loss/15 text-loss";
 
   return (
-    <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+    <p className="flex items-center gap-1.5 text-caption text-muted-foreground">
       <span aria-hidden="true" className={`grid size-4 place-items-center rounded-sm ${tone}`}>
         <Arrow className="size-3" />
       </span>
       <span>
-        <span className="font-medium text-foreground tabular-nums">
+        <span className="weight-semibold text-foreground tabular-nums">
           {up ? "+" : "−"}
           {amount}
         </span>{" "}
@@ -222,8 +222,11 @@ export function ActivityHeatmapView({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-4">
-        <p className="text-sm font-medium tabular-nums">{summary}</p>
-        <div aria-hidden="true" className="flex items-center gap-1 text-xs text-muted-foreground">
+        <p className="text-body weight-semibold tabular-nums">{summary}</p>
+        <div
+          aria-hidden="true"
+          className="flex items-center gap-1 text-caption text-muted-foreground"
+        >
           Less
           {([0, 1, 2, 3, 4] as const).map((level) => (
             <span key={level} className={`size-2.5 rounded-xs ${levels[level]}`} />
@@ -236,14 +239,13 @@ export function ActivityHeatmapView({
         aria-label={`Prompts per day for the last ${weeks} weeks. ${summary}.`}
         className="flex flex-col gap-1.5"
       >
-        <div aria-hidden="true" className="flex gap-2 text-xs text-muted-foreground">
-          <span className="w-7 shrink-0" />
-          <div className="flex min-w-0 flex-1 gap-0.75">{months}</div>
+        <div aria-hidden="true" className="flex gap-0.5 ps-10 text-caption text-muted-foreground">
+          {months}
         </div>
         <div className="flex gap-2">
           <div
             aria-hidden="true"
-            className="flex w-7 shrink-0 flex-col gap-0.75 text-xs leading-none text-muted-foreground"
+            className="flex w-8 shrink-0 flex-col gap-0.5 text-caption leading-none text-muted-foreground"
           >
             {["Mon", "", "Wed", "", "Fri", "", ""].map((label, index) => (
               <span key={index} className="flex min-h-0 flex-1 items-center">
@@ -252,7 +254,7 @@ export function ActivityHeatmapView({
             ))}
           </div>
           <div
-            className="flex min-w-0 flex-1 gap-0.75"
+            className="flex min-w-0 flex-1 gap-0.5"
             onPointerOver={(event) => {
               const cell =
                 event.target instanceof Element
@@ -277,7 +279,7 @@ export function HeatmapMonthView({ label }: { label?: string }) {
 }
 
 export function HeatmapWeekView({ children }: { children: ReactNode }) {
-  return <div className="flex min-w-0 flex-1 flex-col gap-0.75">{children}</div>;
+  return <div className="flex min-w-0 flex-1 flex-col gap-0.5">{children}</div>;
 }
 
 export function HeatmapDayView({

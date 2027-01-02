@@ -68,7 +68,7 @@ const meta = {
           />
         </EntryRow>
         <EntryRow
-          media={<EntryAvatar avatar="triangle-ff8a00-round" />}
+          media={<EntryAvatar avatar="toque-fba634-crown" />}
           name="Writer"
           description="Keeps the docs short."
         >
@@ -125,7 +125,7 @@ export const Grid: Story = {
     await expect(install).toHaveBeenCalledOnce();
     await userEvent.click(canvas.getByRole("button", { name: "Update Writer" }));
     await expect(update).toHaveBeenCalledOnce();
-    await expect(canvas.getByRole("button", { name: "Installing…" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Install code-review" })).toBeDisabled();
   },
 };
 
@@ -205,7 +205,7 @@ export const Details: Story = {
       }
     >
       <DetailSection title="What it does">
-        <p className="text-sm">Reads the diff, then lists what could break.</p>
+        <p className="text-body">Reads the diff, then lists what could break.</p>
       </DetailSection>
     </DetailPage>
   ),
@@ -219,7 +219,7 @@ export const Details: Story = {
 export const Installing: Story = {
   render: () => <InstallEntryButton installing onInstall={fn()} />,
   play: async ({ canvas }) => {
-    await expect(canvas.getByRole("button", { name: "Installing…" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Install" })).toBeDisabled();
   },
 };
 

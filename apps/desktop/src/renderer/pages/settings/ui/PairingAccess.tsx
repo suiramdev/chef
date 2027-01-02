@@ -30,7 +30,7 @@ function Choice({ label, description }: { label: string; description: string }) 
   return (
     <span className="flex min-w-0 flex-col py-1.5 whitespace-normal">
       <span className="text-foreground">{label}</span>
-      <span className="text-xs text-muted-foreground">{description}</span>
+      <span className="text-caption text-muted-foreground">{description}</span>
     </span>
   );
 }
@@ -52,7 +52,7 @@ export function AccessSelect({
 
   return (
     <div className="flex flex-col gap-1.5">
-      <span id={id} className="text-sm font-medium">
+      <span id={id} className="text-body weight-semibold">
         This device can
       </span>
       <Select<string>
@@ -113,7 +113,7 @@ export function CustomAccess({
         <DialogTitle>Custom access</DialogTitle>
         <DialogDescription>Choose what this device can do on {here}.</DialogDescription>
       </DialogHeader>
-      <fieldset className="divide-y rounded-lg border">
+      <fieldset className="divide-y rounded-control border">
         <legend className="sr-only">Access</legend>
         {scopeOptions(here).map((option) => (
           <label
@@ -132,15 +132,15 @@ export function CustomAccess({
               }
             />
             <span className="min-w-0 flex-1">
-              <span className="text-sm font-medium">{option.label}</span>
+              <span className="text-body weight-semibold">{option.label}</span>
               <span
                 id={`${id}-${option.scope}-help`}
-                className="mt-0.5 block text-xs text-muted-foreground"
+                className="mt-0.5 block text-caption text-muted-foreground"
               >
                 {option.description}
               </span>
             </span>
-            {option.locked && <span className="text-xs text-muted-foreground">Always</span>}
+            {option.locked && <span className="text-caption text-muted-foreground">Always</span>}
           </label>
         ))}
       </fieldset>

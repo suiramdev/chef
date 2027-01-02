@@ -7,7 +7,7 @@ import path from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { type DesktopFixture, openMoreLink, withDesktop } from "./desktop-fixture";
+import { type DesktopFixture, openFooterLink, withDesktop } from "./desktop-fixture";
 
 const version = "9.8.7";
 const packageName = `Chef-${process.platform}-${process.arch}`;
@@ -133,7 +133,7 @@ test("an update whose notification was dismissed installs from Settings and rest
       await desktop.close();
 
       window = await desktop.launch({ CHEF_UPDATE_URL: url });
-      await openMoreLink(window, "Settings");
+      await openFooterLink(window, "Settings");
       const updates = window.getByRole("region", { name: "Updates", exact: true });
 
       await expect(updates.getByRole("status")).toHaveText(`Chef ${version} is available.`);
@@ -228,7 +228,7 @@ test("an updated Chef shows the release's thumbnail until the user reads the cha
     await desktop.close();
 
     window = await desktop.launch(environment);
-    await openMoreLink(window, "Settings");
+    await openFooterLink(window, "Settings");
 
     await expect(
       window.getByRole("region", { name: "Updates", exact: true }).getByRole("status"),

@@ -26,8 +26,8 @@ import {
 } from "@chef/ui/components/empty";
 import { Field, FieldContent, FieldDescription, FieldLabel } from "@chef/ui/components/field";
 import { Separator } from "@chef/ui/components/separator";
-import { Spinner } from "@chef/ui/components/spinner";
 import { Switch } from "@chef/ui/components/switch";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconAdd } from "@pixilui/icons/react/add";
 import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
 import { IconConnector } from "@pixilui/icons/react/connector";
@@ -58,7 +58,7 @@ export function ConnectorCategory({
   children: ReactNode;
 }) {
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-6">
       <Separator />
       <EntrySection title={label} count={count}>
         {children}
@@ -116,7 +116,7 @@ export function NoConnectors() {
 
 export function ConnectorsOutOfDate() {
   return (
-    <p role="status" className="text-sm text-muted-foreground">
+    <p role="status" className="text-body text-muted-foreground">
       Connector status may be out of date until Chef reconnects.
     </p>
   );
@@ -211,19 +211,22 @@ export function ConnectorMenuView({
 }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            disabled={offline}
-            aria-label={`More actions for ${name}`}
-          />
-        }
-      >
-        {pending ? <Spinner aria-hidden /> : <IconMore aria-hidden="true" />}
-      </DropdownMenuTrigger>
+      <WithTooltip label={`More actions for ${name}`}>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              disabled={offline}
+              loading={pending}
+              aria-label={`More actions for ${name}`}
+            />
+          }
+        >
+          <IconMore aria-hidden="true" />
+        </DropdownMenuTrigger>
+      </WithTooltip>
       <DropdownMenuContent align="end" className="w-44">
         <DropdownMenuItem disabled={busy} onClick={onEdit}>
           Edit…
@@ -336,8 +339,7 @@ export function RemoveConnectorDialogView({
         {error && <CommandError message={error} />}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-          <Button type="button" variant="destructive" disabled={pending} onClick={onRemove}>
-            {pending && <Spinner data-icon="inline-start" aria-hidden />}
+          <Button type="button" variant="destructive" loading={pending} onClick={onRemove}>
             Remove
           </Button>
         </AlertDialogFooter>

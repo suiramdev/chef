@@ -2,7 +2,7 @@ import { plural } from "@chef/client-runtime/plural";
 import type { ForgeProvider } from "@chef/domain";
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
-import { LoadingText, Spinner } from "@chef/ui/components/spinner";
+import { LoadingText } from "@chef/ui/components/spinner";
 import { Switch } from "@chef/ui/components/switch";
 import { IconBack } from "@pixilui/icons/react/back";
 import { IconProgress } from "@pixilui/icons/react/progress";
@@ -17,6 +17,7 @@ import {
   SettingsPage,
   SettingsRow,
   SettingsRowChevron,
+  SettingsRowSkeleton,
   SettingsSection,
   SettingsCard,
   settingsLinkRow,
@@ -44,13 +45,11 @@ export function RefreshSourceControl({
 export function ToolsNotice({ loading, error }: { loading: boolean; error: string | undefined }) {
   return (
     <>
-      {loading && (
-        <p role="status" className="text-sm">
-          <LoadingText>Looking for installed tools…</LoadingText>
-        </p>
-      )}
+      <p role="status" className={loading ? "text-body" : "sr-only"}>
+        {loading && <LoadingText>Looking for installed tools…</LoadingText>}
+      </p>
       {error && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-body text-destructive">
           {error}
         </p>
       )}
@@ -81,17 +80,19 @@ export function GitTool({ status, version }: { status: ToolStatus; version: stri
         <article aria-label="git" className="flex items-start gap-3 px-4 py-3">
           <ToolStatusIcon status={status} className="mt-0.5 size-4 shrink-0" />
           <div className="min-w-0 flex-1">
-            <h3 className="font-mono text-sm font-medium">git</h3>
+            <h3 className="font-mono text-subtitle weight-semibold">git</h3>
             {version && (
-              <p className="mt-0.5 font-mono text-xs break-all text-muted-foreground">{version}</p>
+              <p className="mt-0.5 font-mono text-caption break-all text-muted-foreground">
+                {version}
+              </p>
             )}
             {status === "missing" && (
-              <p className="mt-0.5 text-xs text-muted-foreground">
+              <p className="mt-0.5 text-caption text-muted-foreground">
                 Install Git, then refresh. It must be on the local service’s PATH.
               </p>
             )}
             {status === "error" && (
-              <p className="mt-0.5 text-xs text-muted-foreground">
+              <p className="mt-0.5 text-caption text-muted-foreground">
                 Git was found but did not answer its version command correctly.
               </p>
             )}
@@ -177,7 +178,7 @@ const back = (
 export function ForgeNotFound() {
   return (
     <SettingsPage back={back} title="Service not found">
-      <p role="alert" className="text-sm text-muted-foreground">
+      <p role="alert" className="text-body text-muted-foreground">
         Chef doesn’t support this hosting service. Pick one from Source control.
       </p>
     </SettingsPage>
@@ -213,7 +214,7 @@ export function ForgeSettingsView({
       icon={
         <span
           aria-hidden="true"
-          className="grid size-10 shrink-0 place-items-center rounded-lg border bg-muted/40 [&_img]:size-6 [&_svg]:size-5"
+          className="grid size-10 shrink-0 place-items-center rounded-control border bg-muted/40 [&_img]:size-6 [&_svg]:size-5"
         >
           <RepositoryIconView avatarUrl={null} provider={forge} />
         </span>
@@ -271,11 +272,8 @@ export function ForgeHostsNotice({
   if (state === "checking")
     return (
       <div role="status">
-        <SettingsRow
-          icon={<Spinner />}
-          title={`Checking ${cli}…`}
-          description="Reading the hosts you signed in to."
-        />
+        <span className="sr-only">Checking {cli}…</span>
+        <SettingsRowSkeleton />
       </div>
     );
 
@@ -339,7 +337,7 @@ export function ForgeHostRow({
         }
       >
         <div className="flex flex-col items-end gap-1">
-          <span aria-hidden="true" className="text-xs text-muted-foreground">
+          <span aria-hidden="true" className="text-caption text-muted-foreground">
             Show in repository picker
           </span>
           <Switch

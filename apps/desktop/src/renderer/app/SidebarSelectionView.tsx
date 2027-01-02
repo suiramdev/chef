@@ -118,7 +118,7 @@ export function BulkConfirmationView({
       </AlertDialogHeader>
       <ul
         aria-label={archiving ? "Items to archive" : "Items to delete"}
-        className="max-h-40 min-w-0 overflow-y-auto text-sm"
+        className="max-h-40 min-w-0 scroll-fade overflow-y-auto text-body"
       >
         {children}
       </ul>

@@ -1,6 +1,6 @@
-import { cn } from "cn";
 import type { ElementType, ReactNode } from "react";
 
+import { cn } from "../../../fluid/lib/utils";
 import {
   TEXT_SHIMMER_CLASS_NAME,
   TEXT_SHIMMER_KEYFRAMES,

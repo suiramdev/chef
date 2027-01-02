@@ -64,7 +64,6 @@ const meta = {
         placeholder="Leave a comment"
         body=""
         sendLabel="Comment"
-        busyLabel="Sending…"
         onBodyChange={fn()}
         onSend={fn()}
       >

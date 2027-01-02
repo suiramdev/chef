@@ -1,0 +1,108 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "enabledManagers": ["npm", "github-actions"],
+  "schedule": ["before 6am on monday"],
+  "automerge": false,
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 6am on monday"]
+  },
+  "packageRules": [
+    {
+      "description": "A maintainer starts each major update from the dashboard.",
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Vendored skills are updated by copying them again.",
+      "matchFileNames": [".agents/**"],
+      "enabled": false
+    },
+    {
+      "description": "Minor and patch updates that no rule below puts in a group.",
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "other packages"
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "matchFileNames": ["package.json"],
+      "groupName": "tooling"
+    },
+    {
+      "matchUpdateTypes": ["minor", "patch"],
+      "matchPackageNames": [
+        "@playwright/test",
+        "@storybook/**",
+        "@tailwindcss/**",
+        "@types/**",
+        "@vitejs/**",
+        "@vitest/**",
+        "playwright",
+        "storybook",
+        "tailwindcss",
+        "typescript",
+        "vite",
+        "vitest"
+      ],
+      "groupName": "tooling"
+    },
+    {
+      "matchPackageNames": ["effect", "@effect/**"],
+      "groupName": "Effect"
+    },
+    {
+      "matchPackageNames": ["electron", "electron-vite", "@electron/**"],
+      "groupName": "Electron"
+    },
+    {
+      "matchPackageNames": ["react", "react-dom", "@types/react", "@types/react-dom"],
+      "groupName": "React"
+    },
+    {
+      "description": "The Expo SDK decides these versions, React's included, so a maintainer starts the update from the dashboard.",
+      "matchFileNames": ["apps/mobile/package.json"],
+      "matchPackageNames": [
+        "@expo/**",
+        "expo",
+        "expo-*",
+        "react",
+        "react-dom",
+        "react-native",
+        "react-native-*"
+      ],
+      "groupName": "Expo and React Native",
+      "dependencyDashboardApproval": true
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "groupName": "GitHub Actions"
+    },
+    {
+      "description": "The Dockerfile and release.yml repeat these versions where Renovate doesn't see them, so they are changed by hand.",
+      "matchDepNames": ["bun", "java-jdk", "node", "ubuntu"],
+      "enabled": false
+    },
+    {
+      "description": "The types follow the Node.js version Chef runs on.",
+      "matchPackageNames": ["@types/node"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "One pull request moves Pi in every workspace, as soon as a version is released.",
+      "matchPackageNames": ["@earendil-works/pi-*"],
+      "groupName": "Pi",
+      "rangeStrategy": "pin",
+      "separateMajorMinor": false,
+      "dependencyDashboardApproval": false,
+      "schedule": ["at any time"],
+      "minimumReleaseAge": null,
+      "prHourlyLimit": 0,
+      "prConcurrentLimit": 0,
+      "branchConcurrentLimit": 0
+    }
+  ]
+}

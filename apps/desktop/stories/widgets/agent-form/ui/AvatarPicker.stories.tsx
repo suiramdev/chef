@@ -16,7 +16,7 @@ const meta = {
       </div>
     ),
   ],
-  args: { value: "triangle-ff8a00-round", taken: [], onValueChange: fn() },
+  args: { value: "toque-fba634-crown", taken: [], onValueChange: fn() },
 } satisfies Meta<typeof AvatarPicker>;
 
 export default meta;
@@ -25,19 +25,22 @@ type Story = StoryObj<typeof meta>;
 
 export const Named: Story = {
   play: async ({ args, canvas }) => {
-    const shapes = within(canvas.getByRole("radiogroup", { name: "Shape" })).getAllByRole("radio");
+    const accessories = within(canvas.getByRole("radiogroup", { name: "Accessory" }));
+    const colors = within(canvas.getByRole("radiogroup", { name: "Color" }));
 
-    await userEvent.click(shapes[0]!);
-    await expect(args.onValueChange).toHaveBeenCalledWith("circle-ff8a00-round");
+    await userEvent.click(accessories.getByRole("radio", { name: "Headphones" }));
+    await expect(args.onValueChange).toHaveBeenLastCalledWith("toque-fba634-headphones");
     await userEvent.keyboard("{End}");
-    await expect(shapes.at(-1)).toHaveFocus();
+    await expect(accessories.getByRole("radio", { name: "Flame" })).toHaveFocus();
+    await userEvent.click(colors.getByRole("radio", { name: "Basil" }));
+    await expect(args.onValueChange).toHaveBeenLastCalledWith("toque-3fa768-crown");
     await userEvent.click(canvas.getByRole("button", { name: "Random" }));
-    await expect(args.onValueChange).toHaveBeenCalledTimes(3);
+    await expect(args.onValueChange).toHaveBeenCalledTimes(4);
   },
 };
 
 export const CustomColor: Story = {
-  args: { value: "square-123456-wide" },
+  args: { value: "toque-123456-glasses" },
   play: async ({ canvas }) => {
     await expect(canvas.getByLabelText("Custom color")).toHaveValue("#123456");
   },

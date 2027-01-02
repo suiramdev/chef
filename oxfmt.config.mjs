@@ -6,7 +6,8 @@ export default defineConfig({
     ignorePatterns: [
       "packages/ui/src/components/ui/**",
       ".agents/skills/fluid-functionalism/**",
-      "apps/desktop/src/renderer/shared/lib/sound/patches/**",
+      "fluid-guardrails/**",
+      "apps/desktop/src/renderer/shared/lib/sound/themes/**",
       "**/out/**",
       "**/storybook-static/**",
     ],

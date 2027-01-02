@@ -25,7 +25,13 @@ test("Shift+click selects sidebar rows of every type, and the context menu acts 
 
     const capture = async (file: string) => {
       await window.waitForFunction(() =>
-        document.getAnimations().every((animation) => animation.playState !== "running"),
+        document
+          .getAnimations()
+          .every(
+            (animation) =>
+              !(animation.timeline instanceof DocumentTimeline) ||
+              animation.playState !== "running",
+          ),
       );
 
       await desktop.screenshot(file);

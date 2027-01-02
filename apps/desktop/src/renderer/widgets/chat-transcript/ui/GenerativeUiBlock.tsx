@@ -1,4 +1,4 @@
-import { LoadingText } from "@chef/ui/components/spinner";
+import { Skeleton } from "@chef/ui/components/skeleton";
 import { Component, lazy, Suspense, type ReactNode } from "react";
 
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
@@ -29,10 +29,20 @@ class SourceOnFailure extends Component<
   }
 }
 
+function InterfaceLoadingView() {
+  return (
+    <div aria-busy="true" className="flex flex-col gap-3">
+      <span className="sr-only">Loading interface…</span>
+      <Skeleton className="h-5 w-40" />
+      <Skeleton className="h-32 w-full" />
+    </div>
+  );
+}
+
 export function GenerativeUiBlock({ title, program, streaming, onPrompt }: GenerativeUiProps) {
   return (
     <SourceOnFailure program={program}>
-      <Suspense fallback={<LoadingText>Loading interface…</LoadingText>}>
+      <Suspense fallback={<InterfaceLoadingView />}>
         <GenerativeUi title={title} program={program} streaming={streaming} onPrompt={onPrompt} />
       </Suspense>
     </SourceOnFailure>

@@ -21,7 +21,6 @@ export function ButtonLink({
         className={`${styles.button} ${styles.square} ${styles[tone]}`}
         href={href}
         aria-label={children}
-        title={children}
       >
         {icon}
       </a>

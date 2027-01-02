@@ -24,6 +24,8 @@ export const defaultReportTiming: ReportTiming = {
 
 const groupingCap = 4;
 
+const outcomesLimit = 24_000;
+
 export const chefAuthor: Author = { type: "chef" };
 
 const outcomes: Record<MissionReportKind, string> = {
@@ -76,13 +78,23 @@ export function waitingDetail(ask: ApprovalAsk, waitedMs: number): string {
   );
 }
 
+const reportSections = (reports: ReadonlyArray<MissionReport>): string[] =>
+  reports.map(
+    (report) =>
+      `## Mission ${JSON.stringify(report.missionName)} (id ${report.missionId}): ${outcomes[report.kind]}\n\n${report.detail ?? "(No details.)"}`,
+  );
+
 export function reportsPrompt(reports: ReadonlyArray<MissionReport>): string {
   return [
-    `Chef reports on ${reports.length === 1 ? "a mission" : "missions"} you own or started. This message comes from Chef, not from the user. Decide what the user needs to hear and tell them only that; end your turn without replying when nothing matters. The user answers a mission's approvals and questions from the Waiting on you list in this chat, or in the mission.`,
-    ...reports.map(
-      (report) =>
-        `## Mission ${JSON.stringify(report.missionName)} (id ${report.missionId}): ${outcomes[report.kind]}\n\n${report.detail ?? "(No details.)"}`,
-    ),
+    `Chef reports on ${reports.length === 1 ? "a mission" : "missions"} you started for another agent. This message comes from Chef, not from the user, who already has each result in its mission's conversation. Do the follow-up work this calls for, if any, then end your turn. You can't message the user in this turn.`,
+    ...reportSections(reports),
+  ].join("\n\n");
+}
+
+export function outcomesPrompt(reports: ReadonlyArray<MissionReport>): string {
+  return [
+    "From Chef, not from the user: the latest outcome of missions you own, which the user already has in each mission's conversation. Use it to answer the user when they ask; otherwise don't bring it up.",
+    ...reportSections(reports),
   ].join("\n\n");
 }
 
@@ -110,21 +122,19 @@ export class MissionReports {
     readonly kind: MissionReportKind;
     readonly detail: string | null;
   }): Promise<void> {
-    const saved = await this.database.recordMissionReport(report);
-
-    for (const botId of new Set(saved.map((item) => item.botId)))
+    for (const botId of await this.database.recordMissionReport(report))
       this.schedule(botId, this.timing.groupingMs);
   }
 
   async recover(): Promise<void> {
     for (const botId of new Set(
-      (await this.database.undeliveredReports()).map((report) => report.botId),
+      (await this.database.undeliveredReports({ wakes: true })).map((report) => report.botId),
     ))
       this.schedule(botId, 0);
   }
 
   async ready(botId: string): Promise<ReadonlyArray<MissionReport>> {
-    const reports = await this.database.undeliveredReports(botId);
+    const reports = await this.database.undeliveredReports({ wakes: true, botId });
 
     if (reports.length === 0) return [];
     const times = reports.map((report) => Date.parse(report.createdAt));
@@ -142,6 +152,23 @@ export class MissionReports {
     }
 
     return reports.slice(0, missionReportLimit);
+  }
+
+  async latest(
+    botId: string,
+    waitingMissions: ReadonlySet<string>,
+  ): Promise<ReadonlyArray<MissionReport>> {
+    let length = 0;
+
+    return (await this.database.undeliveredReports({ wakes: false, botId }))
+      .filter((report) => report.kind !== "waiting" || waitingMissions.has(report.missionId))
+      .toReversed()
+      .slice(0, missionReportLimit)
+      .filter((report, index) => {
+        length += report.detail?.length ?? 0;
+
+        return index === 0 || length <= outcomesLimit;
+      });
   }
 
   private schedule(botId: string, delay: number): void {

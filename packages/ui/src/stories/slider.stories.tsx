@@ -17,7 +17,7 @@ function Volume({ min = 0, max = 100, step = 1, disabled, orientation }: SliderA
       className="flex w-72 flex-col gap-3 data-[orientation=vertical]:h-56"
       data-orientation={orientation}
     >
-      <p id={labelId} className="text-sm font-medium">
+      <p id={labelId} className="text-body weight-semibold">
         Volume
       </p>
       <Slider
@@ -30,7 +30,7 @@ function Volume({ min = 0, max = 100, step = 1, disabled, orientation }: SliderA
         value={[volume]}
         onValueChange={(value) => setVolume(Array.isArray(value) ? value[0] : value)}
       />
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-body text-muted-foreground">
         Volume: {volume}
       </p>
     </div>
@@ -43,7 +43,7 @@ function PriceRange() {
 
   return (
     <div className="flex w-72 flex-col gap-3">
-      <p id={labelId} className="text-sm font-medium">
+      <p id={labelId} className="text-body weight-semibold">
         Price range
       </p>
       <Slider
@@ -55,7 +55,7 @@ function PriceRange() {
         value={range}
         onValueChange={(value) => setRange(Array.isArray(value) ? value : [value])}
       />
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-body text-muted-foreground">
         ${range[0]} to ${range[1]}
       </p>
     </div>
@@ -123,11 +123,11 @@ function Reasoning() {
 
   return (
     <div className="flex w-64 flex-col gap-3">
-      <p className="flex justify-between text-sm">
+      <p className="flex justify-between text-body">
         <span id={labelId} className="text-muted-foreground">
           Reasoning
         </span>
-        <span className="font-medium">{levels[level]}</span>
+        <span className="weight-semibold">{levels[level]}</span>
       </p>
       <Slider
         size="lg"

@@ -11,7 +11,6 @@ import {
   AlertDialogTrigger,
 } from "@chef/ui/components/alert-dialog";
 import { Button } from "@chef/ui/components/button";
-import { Spinner } from "@chef/ui/components/spinner";
 import { IconDelete } from "@pixilui/icons/react/delete";
 import type { ReactNode } from "react";
 
@@ -83,14 +82,13 @@ export function DeleteFormView({
         <AlertDialogDescription aria-live="polite">{description}</AlertDialogDescription>
       </AlertDialogHeader>
       {error && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-body text-destructive">
           {error}
         </p>
       )}
       <AlertDialogFooter>
         <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-        <Button type="submit" variant="destructive" disabled={count === 0 || pending}>
-          {pending && <Spinner aria-hidden />}
+        <Button type="submit" variant="destructive" disabled={count === 0} loading={pending}>
           {count === 0 ? "Delete" : `Delete ${plural(count, "mission")}`}
         </Button>
       </AlertDialogFooter>

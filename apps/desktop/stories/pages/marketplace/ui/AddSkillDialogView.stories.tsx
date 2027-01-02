@@ -70,7 +70,7 @@ export const InvalidSource: Story = {
 export const Installing: Story = {
   args: { source: "vercel-labs/agent-skills", pending: true },
   play: async () => {
-    await expect(await screen.findByRole("button", { name: "Installing…" })).toBeDisabled();
+    await expect(await screen.findByRole("button", { name: "Install" })).toBeDisabled();
     await expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
   },
 };

@@ -97,7 +97,7 @@ export function botManager(
           patch.instructions !== bot.instructions
         )
           return refuse(
-            "You can't rewrite your own instructions: the user wrote them. Add a standing rule with add_rule, or ask the user to edit your instructions in Settings.",
+            "You can't rewrite your own instructions: the user wrote them. Add a standing rule with add_rule in your chat, propose one with propose_rule in a mission, or ask the user to edit your instructions in Settings.",
           );
 
         return (

@@ -26,14 +26,16 @@ import { ProjectIcon } from "../entities/project";
 import { RepositoryIcon } from "../entities/repository";
 import { DeleteAgentDialog } from "../features/manage-agent";
 import { ProjectDrawer } from "../features/manage-project";
+import { useInbox } from "../pages/inbox";
 import {
   MarketplaceNavigation,
   useMarketplaceData,
   useMarketplaceUpdates,
 } from "../pages/marketplace";
 import { observeWorkspaceRefreshes } from "../pages/mission";
+import { SetupCard } from "../pages/onboarding";
 import { SettingsNavigation } from "../pages/settings";
-import { type DesktopView, type ServerView, useDesktopState } from "../shared/api";
+import { type DesktopView, listedServers, type ServerView, useDesktopState } from "../shared/api";
 import { useMinuteClock } from "../shared/lib/relative-time";
 import { usePullRequestStore, workspacesKey, type MissionPullRequestsLoad } from "../shared/model";
 import { type AddedPage, PluginPartIcon, ReplaceableArea, usePluginHost } from "../shared/plugins";
@@ -41,6 +43,8 @@ import type { AgentMood } from "../shared/ui/agent-avatar";
 import { addAgent } from "../widgets/agent-form";
 import { type AgentChatState, AgentEntryView, AgentsGroupView } from "./AgentEntryView";
 import { ArchivedMissions } from "./ArchivedMissions";
+import { useCollapsedMissionsStore } from "./collapsed-missions";
+import { useCommandPaletteStore } from "./command-palette";
 import { useHiddenProjectsStore } from "./hidden-projects";
 import { MissionNavigationItem } from "./MissionNavigationItem";
 import {
@@ -53,6 +57,8 @@ import {
 } from "./MissionsSectionView";
 import {
   ChefHeaderView,
+  FooterLinkView,
+  FooterNavigationView,
   MainNavigationView,
   MoreNavigationView,
   MorePageLinkView,
@@ -61,7 +67,7 @@ import {
 } from "./NavigationView";
 import { PluginSections } from "./PluginSections";
 import { ProjectEntryView } from "./ProjectEntryView";
-import { InServer, listedServers } from "./ServerScope";
+import { InServer } from "./ServerScope";
 import { useSidebarSelection } from "./sidebar-selection";
 import { SelectionMenuItems, SidebarSelection } from "./SidebarSelection";
 
@@ -76,6 +82,8 @@ function MissionTree({
   pathname: string;
   projectLabel?: (mission: Mission) => string | undefined;
 }) {
+  const collapsed = useCollapsedMissionsStore((store) => store.collapsed);
+  const { collapseMission, expandMissions } = useCollapsedMissionsStore.getState();
   const listed = new Set(missions.map((mission) => mission.id));
   const nested = (mission: Mission) =>
     mission.parentMissionId !== null && listed.has(mission.parentMissionId);
@@ -84,6 +92,7 @@ function MissionTree({
 
   const entry = (mission: Mission): ReactNode => {
     const started = children.get(mission.id);
+    const open = !collapsed.has(mission.id);
 
     return (
       <Fragment key={mission.id}>
@@ -93,16 +102,31 @@ function MissionTree({
             activity={activity.get(mission.id)}
             current={pathname === `/missions/${mission.id}`}
             projectLabel={projectLabel?.(mission)}
+            startedOpen={started && open}
+            onStartedOpenChange={(next) =>
+              next ? expandMissions([mission.id]) : collapseMission(mission.id)
+            }
           />
         </InServer>
         {started && (
-          <StartedMissionsView name={mission.name}>{started.map(entry)}</StartedMissionsView>
+          <StartedMissionsView name={mission.name} open={open}>
+            {started.map(entry)}
+          </StartedMissionsView>
         )}
       </Fragment>
     );
   };
 
   return missions.filter((mission) => !nested(mission)).map(entry);
+}
+
+function ancestorIds(
+  mission: Mission | undefined,
+  missions: ReadonlyArray<Mission>,
+): ReadonlyArray<string> {
+  const parent = missions.find((candidate) => candidate.id === mission?.parentMissionId);
+
+  return parent ? [parent.id, ...ancestorIds(parent, missions)] : [];
 }
 
 function ProjectMark({ project }: { project: Project }) {
@@ -447,6 +471,13 @@ function MissionsSection({
     });
   }, [activeSection, pathname]);
 
+  const activeAncestors = ancestorIds(activeMission, missions).join(";");
+
+  useEffect(() => {
+    if (activeAncestors)
+      useCollapsedMissionsStore.getState().expandMissions(activeAncestors.split(";"));
+  }, [activeAncestors, pathname]);
+
   // SAFETY: rows load their change requests when they render, but a collapsed section renders none, so sorting by pull request status asks for every Mission up front; load ignores fresh or in-flight requests.
   const pullRequestLoads =
     sort === "pull-request-status"
@@ -573,6 +604,8 @@ function ChefHeader() {
 const atPage = ({ path }: AddedPage, pathname: string) =>
   pathname === path || pathname.startsWith(`${path}/`);
 
+const isAnalytics = (page: AddedPage) => page.pluginId === "analytics";
+
 // SAFETY: the pages used less often sit under More, which expands in place in the sidebar rather than in a popover.
 function MoreNavigation({ pages }: { pages: ReadonlyArray<AddedPage> }) {
   const { state, isMobile, setOpen: setSidebarOpen, setOpenMobile } = useSidebar();
@@ -588,7 +621,6 @@ function MoreNavigation({ pages }: { pages: ReadonlyArray<AddedPage> }) {
           setOpen(true);
         } else setOpen(next);
       }}
-      onNavigate={() => setOpenMobile(false)}
     >
       {pages.map((page) => (
         <MorePageLinkView
@@ -618,6 +650,27 @@ function PluginPageLink({ page, pathname }: { page: AddedPage; pathname: string 
   );
 }
 
+function FooterNavigation({ pathname }: { pathname: string }) {
+  const { setOpenMobile } = useSidebar();
+  const updates = useMarketplaceUpdates();
+  const { pages } = usePluginHost((state) => state.additions);
+
+  return (
+    <FooterNavigationView updates={updates} onNavigate={() => setOpenMobile(false)}>
+      {pages.filter(isAnalytics).map((page) => (
+        <FooterLinkView
+          key={page.key}
+          title={page.title}
+          path={page.path}
+          icon={<PluginPartIcon part={page} />}
+          active={atPage(page, pathname)}
+          onNavigate={() => setOpenMobile(false)}
+        />
+      ))}
+    </FooterNavigationView>
+  );
+}
+
 function MainNavigation({
   view,
   openProjects,
@@ -629,8 +682,9 @@ function MainNavigation({
 }) {
   const { setOpenMobile } = useSidebar();
   const pathname = useLocation({ select: (location) => location.pathname });
-  const updates = useMarketplaceUpdates();
+  const inbox = useInbox();
   const { pages } = usePluginHost((state) => state.additions);
+  const morePages = pages.filter((page) => page.sidebar === "more" && !isAnalytics(page));
   const { servers } = useDesktopState();
   const activity = missionActivityStatuses([
     ...(view.status === "ready" ? view.snapshot.activity : []),
@@ -644,14 +698,20 @@ function MainNavigation({
         ? "contributions"
         : pathname === "/drafts"
           ? "drafts"
-          : undefined;
+          : pathname === "/inbox"
+            ? "inbox"
+            : undefined;
 
   return (
     <MainNavigationView
       disabled={view.status !== "ready"}
       current={current}
-      updates={updates}
+      inbox={inbox.length}
       onNavigate={() => setOpenMobile(false)}
+      onSearch={() => {
+        setOpenMobile(false);
+        useCommandPaletteStore.getState().show();
+      }}
       pages={
         <>
           {pages
@@ -659,7 +719,7 @@ function MainNavigation({
             .map((page) => (
               <PluginPageLink key={page.key} page={page} pathname={pathname} />
             ))}
-          <MoreNavigation pages={pages.filter((page) => page.sidebar === "more")} />
+          {morePages.length > 0 && <MoreNavigation pages={morePages} />}
         </>
       }
     >
@@ -735,7 +795,7 @@ export function Navigation({ view }: { view: DesktopView }) {
   const inSettings = pathname === "/settings" || pathname.startsWith("/settings/");
 
   return (
-    <NavigationView header={<ChefHeader />}>
+    <NavigationView header={<ChefHeader />} footer={!inMarketplace && !inSettings && <SetupCard />}>
       {inMarketplace ? (
         <MarketplaceNavigation pathname={pathname} />
       ) : inSettings ? (
@@ -749,6 +809,7 @@ export function Navigation({ view }: { view: DesktopView }) {
               onProjectOpenChange={setProjectOpen}
             />
             <ArchivedMissions view={view} />
+            <FooterNavigation pathname={pathname} />
           </SidebarSelection>
         </ReplaceableArea>
       )}

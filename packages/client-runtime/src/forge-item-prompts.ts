@@ -1,4 +1,4 @@
-import type { ForgeItemDetail, PromptMention, Repository } from "@chef/domain";
+import type { AiFinding, ForgeItemDetail, PromptMention, Repository } from "@chef/domain";
 
 import { forgeCopy } from "./forge-copy";
 import { forgeItemReference, forgeItemTarget } from "./forge-item-id";
@@ -63,6 +63,34 @@ export function resolveConflictsPrompt(
     item,
     "Resolve the conflicts of ",
     `\nMerge ${baseBranch} into ${headBranch}, resolve the conflicts and push to its branch.`,
+  );
+}
+
+const findingsLimit = 12_000;
+
+export function findingsPrompt(
+  item: ForgeItemDetail,
+  { agent, headCommit }: { agent: string; headCommit: string },
+  findings: ReadonlyArray<AiFinding>,
+  verb: "Fix" | "Look at",
+): ItemPrompt {
+  const one = findings.length === 1;
+  const limit = Math.floor(findingsLimit / Math.max(1, findings.length));
+  const listed = findings.map((finding) => {
+    const text = [
+      `${finding.path}:${finding.startLine} ${finding.title}`,
+      finding.problem,
+      finding.suggestion,
+      ...(finding.unverifiedReason ? [`Not checked: ${finding.unverifiedReason}`] : []),
+    ].join("\n");
+
+    return text.length > limit ? `${text.slice(0, limit)}…` : text;
+  });
+
+  return tagged(
+    item,
+    `${verb} ${one ? "this AI review finding" : `these ${findings.length} AI review findings`} of `,
+    `\n${agent} found ${one ? "it" : "them"} on ${headCommit.slice(0, 7)}. Check that ${one ? "it’s" : "each one is"} real, fix ${one ? "it" : "them"} and push to its branch.\n\n${listed.join("\n\n")}`,
   );
 }
 

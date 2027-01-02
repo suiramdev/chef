@@ -19,7 +19,7 @@ import {
 } from "@chef/ui/components/dropdown-menu";
 import { Field, FieldLabel } from "@chef/ui/components/field";
 import { Input } from "@chef/ui/components/input";
-import { Spinner } from "@chef/ui/components/spinner";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconArchive } from "@pixilui/icons/react/archive";
 import { IconDelete } from "@pixilui/icons/react/delete";
 import { IconMore } from "@pixilui/icons/react/more";
@@ -41,18 +41,20 @@ export function ProjectMenuView({
 }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            type="button"
-            variant="outline"
-            size="icon-sm"
-            aria-label={`More actions for ${name}`}
-          />
-        }
-      >
-        <IconMore aria-hidden="true" />
-      </DropdownMenuTrigger>
+      <WithTooltip label={`More actions for ${name}`}>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-sm"
+              aria-label={`More actions for ${name}`}
+            />
+          }
+        >
+          <IconMore aria-hidden="true" />
+        </DropdownMenuTrigger>
+      </WithTooltip>
       <DropdownMenuContent align="end" className="w-48">
         {archived ? (
           <DropdownMenuItem onClick={onRestore}>
@@ -104,8 +106,8 @@ export function ArchiveProjectDialogView({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-          <Button type="button" disabled={pending} onClick={() => onArchive()}>
-            {pending && <Spinner aria-hidden />}Archive
+          <Button type="button" loading={pending} onClick={() => onArchive()}>
+            Archive
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -177,15 +179,20 @@ export function DeleteProjectDialogView({
             />
           </Field>
           {(error || running) && (
-            <p id={`${inputId}-error`} role="alert" className="text-sm text-destructive">
+            <p id={`${inputId}-error`} role="alert" className="text-body text-destructive">
               {error ??
                 "An agent or terminal is still running in this project. Stop it, then delete the project."}
             </p>
           )}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-            <Button type="submit" variant="destructive" disabled={!confirmed || pending || running}>
-              {pending && <Spinner aria-hidden />}Delete project
+            <Button
+              type="submit"
+              variant="destructive"
+              disabled={!confirmed || running}
+              loading={pending}
+            >
+              Delete project
             </Button>
           </AlertDialogFooter>
         </form>

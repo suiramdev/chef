@@ -358,6 +358,7 @@ await runPromise(
           enabled: true,
           model: null,
           effort: null,
+          automatic: false,
           includeImages: false,
           instructions: "Keep it short.",
         });

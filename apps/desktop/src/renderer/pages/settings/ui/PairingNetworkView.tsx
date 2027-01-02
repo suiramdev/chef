@@ -10,7 +10,6 @@ import {
 import { Field, FieldDescription, FieldError, FieldLabel } from "@chef/ui/components/field";
 import { Input } from "@chef/ui/components/input";
 import { RadioGroup, RadioGroupItem } from "@chef/ui/components/radio-group";
-import { Spinner } from "@chef/ui/components/spinner";
 import { type ReactNode, useId, useState } from "react";
 
 import { CommandError } from "../../../shared/ui/command-error";
@@ -36,7 +35,7 @@ export function PairingNetworkOption({
   return (
     <label
       htmlFor={id}
-      className={`flex items-start gap-3 rounded-lg border px-3 py-3 ${
+      className={`flex items-start gap-3 rounded-control border px-3 py-3 ${
         selectable ? "cursor-pointer" : "text-muted-foreground"
       } ${chosen ? "border-foreground/40 bg-muted/40" : ""}`}
     >
@@ -48,7 +47,7 @@ export function PairingNetworkOption({
         aria-describedby={`${id}-help`}
       />
       <span className="min-w-0 flex-1">
-        <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
+        <span className="flex flex-wrap items-center gap-2 text-body weight-semibold">
           {label}
           {badge && (
             <Badge variant={badge === "Detected" ? "secondary" : "outline"} size="sm">
@@ -56,7 +55,7 @@ export function PairingNetworkOption({
             </Badge>
           )}
         </span>
-        <span id={`${id}-help`} className="mt-0.5 block text-sm text-muted-foreground">
+        <span id={`${id}-help`} className="mt-0.5 block text-body text-muted-foreground">
           {description}
         </span>
       </span>
@@ -175,9 +174,9 @@ export function PairingNetworkView({
         </DialogDescription>
       </DialogHeader>
       {folded ? (
-        <div className="min-w-0 divide-y overflow-hidden rounded-lg border">
+        <div className="min-w-0 divide-y overflow-hidden rounded-control border">
           <div className="px-4 py-3">
-            <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
+            <div className="flex flex-wrap items-center gap-2 text-body weight-semibold">
               Through {option === "loopback" ? "your own https address" : chosenLabel}
               {chosenBadge && (
                 <Badge variant="secondary" size="sm">
@@ -185,7 +184,7 @@ export function PairingNetworkView({
                 </Badge>
               )}
             </div>
-            <p className="mt-0.5 text-sm text-muted-foreground">{chosenDescription}</p>
+            <p className="mt-0.5 text-body text-muted-foreground">{chosenDescription}</p>
           </div>
           <Disclosure
             label="Network and port"
@@ -202,8 +201,7 @@ export function PairingNetworkView({
       {listenerProblem !== null && <CommandError message={listenerProblem} />}
       <DialogFooter>
         <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
-        <Button type="submit" disabled={pending}>
-          {pending && <Spinner data-icon="inline-start" aria-hidden />}
+        <Button type="submit" loading={pending}>
           Turn on and show code
         </Button>
       </DialogFooter>

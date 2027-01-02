@@ -101,6 +101,35 @@ export const OnServer: Story = { args: { serverName: "Studio" } };
 
 export const ServerOffline: Story = { args: { serverName: "Studio", offline: true } };
 
+export const SubMissionsShown: Story = {
+  args: {
+    startedOpen: true,
+    onStartedOpenChange: fn(),
+    pullRequestIcon: <PullRequestIconView state="open" mergeable="mergeable" />,
+  },
+  play: async ({ args, canvas }) => {
+    const toggle = canvas.getByRole("button", { name: "Sub-missions of Fix the sidebar scroll" });
+
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+
+    await userEvent.click(toggle);
+    await expect(args.onStartedOpenChange).toHaveBeenCalledWith(false);
+    await expect(args.onOpen).not.toHaveBeenCalled();
+  },
+};
+
+export const SubMissionsHidden: Story = {
+  args: { startedOpen: false, onStartedOpenChange: fn() },
+  play: async ({ args, canvas }) => {
+    const toggle = canvas.getByRole("button", { name: "Sub-missions of Fix the sidebar scroll" });
+
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+    await userEvent.click(toggle);
+    await expect(args.onStartedOpenChange).toHaveBeenCalledWith(true);
+  },
+};
+
 export const PluginBadge: Story = {
   args: {
     badges: (

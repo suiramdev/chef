@@ -4,15 +4,18 @@ import {
   botAvatar,
   credentialLabelLimit,
   credentialNamePattern,
-  defaultAgentName,
-  piAvatar,
 } from "@chef/domain";
 import type { Snapshot } from "@chef/protocol";
 import { useRef, useState } from "react";
 
 import { desktop, localServerId, serverOf, userMessage } from "../../../shared/api";
 import { AgentAvatar } from "../../../shared/ui/agent-avatar";
-import { CredentialDialogView, CredentialForm, EveryAgentIcon } from "./CredentialDialogView";
+import {
+  CredentialDialogView,
+  CredentialForm,
+  EveryAgentIcon,
+  NoAgentIcon,
+} from "./CredentialDialogView";
 
 interface Machine {
   readonly id: string;
@@ -78,8 +81,10 @@ export function CredentialDialog({
   );
 }
 
-function HolderIcon({ avatar }: { avatar: AgentAvatarId | null }) {
-  return avatar ? <AgentAvatar avatar={avatar} className="size-5 shrink-0" /> : <EveryAgentIcon />;
+function HolderIcon({ holder, avatar }: { holder: string; avatar: AgentAvatarId | null }) {
+  if (avatar) return <AgentAvatar avatar={avatar} className="size-5 shrink-0" />;
+
+  return holder === "all" ? <EveryAgentIcon /> : <NoAgentIcon />;
 }
 
 function CredentialEditor({
@@ -113,7 +118,7 @@ function CredentialEditor({
 
   const holders: ReadonlyArray<HolderChoice> = [
     { value: "all", label: "All agents", avatar: null },
-    { value: "pi", label: defaultAgentName, avatar: piAvatar },
+    { value: "pi", label: "No agent", avatar: null },
     ...(snapshot?.bots ?? [])
       .filter((bot) => bot.archivedAt === null || edited?.holderIds.includes(bot.id))
       .map((bot) => ({ value: bot.id, label: bot.name, avatar: botAvatar(bot) })),
@@ -201,7 +206,7 @@ function CredentialEditor({
       place={machineId}
       holders={holders.map((holder) => holder.value)}
       holderName={(holder) => holderNames.get(holder) ?? holder}
-      holderIcon={(holder) => <HolderIcon avatar={avatars.get(holder) ?? null} />}
+      holderIcon={(holder) => <HolderIcon holder={holder} avatar={avatars.get(holder) ?? null} />}
       chosenHolders={holderIds}
       pending={pending}
       labelProblem={messageFor("label")}

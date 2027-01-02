@@ -68,7 +68,7 @@ export const Installing: Story = {
     ),
   },
   play: async ({ canvas }) => {
-    await expect(canvas.getByRole("button", { name: "Installing…" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Install Reviewer" })).toBeDisabled();
   },
 };
 

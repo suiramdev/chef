@@ -14,7 +14,7 @@ function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
 }
 
-test("a mission owned by an agent waits on the user in the agent's chat, where its approval is answered, then reports back", async () => {
+test("a mission owned by an agent waits on the user in the agent's chat, where its approval is answered, and its result stays in the mission until the user asks", async () => {
   test.setTimeout(150_000);
   await withPiDesktop(async (desktop, pi) => {
     pi.server.script("fixture:owned-approval", (sent, step) =>
@@ -31,7 +31,7 @@ test("a mission owned by an agent waits on the user in the agent's chat, where i
       (sent) =>
         sent.kind === "conversation" &&
         systemOf(sent).includes("You are Dev, ") &&
-        lastUserText(sent).includes("Chef reports on"),
+        lastUserText(sent).includes("How is the pantry?"),
       () => ({ text: "Your pantry mission is done: the pantry is stocked." }),
     );
 
@@ -107,20 +107,18 @@ test("a mission owned by an agent waits on the user in the agent's chat, where i
       )
       .toBe("completed");
 
-    const transcript = chat.getByRole("log", { name: "Messages", exact: true });
-    const reported = transcript.getByRole("button", { name: /^Chef reported on / });
-
-    await expect(reported).toHaveAttribute("aria-expanded", "false", { timeout: 30_000 });
-
-    await reported.click();
-
-    const report = transcript.getByRole("region", { name: "A mission reported", exact: true });
-
-    await expect(report).toBeVisible();
-    await expect(report.getByRole("link", { name: /./ })).toHaveCount(1);
-    await expect(report).toContainText("Done");
-
     const answers = window.getByRole("article", { name: "Dev message", exact: true });
+
+    await expect(answers).toHaveCount(0);
+
+    const sent = await request(window, {
+      type: "send-agent-message",
+      botId: dev.id,
+      prompt: "How is the pantry?",
+      context: { mentions: [], attachmentIds: [] },
+    });
+
+    expect(sent.type).not.toBe("error");
 
     await expect(answers.last()).toContainText(
       "Your pantry mission is done: the pantry is stocked.",
@@ -133,16 +131,12 @@ test("a mission owned by an agent waits on the user in the agent's chat, where i
         .some(
           (sent) =>
             systemOf(sent).includes("You are Dev, ") &&
-            lastUserText(sent).includes("Chef reports on") &&
+            lastUserText(sent).includes("How is the pantry?") &&
             lastUserText(sent).includes("The pantry is stocked."),
         ),
-      "Dev hears the mission's final message",
+      "Dev knows the mission's final message when asked",
     ).toBe(true);
 
     await desktop.screenshot(test.info().outputPath("agent-chat-mission-report.png"));
-
-    await report.getByRole("link").click();
-
-    await expect(window).toHaveURL(new RegExp(`#/missions/${started.missionId}$`));
   });
 });

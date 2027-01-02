@@ -6,7 +6,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@chef/ui/components/collapsible";
-import { Spinner } from "@chef/ui/components/spinner";
+import { Skeleton } from "@chef/ui/components/skeleton";
 import type { DiffFileInput, FileDiffOptions } from "@pierre/diffs";
 import { MultiFileDiff } from "@pierre/diffs/react";
 import { IconAiBrain } from "@pixilui/icons/react/ai-brain";
@@ -54,7 +54,7 @@ export function ChangeDiffView({
   );
 
   return (
-    <div className="overflow-hidden rounded-lg border">
+    <div className="overflow-hidden rounded-control border">
       <MultiFileDiff {...files} options={options} />
     </div>
   );
@@ -62,16 +62,16 @@ export function ChangeDiffView({
 
 export function AgentLearnedLoadingView() {
   return (
-    <div aria-busy="true" className="flex items-center gap-2 text-sm text-muted-foreground">
-      <Spinner />
-      Loading the change…
+    <div aria-busy="true">
+      <span className="sr-only">Loading the change…</span>
+      <Skeleton className="h-32 w-full" />
     </div>
   );
 }
 
 export function AgentLearnedErrorView({ message, onRetry }: { message: string; onRetry(): void }) {
   return (
-    <div role="alert" className="flex items-center gap-2 text-sm text-muted-foreground">
+    <div role="alert" className="flex items-center gap-2 text-body text-muted-foreground">
       {message}
       <Button type="button" variant="outline" size="sm" onClick={onRetry}>
         Try again
@@ -82,8 +82,15 @@ export function AgentLearnedErrorView({ message, onRetry }: { message: string; o
 
 export function AgentLearnedUndoView({ undoing, onUndo }: { undoing: boolean; onUndo(): void }) {
   return (
-    <Button type="button" variant="outline" size="sm" disabled={undoing} onClick={onUndo}>
-      {undoing ? <Spinner /> : <IconUndo aria-hidden="true" />}
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className="self-start"
+      loading={undoing}
+      onClick={onUndo}
+    >
+      <IconUndo aria-hidden="true" />
       Undo
     </Button>
   );
@@ -110,7 +117,7 @@ export function AgentLearnedRowView({
 
   return (
     <Collapsible open={open} onOpenChange={onOpenChange} data-slot="agent-learned">
-      <div className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
+      <div className="flex min-w-0 items-center gap-2 text-body text-muted-foreground">
         <CollapsibleTrigger
           render={
             <button
@@ -120,7 +127,7 @@ export function AgentLearnedRowView({
           }
         >
           <Icon aria-hidden="true" className="size-4 shrink-0" />
-          <span className="shrink-0 font-medium text-foreground">{label}</span>
+          <span className="shrink-0 weight-semibold text-foreground">{label}</span>
           <span className={`min-w-0 truncate ${undone ? "line-through" : ""}`}>{summary}</span>
           <IconForward aria-hidden="true" className="size-4 shrink-0" />
         </CollapsibleTrigger>
@@ -131,7 +138,7 @@ export function AgentLearnedRowView({
         )}
       </div>
       <CollapsibleContent>
-        <div className="mt-2 space-y-2 ps-6">{children}</div>
+        <div className="mt-2 flex flex-col gap-2 ps-6">{children}</div>
       </CollapsibleContent>
     </Collapsible>
   );

@@ -48,7 +48,7 @@ const meta = {
         />
         <MissionRowView
           name="Import recipes from a link"
-          meta="Chef"
+          meta="Ready"
           time="1h"
           status="busy"
           pullRequest="open"
@@ -104,7 +104,7 @@ export const SeveralServers: Story = {
         />
         <MissionRowView
           name="Fix the scaling test"
-          meta="Chef"
+          meta="Ready"
           time="2m"
           status="unread"
           nested

@@ -1,6 +1,6 @@
 import { forgeItemTarget } from "@chef/client-runtime/forge-item-id";
-import { type PatchLine, patchLines } from "@chef/client-runtime/patch-lines";
 import type { ForgeItemDetail, ForgeItemFile } from "@chef/domain";
+import { type PatchLine, patchLines } from "@chef/domain/patch-lines";
 import { Fragment, useMemo, useState } from "react";
 
 import type { EnvironmentView } from "../model/environments";

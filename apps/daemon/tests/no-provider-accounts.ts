@@ -12,5 +12,7 @@ export const noProviderAccounts: ProviderAccountDatabase = {
   providerSecret: async () => null,
   saveProviderSecret: async () => false,
   saveProviderAccountState: async () => undefined,
+  providerUsage: async () => new Map(),
+  saveProviderUsage: async () => undefined,
   deleteProviderAccount: async () => undefined,
 };

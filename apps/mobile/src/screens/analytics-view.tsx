@@ -41,6 +41,8 @@ const kinds: Record<
     one: "suggestion",
     many: "suggestions",
   },
+  "ai-review": { label: "AI reviews", swatch: "chart4", one: "review", many: "reviews" },
+  "reading-guide": { label: "Reading guides", swatch: "chart3", one: "guide", many: "guides" },
 };
 
 const money = (amount: number) => (amount > 0 && amount < 0.01 ? "<$0.01" : dollars.format(amount));

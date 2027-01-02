@@ -22,7 +22,7 @@ function LabelledInput({
         value={value}
         onChange={(event) => setValue(event.target.value)}
       />
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-body text-muted-foreground">
         {value ? `Sending to ${value}` : "No recipient"}
       </p>
     </div>
@@ -39,7 +39,7 @@ function LabelledCheckbox() {
         <Checkbox id={id} checked={checked} onCheckedChange={setChecked} />
         <Label htmlFor={id}>Remember me</Label>
       </div>
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-body text-muted-foreground">
         {checked ? "Remembered" : "Not remembered"}
       </p>
     </div>

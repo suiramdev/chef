@@ -19,10 +19,10 @@ import {
   serverOf,
   useDesktopState,
   userMessage,
+  listedServers,
 } from "../shared/api";
 import { usePendingMissionDeletionsStore } from "../shared/model";
 import { MissionsHandOffContextMenu } from "../widgets/mission-actions";
-import { listedServers } from "./ServerScope";
 import { type BulkAction, useSidebarSelectionStore } from "./sidebar-selection";
 import {
   BulkConfirmationView,

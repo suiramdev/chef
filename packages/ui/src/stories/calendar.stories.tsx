@@ -23,7 +23,7 @@ function DeliveryDate({ showOutsideDays, showWeekNumber, disableWeekends }: Cale
 
   return (
     <div className="flex flex-col items-start gap-4">
-      <div className="w-fit rounded-lg border">
+      <div className="w-fit rounded-control border">
         <Calendar
           mode="single"
           today={today}
@@ -35,7 +35,7 @@ function DeliveryDate({ showOutsideDays, showWeekNumber, disableWeekends }: Cale
           showWeekNumber={showWeekNumber}
         />
       </div>
-      <p role="status" aria-label="Selected date" className="text-sm text-muted-foreground">
+      <p role="status" aria-label="Selected date" className="text-body text-muted-foreground">
         {date ? `Delivery on ${formatDate(date)}` : "No date selected"}
       </p>
     </div>
@@ -50,7 +50,7 @@ function TripDates() {
 
   return (
     <div className="flex flex-col items-start gap-4">
-      <div className="w-fit rounded-lg border">
+      <div className="w-fit rounded-control border">
         <Calendar
           mode="range"
           today={today}
@@ -60,7 +60,7 @@ function TripDates() {
           onSelect={setRange}
         />
       </div>
-      <p role="status" aria-label="Selected range" className="text-sm text-muted-foreground">
+      <p role="status" aria-label="Selected range" className="text-body text-muted-foreground">
         {range?.from
           ? `From ${formatDate(range.from)} to ${range.to ? formatDate(range.to) : "…"}`
           : "No range selected"}
@@ -162,7 +162,7 @@ export const Range: Story = {
 
 export const MonthAndYearDropdowns: Story = {
   render: () => (
-    <div className="w-fit rounded-lg border">
+    <div className="w-fit rounded-control border">
       <Calendar
         mode="single"
         today={today}

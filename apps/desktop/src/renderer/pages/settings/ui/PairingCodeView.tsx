@@ -7,7 +7,7 @@ import {
   DialogTitle,
 } from "@chef/ui/components/dialog";
 import { Skeleton } from "@chef/ui/components/skeleton";
-import { Spinner } from "@chef/ui/components/spinner";
+import { Speck } from "@chef/ui/components/speck";
 import type { ReactNode } from "react";
 
 import { CommandError } from "../../../shared/ui/command-error";
@@ -79,17 +79,17 @@ export function PairingCodeView({
           )}
           <div>
             <div
-              className="flex items-center justify-center gap-2 text-sm font-medium"
+              className="flex items-center justify-center gap-2 text-body weight-semibold"
               role="status"
             >
-              {!ended && <Spinner aria-hidden />}
+              {!ended && <Speck state="busy" />}
               {stage === "expired"
                 ? "Nobody used this code in time"
                 : started
                   ? "Waiting for your device"
                   : "Making a code…"}
             </div>
-            <p className="mt-0.5 min-h-4 text-xs text-muted-foreground">
+            <p className="mt-0.5 min-h-4 text-caption text-muted-foreground">
               {stage === "expired" &&
                 `Codes last ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`}
               {started && (
@@ -111,12 +111,12 @@ export function PairingCodeView({
         </div>
       )}
       {(!ended || !changing) && (
-        <div className="min-w-0 divide-y overflow-hidden rounded-lg border">
+        <div className="min-w-0 divide-y overflow-hidden rounded-control border">
           {!ended && (
             <div className="flex items-center gap-3 px-4 py-2.5">
               <div className="min-w-0 flex-1">
-                <div className="text-sm font-medium">Pairing a computer?</div>
-                <p className="mt-0.5 text-xs text-muted-foreground">
+                <div className="text-body weight-semibold">Pairing a computer?</div>
+                <p className="mt-0.5 text-caption text-muted-foreground">
                   Copy the link and paste it there, in Add server.
                 </p>
               </div>
@@ -133,7 +133,9 @@ export function PairingCodeView({
               {!changing && access}
               {!ended && (
                 <div className="flex flex-col gap-1.5" data-testid="pairing-typed">
-                  {!changing && <p className="text-sm font-medium">Type it instead of scanning</p>}
+                  {!changing && (
+                    <p className="text-body weight-semibold">Type it instead of scanning</p>
+                  )}
                   {started ? (
                     <Summary>
                       {address !== null && <SummaryRow label="Address" value={address} mono copy />}

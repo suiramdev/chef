@@ -18,7 +18,6 @@ const meta = {
       <TitleDescriptionForm
         label="Edit pull request"
         submitLabel="Save changes"
-        busyLabel="Saving…"
         initialTitle="Tidy the settings page"
         initialBody="Groups the settings by topic."
         onSubmit={async () => {}}

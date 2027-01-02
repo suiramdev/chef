@@ -51,7 +51,7 @@ function Steps({ steps }: { steps: ReadonlyArray<Step> }) {
     <ol className="flex flex-col gap-4 pt-2">
       {steps.map(({ title, command }, index) => (
         <li key={title} className="flex flex-col gap-1.5">
-          <span className="text-sm font-medium">
+          <span className="text-body weight-semibold">
             {index + 1}. {title}
           </span>
           <CommandLine label={`step ${index + 1}`} command={command} />
@@ -87,7 +87,7 @@ export function ServerSetup({ onBack, onDone }: { onBack(): void; onDone(): void
           <Steps steps={domain} />
         </TabsContent>
       </Tabs>
-      <p className="text-xs text-muted-foreground">
+      <p className="text-caption text-muted-foreground">
         If the server doesn't find <Mono>chef-daemon</Mono>, add <Mono>~/.local/bin</Mono> to its
         PATH.
       </p>

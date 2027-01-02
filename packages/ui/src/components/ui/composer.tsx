@@ -29,7 +29,7 @@ import { fontWeights } from "../fluid/lib/font-weight"
 import { usePopupShape, useShape } from "../fluid/lib/shape-context"
 import { typeClass, useSize } from "../fluid/lib/size-context"
 import { spring } from "../fluid/lib/springs"
-import { surfaceClasses } from "../fluid/lib/surface-classes"
+import { SURFACE_BG, surfaceClasses } from "../fluid/lib/surface-classes"
 import { SurfaceProvider, useSurface } from "../fluid/lib/surface-context"
 import { ActiveRowHighlight } from "./active-row-highlight"
 import { Button } from "./button"
@@ -47,7 +47,7 @@ function Composer({ className, render, children, ...props }: useRender.Component
     props: mergeProps<"div">(
       {
         className: cn(
-          "group/composer relative flex w-full flex-col text-foreground transition-[box-shadow,opacity] duration-80",
+          "group/composer relative isolate flex w-full flex-col text-foreground transition-[box-shadow,opacity] duration-80",
           surfaceClasses(level, 2),
           shape.container,
           "has-[[data-slot=composer-input]:focus-visible]:ring-1 has-[[data-slot=composer-input]:focus-visible]:ring-foreground/40",
@@ -174,6 +174,20 @@ function ComposerFooterEnd({ className, ...props }: React.ComponentProps<"div">)
 type ComposerControlProps = useRender.ComponentProps<"button"> & {
   icon?: React.ReactNode
   chevron?: boolean
+  /** Fills the control, for something that keeps running until it is pressed again. */
+  engaged?: boolean
+}
+
+// Keeps a control readable where the voice wave passes behind it.
+const OVER_WAVE: Record<number, string> = {
+  1: "group-data-voice/composer:not-hover:bg-surface-1",
+  2: "group-data-voice/composer:not-hover:bg-surface-2",
+  3: "group-data-voice/composer:not-hover:bg-surface-3",
+  4: "group-data-voice/composer:not-hover:bg-surface-4",
+  5: "group-data-voice/composer:not-hover:bg-surface-5",
+  6: "group-data-voice/composer:not-hover:bg-surface-6",
+  7: "group-data-voice/composer:not-hover:bg-surface-7",
+  8: "group-data-voice/composer:not-hover:bg-surface-8",
 }
 
 function ComposerControl({
@@ -181,9 +195,11 @@ function ComposerControl({
   render,
   icon,
   chevron = false,
+  engaged = false,
   children,
   ...props
 }: ComposerControlProps) {
+  const level = useSurface()
   const iconOnly = !chevron && (children === undefined || children === null || children === false)
   return useRender({
     defaultTagName: "button",
@@ -192,11 +208,15 @@ function ComposerControl({
       {
         type: "button",
         className: cn(
-          "inline-flex h-7 max-w-64 shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 whitespace-nowrap text-muted-foreground outline-none select-none",
+          "inline-flex h-7 max-w-64 shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 whitespace-nowrap outline-none select-none",
+          engaged ? "bg-foreground text-background" : "text-muted-foreground",
           typeClass("body", "compact"),
           "transition-[color,background-color,scale] duration-80 ease-out active:scale-[0.97] motion-reduce:active:scale-100",
-          "hover:bg-hover hover:text-foreground active:bg-active",
-          "aria-expanded:bg-active aria-expanded:text-foreground aria-pressed:bg-active aria-pressed:text-foreground aria-pressed:[font-variation-settings:'wght'_550]",
+          !engaged && [
+            "hover:bg-hover hover:text-foreground active:bg-active",
+            "aria-expanded:bg-active aria-expanded:text-foreground aria-pressed:bg-active aria-pressed:text-foreground aria-pressed:[font-variation-settings:'wght'_550]",
+            OVER_WAVE[level],
+          ],
           "focus-visible:ring-1 focus-visible:ring-ring",
           "disabled:pointer-events-none disabled:opacity-50 data-disabled:pointer-events-none data-disabled:opacity-50",
           "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
@@ -209,7 +229,10 @@ function ComposerControl({
               <span
                 data-slot="composer-control-icon"
                 aria-hidden="true"
-                className="inline-flex shrink-0 items-center text-foreground/80"
+                className={cn(
+                  "inline-flex shrink-0 items-center",
+                  !engaged && "text-foreground/80",
+                )}
               >
                 {icon}
               </span>
@@ -1056,6 +1079,214 @@ function ComposerWave({ className, state, ...props }: ComposerWaveProps) {
   )
 }
 
+const VOICE_ROLL_SECONDS = 0.7
+const VOICE_FRAMES_PER_SECOND = 60
+
+type ComposerVoiceSpeaker = "none" | "waiting" | "you" | "agent"
+
+type ComposerVoiceWaveProps = Omit<React.ComponentProps<"canvas">, "children"> & {
+  /** `you` rises from the bottom edge, `agent` comes down from the top one, and `waiting` keeps a low line at the bottom. */
+  speaker: ComposerVoiceSpeaker
+  /** The loudness of the voice now, from 0 to 1, read on every frame. */
+  level?: () => number
+}
+
+function ComposerVoiceWave({ className, speaker, level, ...props }: ComposerVoiceWaveProps) {
+  const ref = React.useRef<HTMLCanvasElement>(null)
+  const current = React.useRef({ speaker, level })
+  const wake = React.useRef<() => void>(() => {})
+
+  React.useLayoutEffect(() => {
+    current.current = { speaker, level }
+    wake.current()
+  }, [speaker, level])
+
+  React.useEffect(() => {
+    const canvas = ref.current
+    const context = canvas?.getContext("2d")
+    if (!canvas || !context) return
+
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches
+    const heard: number[] = Array.from(
+      { length: Math.ceil(VOICE_ROLL_SECONDS * VOICE_FRAMES_PER_SECOND) + 1 },
+      () => 0,
+    )
+    let palette: Array<[number, number, number]> = []
+    let cols = 0
+    let rows = 0
+    let image = context.createImageData(1, 1)
+    let hold = 0
+    let fromTop = false
+    let frame = 0
+
+    const resize = () => {
+      cols = Math.max(1, Math.ceil(canvas.clientWidth / WAVE_PIXEL))
+      rows = Math.max(1, Math.ceil(canvas.clientHeight / WAVE_PIXEL))
+      canvas.width = cols
+      canvas.height = rows
+      image = context.createImageData(cols, rows)
+    }
+
+    const readPalette = () => {
+      const styles = getComputedStyle(canvas)
+      palette = ["--composer-wave-a", "--composer-wave-b", "--composer-wave-c"].map((name) =>
+        resolveRgb(styles.getPropertyValue(name).trim()),
+      )
+    }
+
+    const draw = (time: number) => {
+      const data = image.data
+
+      for (let x = 0; x < cols; x++) {
+        const side = Math.abs((x + 0.5) / cols - 0.5) * 2
+        const loudness = heard[Math.round(side * (heard.length - 1))] ?? 0
+        const swell =
+          0.5 + 0.28 * Math.sin(x * 0.075 - time * 1.7) + 0.22 * Math.sin(x * 0.031 + time * 1.1)
+        const height =
+          hold * (0.07 + loudness * (1 - side * side * 0.55) * (0.24 + 0.36 * swell))
+
+        for (let y = 0; y < rows; y++) {
+          const distance = (fromTop ? y + 0.5 : rows - y - 0.5) / rows / Math.max(height, 0.001)
+          const index = (y * cols + x) * 4
+          const threshold = BAYER_4[(y % 4) * 4 + (x % 4)] ?? 1
+          const intensity = distance > 1.25 ? 0 : Math.min(1, (1.25 - distance) * 0.95)
+
+          if (intensity <= threshold) {
+            data[index + 3] = 0
+            continue
+          }
+
+          const crest = distance > 0.55 && distance < 1.1 && threshold < 0.2
+          const [r, g, b] = palette[crest ? 1 : fromTop ? 2 : 0] ?? [255, 255, 255]
+          data[index] = r
+          data[index + 1] = g
+          data[index + 2] = b
+          data[index + 3] = Math.round((90 + intensity * 110) * Math.min(1, hold * 1.6))
+        }
+      }
+
+      context.putImageData(image, 0, 0)
+    }
+
+    const step = (now: number) => {
+      const { speaker: who, level: read } = current.current
+      const goal = who === "none" ? 0 : who === "waiting" ? 0.3 : 1
+
+      if (who !== "none") {
+        if (fromTop !== (who === "agent")) heard.fill(0)
+        fromTop = who === "agent"
+      }
+
+      if (still) {
+        hold = goal
+        heard.fill(who === "waiting" ? 0.12 : 0.4)
+        frame = 0
+        draw(0)
+        return
+      }
+
+      hold += (goal - hold) * 0.12
+      heard.pop()
+      heard.unshift(
+        who === "you" || who === "agent" ? Math.min(1, Math.max(0, read?.() ?? 0)) : 0.12,
+      )
+
+      if (goal === 0 && hold < 0.01) {
+        hold = 0
+        frame = 0
+        context.clearRect(0, 0, cols, rows)
+        return
+      }
+
+      draw(now / 1000)
+      frame = requestAnimationFrame(step)
+    }
+
+    wake.current = () => {
+      if (frame !== 0 || (current.current.speaker === "none" && hold === 0)) return
+      readPalette()
+      frame = requestAnimationFrame(step)
+    }
+
+    const observer = new ResizeObserver(() => {
+      resize()
+      wake.current()
+    })
+    resize()
+    observer.observe(canvas)
+    wake.current()
+
+    return () => {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+      wake.current = () => {}
+    }
+  }, [])
+
+  return (
+    <canvas
+      ref={ref}
+      data-slot="composer-voice-wave"
+      data-speaker={speaker}
+      aria-hidden="true"
+      className={cn(
+        "pointer-events-none absolute inset-0 -z-1 size-full rounded-[inherit]",
+        className,
+      )}
+      {...props}
+    />
+  )
+}
+
+type ComposerVoiceTextProps = React.ComponentProps<"div"> & {
+  muted?: boolean
+}
+
+function ComposerVoiceText({ className, muted = false, ...props }: ComposerVoiceTextProps) {
+  return (
+    <div
+      data-slot="composer-voice-text"
+      className={cn(
+        "max-h-72 min-h-12 overflow-y-auto px-4 pt-3.5 pb-1.5 text-base leading-relaxed text-pretty wrap-break-word md:text-sm",
+        muted ? "text-muted-foreground" : "text-card-foreground",
+        className,
+      )}
+      {...props}
+    />
+  )
+}
+
+function ComposerVoiceStatus({ className, ...props }: React.ComponentProps<"span">) {
+  return (
+    <span
+      data-slot="composer-voice-status"
+      role="status"
+      className={cn(
+        "inline-flex h-7 max-w-64 items-center truncate rounded-lg px-2 text-foreground empty:hidden",
+        typeClass("body", "compact"),
+        SURFACE_BG[useSurface()],
+        className,
+      )}
+      {...props}
+    />
+  )
+}
+
+function ComposerVoiceEnd({
+  className,
+  ...props
+}: Omit<React.ComponentProps<typeof Button>, "variant" | "size">) {
+  return (
+    <Button
+      variant="primary"
+      size="compact"
+      data-slot="composer-voice-end"
+      className={cn("rounded-full", className)}
+      {...props}
+    />
+  )
+}
+
 export {
   Composer,
   ComposerChip,
@@ -1079,9 +1310,16 @@ export {
   ComposerToast,
   ComposerToasts,
   ComposerUsage,
+  ComposerVoiceEnd,
+  ComposerVoiceStatus,
+  ComposerVoiceText,
+  ComposerVoiceWave,
   ComposerWave,
 }
 export type {
+  ComposerVoiceSpeaker,
+  ComposerVoiceTextProps,
+  ComposerVoiceWaveProps,
   ComposerWaveProps,
   ComposerChipProps,
   ComposerControlProps,

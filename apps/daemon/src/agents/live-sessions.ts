@@ -9,6 +9,7 @@ import type {
   AgentEffortControl,
   AgentMissions,
   AgentMessages,
+  AgentRuleProposals,
   AgentSubagents,
   AgentToolReply,
 } from "./request";
@@ -38,6 +39,7 @@ interface RunBindings {
   messages?: AgentMessages;
   collaborators?: AgentCollaborators;
   subagents?: AgentSubagents;
+  ruleProposals?: AgentRuleProposals;
 }
 
 interface Entry {
@@ -98,6 +100,11 @@ const forwardedSubagents = (bindings: RunBindings): AgentSubagents => ({
   release: (callId) => bindings.subagents?.release(callId),
 });
 
+const forwardedRuleProposals = (bindings: RunBindings): AgentRuleProposals => ({
+  propose: (rule) =>
+    bindings.ruleProposals?.propose(rule) ?? ended("The run that could propose rules has ended."),
+});
+
 const keyOf = (owner: SessionOwner) =>
   owner.agent === undefined ? owner.threadId : `${owner.threadId}\u0000${owner.agent}`;
 
@@ -128,6 +135,7 @@ const fingerprintOf = (driver: EngineDriver, input: OpenSessionInput) =>
         subagents: input.subagents !== undefined,
         credentials: input.credentials?.holderId ?? null,
         rules: input.rules !== undefined,
+        ruleProposals: input.ruleProposals !== undefined,
         agentSkills: input.agentSkills ?? null,
         systemPrompt: input.systemPrompt ?? null,
         instructions: input.instructions ?? null,
@@ -238,6 +246,7 @@ export class LiveSessions {
           messages: input.messages && forwardedMessages(entry.bindings),
           collaborators: input.collaborators && forwardedCollaborators(entry.bindings),
           subagents: input.subagents && forwardedSubagents(entry.bindings),
+          ruleProposals: input.ruleProposals && forwardedRuleProposals(entry.bindings),
           onCompacting: (compacting) => {
             if (entry.compacting === compacting) return;
 
@@ -287,6 +296,7 @@ export class LiveSessions {
     entry.bindings.messages = input.messages;
     entry.bindings.collaborators = input.collaborators;
     entry.bindings.subagents = input.subagents;
+    entry.bindings.ruleProposals = input.ruleProposals;
   }
 
   private usable(entry: Entry): Effect.Effect<EngineSession | undefined> {
@@ -307,6 +317,7 @@ export class LiveSessions {
       entry.bindings.messages = undefined;
       entry.bindings.collaborators = undefined;
       entry.bindings.subagents = undefined;
+      entry.bindings.ruleProposals = undefined;
 
       const keep =
         !this.closed &&

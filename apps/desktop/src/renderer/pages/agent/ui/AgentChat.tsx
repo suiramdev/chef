@@ -2,12 +2,14 @@ import { ellipsize } from "@chef/client-runtime/ellipsize";
 import { messageMention, sentValue } from "@chef/client-runtime/mentions";
 import { type ThreadMessage } from "@chef/client-runtime/thread-projection";
 import { type Bot, isThreadUnread, replyExcerptLimit } from "@chef/domain";
+import { Button } from "@chef/ui/components/button";
 import type { ComposerEditorValue } from "@chef/ui/components/composer-editor";
-import { useLocation } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { Effect } from "effect";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { usePlanLimit } from "../../../features/select-model";
 import { usePromptSuggestion } from "../../../features/suggest-prompt";
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { useKeepsTab, useUnsent } from "../../../shared/model";
@@ -20,10 +22,15 @@ import {
   PromptSubmit,
   type PromptComposerHandle,
 } from "../../../shared/ui/prompt-composer";
-import { ChatTranscript, HeldMessages } from "../../../widgets/chat-transcript";
+import {
+  ChatTranscript,
+  useAgentChat,
+  useVoiceConversation,
+  useSoughtMessage,
+  type ThreadState,
+} from "../../../widgets/chat-transcript";
 import { ConversationToasts } from "../../../widgets/conversation-toasts";
 import { agentMood } from "../model/agent-mood";
-import { useAgentChat } from "../model/use-agent-chat";
 import {
   AgentChatView,
   AgentIntroView,
@@ -31,6 +38,7 @@ import {
   EarlierMessagesView,
   StopFailed,
 } from "./AgentChatView";
+import { AgentStatus } from "./AgentStatus";
 import { WaitingOnYou } from "./WaitingOnYou";
 
 const statusLabels = {
@@ -45,8 +53,6 @@ const statusLabels = {
 };
 
 const noRepositories: never[] = [];
-
-const noBots: ReadonlyArray<Bot> = [];
 
 const promptLimit = 16384;
 
@@ -113,9 +119,11 @@ function EarlierMessages({
 export function AgentChat({
   agent,
   onMoodChange,
+  onEntries,
 }: {
   agent: Bot;
   onMoodChange(mood: AgentMood | undefined): void;
+  onEntries(entries: ThreadState["entries"]): void;
 }) {
   const { view, connectionLost } = useDesktopState();
   const archived = agent.archivedAt !== null;
@@ -123,7 +131,6 @@ export function AgentChat({
   const shown = useLocation({ select: (location) => location.pathname === `/agents/${agent.id}` });
   const seededPrompt = useLocation({ select: (location) => location.state.agentPrompt });
   const seededMentions = useLocation({ select: (location) => location.state.agentMentions });
-  const bots = view.status === "ready" ? view.snapshot.bots : noBots;
   const record =
     view.status === "ready"
       ? view.snapshot.threads.find(
@@ -137,6 +144,12 @@ export function AgentChat({
   useEffect(() => {
     onMoodChange(mood);
   }, [mood, onMoodChange]);
+
+  const { entries } = chat;
+
+  useEffect(() => {
+    onEntries(entries);
+  }, [onEntries, entries]);
 
   const threadId = chat.threadId ?? record?.id ?? null;
   const active = ["preparing", "running", "awaiting-approval"].includes(chat.status);
@@ -157,6 +170,7 @@ export function AgentChat({
         )
       : undefined;
 
+  const limit = usePlanLimit(account?.id ?? null, agent.model, chat.status);
   const rootAgent = useMemo(() => ({ botId: agent.id, name: agent.name }), [agent.id, agent.name]);
   const [prompt, setPrompt] = useUnsent(`agent:${agent.id}`, emptyComposerValue);
   const lastEntry = chat.entries.findLast((entry) => entry.kind === "message");
@@ -248,6 +262,21 @@ export function AgentChat({
   }, [prompt]);
 
   const { more, loadingOlder, loadOlder } = chat;
+  const sought = useSoughtMessage(`/agents/${agent.id}`);
+  const soughtEarlier =
+    sought !== null &&
+    more &&
+    !chat.loading &&
+    !loadingOlder &&
+    !chat.error &&
+    !chat.events.some(
+      (event) => event.type === "message-start" && event.messageId === sought.messageId,
+    );
+
+  useEffect(() => {
+    if (soughtEarlier) loadOlder();
+  }, [soughtEarlier, loadOlder]);
+
   const earlier = useMemo(
     () => (
       <EarlierMessages
@@ -351,10 +380,11 @@ export function AgentChat({
         catch: (failure) => failure,
       }).pipe(
         Effect.map(() => {
+          setPrompt(emptyComposerValue);
+          setAttachments(noAttachments);
+
           if (!mounted.current) return;
           suggestion.dismiss();
-          setPrompt(emptyComposerValue);
-          setAttachments([]);
           const node = viewport.current;
 
           node?.scrollTo({ top: node.scrollHeight, behavior: "instant" });
@@ -377,6 +407,15 @@ export function AgentChat({
       ),
     );
   }
+
+  const conversation = useVoiceConversation({
+    name: agent.name,
+    thread: chat,
+    active,
+    say: async (text, spoken) => {
+      await deliver(text, promptContext(emptyComposerValue, [], spoken));
+    },
+  });
 
   async function stop() {
     if (!active || connectionLost || stopping || !threadId) return;
@@ -422,14 +461,16 @@ export function AgentChat({
             active={active}
             connectionLost={connectionLost}
             account={account}
-            bots={bots}
             rootAgent={rootAgent}
+            held={held}
+            reactable={!archived && !connectionLost}
             onReply={reply}
             onPrompt={sendFromInterface}
             onFollowChange={setFollowing}
             viewportRef={viewport}
             start={earlier}
             empty={intro}
+            sought={sought}
           />
         ) : chat.loading ? null : chat.error ? (
           <ChatUnavailable message={chat.error} onRetry={chat.retry} />
@@ -443,11 +484,22 @@ export function AgentChat({
         node?.scrollTo({ top: node.scrollHeight, behavior: "instant" });
       }}
     >
+      <AgentStatus agent={agent} />
       {stopError && !connectionLost && <StopFailed name={agent.name} message={stopError} />}
       <WaitingOnYou agent={agent} />
       {threadId && !archived && (
         <ConversationToasts
           threadId={threadId}
+          limit={limit}
+          limitAction={
+            <Button
+              variant="ghost"
+              size="sm"
+              render={<Link to="/settings/agents/$agentId" params={{ agentId: agent.id }} />}
+            >
+              Choose another model
+            </Button>
+          }
           connectionLoss={chat.connectionLoss}
           onContinue={async () => {
             await deliver("Continue", promptContext(emptyComposerValue, []));
@@ -455,9 +507,6 @@ export function AgentChat({
           }}
           onDismissed={() => input.current?.focus()}
         />
-      )}
-      {threadId && (
-        <HeldMessages threadId={threadId} messages={held} repositories={noRepositories} />
       )}
       <PromptComposer
         ref={input}
@@ -471,6 +520,12 @@ export function AgentChat({
         agentAccountId={agent.agentAccountId ?? account?.id ?? null}
         repositories={noRepositories}
         onSubmit={() => void send()}
+        background={{
+          send: async (value, files) => {
+            await deliver(value.text, promptContext(value, files));
+          },
+          onValueChange: setPrompt,
+        }}
         formLabel={`Message ${agent.name}`}
         label="Message"
         placeholder={
@@ -486,6 +541,7 @@ export function AgentChat({
         blocked={chat.loading}
         error={error}
         contextUsage={chat.contextUsage}
+        conversation={archived ? null : conversation}
         submit={
           active || stopping ? (
             <>

@@ -13,6 +13,7 @@ import {
 } from "../../src/mission/chat-view";
 import { ComposerEditorView } from "../../src/ui/composer-editor-view";
 import { ComposerView } from "../../src/ui/composer-view";
+import { ReactionBarView, ReactionOptionView } from "../../src/ui/reactions-view";
 import { Txt } from "../../src/ui/text";
 import { MessageView } from "../../src/ui/transcript-view";
 
@@ -21,6 +22,7 @@ const reply = fn();
 const rewind = fn();
 const fork = fn();
 const confirm = fn();
+const react = fn();
 
 const styles = StyleSheet.create({ phone: { height: 520 } });
 
@@ -100,6 +102,12 @@ export const MessageMenu: Story = {
       open
       operates
       forkable
+      reactions={
+        <ReactionBarView>
+          <ReactionOptionView emoji="👍" label="Thumbs up" onPress={react} />
+          <ReactionOptionView emoji="🎉" label="Party popper" index={1} reacted onPress={react} />
+        </ReactionBarView>
+      }
       onCopy={fn()}
       onReply={reply}
       onRewind={rewind}

@@ -8,7 +8,7 @@ import {
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@chef/ui/components/popover";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Separator } from "@chef/ui/components/separator";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger, WithTooltip } from "@chef/ui/components/tooltip";
 import { IconAgent } from "@pixilui/icons/react/agent";
 import { IconAiBrain } from "@pixilui/icons/react/ai-brain";
 import { IconDollar } from "@pixilui/icons/react/dollar";
@@ -52,19 +52,13 @@ export function MissionHeaderView({
     <header className="flex min-h-11 min-w-0 shrink-0 items-center gap-1 border-b px-2">
       <Popover open={open} onOpenChange={onOpenChange}>
         <h1 className="flex min-w-0">
-          <PopoverTrigger
-            render={
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="min-w-0 shrink"
-                title={name}
-              />
-            }
-          >
-            <span className="truncate font-medium text-foreground">{name}</span>
-          </PopoverTrigger>
+          <WithTooltip label={name} side="bottom" align="start">
+            <PopoverTrigger
+              render={<Button type="button" variant="ghost" size="sm" className="min-w-0 shrink" />}
+            >
+              <span className="truncate weight-semibold text-foreground">{name}</span>
+            </PopoverTrigger>
+          </WithTooltip>
         </h1>
         <PopoverContent
           align="start"
@@ -74,16 +68,16 @@ export function MissionHeaderView({
         </PopoverContent>
       </Popover>
       {number !== undefined && (
-        <span className="shrink-0 font-mono text-xs text-muted-foreground">M-{number}</span>
+        <span className="shrink-0 font-mono text-caption text-muted-foreground">M-{number}</span>
       )}
       {serverName !== undefined && (
-        <span
-          title={`This mission runs on ${serverName}`}
-          className="flex min-w-0 items-center gap-1 px-1 text-xs text-muted-foreground"
-        >
-          <IconServer aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="truncate">{serverName}</span>
-        </span>
+        <WithTooltip label={`This mission runs on ${serverName}`}>
+          <span className="flex min-w-0 items-center gap-1 px-1 text-caption text-muted-foreground">
+            <IconServer aria-hidden="true" className="size-3.5 shrink-0" />
+            <span className="sr-only">{"This mission runs on "}</span>
+            <span className="truncate">{serverName}</span>
+          </span>
+        </WithTooltip>
       )}
       <div className="ml-auto flex items-center gap-1">
         {buttons}
@@ -150,13 +144,15 @@ export function MissionDetailsView({
         <PopoverTitle className="my-1 min-w-0 flex-1 wrap-anywhere">{name}</PopoverTitle>
         {menu && (
           <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button type="button" variant="ghost" size="icon-sm" aria-label="More actions" />
-              }
-            >
-              <IconMore aria-hidden="true" />
-            </DropdownMenuTrigger>
+            <WithTooltip label="More actions">
+              <DropdownMenuTrigger
+                render={
+                  <Button type="button" variant="ghost" size="icon-sm" aria-label="More actions" />
+                }
+              >
+                <IconMore aria-hidden="true" />
+              </DropdownMenuTrigger>
+            </WithTooltip>
             <DropdownMenuContent align="end" className="w-44">
               {menu}
             </DropdownMenuContent>
@@ -185,17 +181,19 @@ export function OwnerRowView({
 }) {
   return (
     <DetailRow Icon={IconAgent} label="Owner">
-      <Button
-        variant="ghost"
-        size="sm"
-        aria-label={`Owner: ${name}`}
-        title={`Open ${name}'s chat`}
-        className="-mr-3 min-w-0 shrink"
-        render={<Link to="/agents/$agentId" params={{ agentId }} />}
-      >
-        {icon}
-        <span className="truncate text-foreground">{name}</span>
-      </Button>
+      <WithTooltip label={`Open ${name}'s chat`}>
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label={`Owner: ${name}`}
+          aria-description={`Open ${name}'s chat`}
+          className="-mr-3 min-w-0 shrink"
+          render={<Link to="/agents/$agentId" params={{ agentId }} />}
+        >
+          {icon}
+          <span className="truncate text-foreground">{name}</span>
+        </Button>
+      </WithTooltip>
     </DetailRow>
   );
 }
@@ -203,9 +201,9 @@ export function OwnerRowView({
 export function ModelRowView({ name, effort }: { name: string; effort?: string }) {
   return (
     <DetailRow Icon={IconAiBrain} label="Model">
-      <span className="truncate" title={name}>
-        {name}
-      </span>
+      <WithTooltip label={name}>
+        <span className="truncate">{name}</span>
+      </WithTooltip>
       {effort !== undefined && <span className="shrink-0">· {effort}</span>}
     </DetailRow>
   );
@@ -214,14 +212,15 @@ export function ModelRowView({ name, effort }: { name: string; effort?: string }
 export function ParentRowView({ missionId, name }: { missionId: string; name: string }) {
   return (
     <DetailRow Icon={IconGitFork} label="Started by">
-      <Link
-        to="/missions/$missionId"
-        params={{ missionId }}
-        title={name}
-        className="truncate rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-1 focus-visible:ring-ring"
-      >
-        {name}
-      </Link>
+      <WithTooltip label={name}>
+        <Link
+          to="/missions/$missionId"
+          params={{ missionId }}
+          className="truncate rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-1 focus-visible:ring-ring"
+        >
+          {name}
+        </Link>
+      </WithTooltip>
     </DetailRow>
   );
 }
@@ -229,9 +228,9 @@ export function ParentRowView({ missionId, name }: { missionId: string; name: st
 export function CreatedRowView({ createdAt, elapsed }: { createdAt: string; elapsed: string }) {
   return (
     <DetailRow Icon={IconElapsed} label="Created">
-      <time dateTime={createdAt} title={formatFullDate(createdAt)}>
-        {elapsed === "now" ? "Just now" : `${elapsed} ago`}
-      </time>
+      <WithTooltip label={formatFullDate(createdAt)}>
+        <time dateTime={createdAt}>{elapsed === "now" ? "Just now" : `${elapsed} ago`}</time>
+      </WithTooltip>
     </DetailRow>
   );
 }

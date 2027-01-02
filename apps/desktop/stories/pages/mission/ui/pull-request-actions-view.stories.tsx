@@ -60,7 +60,10 @@ export const MergeWithWarning: Story = {
 export const Merging: Story = {
   args: { merging: true },
   play: async () => {
-    await expect(await screen.findByRole("button", { name: "Merging…" })).toBeDisabled();
+    const merge = await screen.findByRole("button", { name: "Squash and merge" });
+
+    await expect(merge).toBeDisabled();
+    await expect(merge).toHaveAttribute("aria-busy", "true");
     await expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
   },
 };

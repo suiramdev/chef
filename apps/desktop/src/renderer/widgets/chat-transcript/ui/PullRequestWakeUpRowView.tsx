@@ -1,3 +1,4 @@
+import { agentLine } from "@chef/client-runtime/agent-line";
 import {
   Collapsible,
   CollapsibleContent,
@@ -31,7 +32,7 @@ export function PullRequestWakeUpRowView({
   children,
 }: {
   summary: string;
-  answerer: string;
+  answerer: string | null;
   text: string;
   children: ReactNode;
 }) {
@@ -44,7 +45,7 @@ export function PullRequestWakeUpRowView({
           <MarkerIcon>
             <IconPullRequest />
           </MarkerIcon>
-          <MarkerContent>{`${summary}. ${answerer} is on it.`}</MarkerContent>
+          <MarkerContent>{`${summary}. ${agentLine(answerer, "is on it")}.`}</MarkerContent>
           <MarkerIcon>
             <IconForward />
           </MarkerIcon>

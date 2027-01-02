@@ -95,7 +95,7 @@ test("A Google plan signs in through the Antigravity CLI and runs a mission", as
     await mission.getByLabel("Prompt", { exact: true }).fill("Use the shelf");
     await mission.getByRole("button", { name: "Start mission", exact: true }).click();
 
-    await expect(window.getByRole("article", { name: "Pi message", exact: true })).toContainText(
+    await expect(window.getByRole("article", { name: "Agent message", exact: true })).toContainText(
       "The shelf holds nothing",
       { timeout: 30_000 },
     );

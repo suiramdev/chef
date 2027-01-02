@@ -10,11 +10,6 @@ test("page tabs reorder by drag and by keyboard without switching pages", async 
     const tab = (name: string) => tabs.getByRole("tab", { name, exact: true });
     const order = () => tabs.getByRole("tab").allInnerTexts();
 
-    await window
-      .getByRole("navigation", { name: "Main", exact: true })
-      .getByRole("button", { name: "More", exact: true })
-      .click();
-
     for (const name of ["Contributions", "Drafts", "Analytics"])
       await window.getByRole("link", { name, exact: true }).click();
 

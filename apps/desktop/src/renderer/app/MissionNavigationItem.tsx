@@ -51,12 +51,16 @@ export function MissionNavigationItem({
   activity,
   current,
   projectLabel,
+  startedOpen,
+  onStartedOpenChange,
 }: {
   mission: Mission;
   activity: ActivityStatus | undefined;
   current: boolean;
   // SAFETY: a list mixing Missions of several Projects names each one's Project in its accessible description.
   projectLabel?: string;
+  startedOpen?: boolean;
+  onStartedOpenChange?(open: boolean): void;
 }) {
   const { setOpenMobile } = useSidebar();
   const { selected, bulk } = useSidebarSelection(`mission:${mission.id}`);
@@ -138,6 +142,8 @@ export function MissionNavigationItem({
       }
       dropdownMenu={<MissionDropdownMenuItems mission={mission} menu={menu} />}
       dialogs={menu.dialogs}
+      startedOpen={startedOpen}
+      onStartedOpenChange={onStartedOpenChange}
       onOpen={() => setOpenMobile(false)}
       onArchive={menu.archiveClick.onClick}
       onArchiveContextMenu={menu.archiveClick.onContextMenu}

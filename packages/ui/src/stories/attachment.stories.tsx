@@ -9,7 +9,7 @@ import {
   AttachmentTitle,
   AttachmentTrigger,
 } from "@chef/ui/components/attachment";
-import { Spinner } from "@chef/ui/components/spinner";
+import { Speck } from "@chef/ui/components/speck";
 import { IconAttach } from "@pixilui/icons/react/attach";
 import { IconClose } from "@pixilui/icons/react/close";
 import { IconFile } from "@pixilui/icons/react/file";
@@ -102,7 +102,7 @@ function Composer({ size, orientation }: LayoutProps) {
               closePreview("team-photo.png");
             }}
           >
-            <img src={photo} alt="" />
+            <img src={photo} alt="" className="size-full object-cover" />
           </AttachedFile>
         ) : null}
         {archive ? (
@@ -121,10 +121,10 @@ function Composer({ size, orientation }: LayoutProps) {
           </AttachedFile>
         ) : null}
       </AttachmentGroup>
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-body text-muted-foreground">
         {count === 0 ? "No files attached" : `${count} ${count === 1 ? "file" : "files"} attached`}
       </p>
-      <p className="text-sm">{previewing ? `Previewing ${previewing}` : "Nothing open"}</p>
+      <p className="text-body">{previewing ? `Previewing ${previewing}` : "Nothing open"}</p>
     </div>
   );
 }
@@ -193,7 +193,7 @@ export const States: Story = {
       </Attachment>
       <Attachment state="uploading" size={size} orientation={orientation}>
         <AttachmentMedia>
-          <Spinner aria-label="Uploading" />
+          <Speck state="busy" label="Uploading" />
         </AttachmentMedia>
         <AttachmentContent>
           <AttachmentTitle>meeting-notes.txt</AttachmentTitle>
@@ -202,7 +202,7 @@ export const States: Story = {
       </Attachment>
       <Attachment state="processing" size={size} orientation={orientation}>
         <AttachmentMedia variant="image">
-          <img src={photo} alt="" />
+          <img src={photo} alt="" className="size-full object-cover" />
         </AttachmentMedia>
         <AttachmentContent>
           <AttachmentTitle>team-photo.png</AttachmentTitle>

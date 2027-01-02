@@ -16,7 +16,7 @@ function AirplaneMode(args: ComponentProps<typeof Switch>) {
         <Switch {...args} id={id} checked={checked} onCheckedChange={setChecked} />
         <Label htmlFor={id}>Airplane mode</Label>
       </div>
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-body text-muted-foreground">
         {checked ? "Airplane mode on" : "Airplane mode off"}
       </p>
     </div>

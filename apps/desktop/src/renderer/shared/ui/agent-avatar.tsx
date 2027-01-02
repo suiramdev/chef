@@ -1,18 +1,5 @@
-import {
-  type AgentMood,
-  cotton,
-  gazes,
-  hatLobes,
-  inkOn,
-  layoutOf,
-  lookOf,
-  openStage,
-  posing,
-  type Role,
-  type Seat,
-  stillOf,
-} from "@chef/avatars";
-import { botAvatar, piAvatar, type AgentAvatarId, type Bot, type Recipient } from "@chef/domain";
+import { type AgentMood, openStage, type Role, type Seat, stillOf } from "@chef/avatars";
+import { botAvatar, type AgentAvatarId, type Bot } from "@chef/domain";
 import { useEffect, useRef } from "react";
 
 export type { AgentMood };
@@ -21,55 +8,6 @@ export const botAvatarById = (
   bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>,
   botId: string,
 ): AgentAvatarId => botAvatar(bots.find((bot) => bot.id === botId) ?? { id: botId, avatar: null });
-
-export const agentAvatarFor = (
-  agent: Recipient,
-  bots: ReadonlyArray<Pick<Bot, "id" | "avatar">>,
-): AgentAvatarId => (agent.type === "pi" ? piAvatar : botAvatarById(bots, agent.botId));
-
-const degrees = (radians: number) => (radians * 180) / Math.PI;
-
-function FlatAvatar({ avatar }: { avatar: AgentAvatarId }) {
-  const { color, eyes } = lookOf(avatar);
-  const { head, headPlace, hatPlace, hatScale } = layoutOf(posing(avatar));
-
-  return (
-    <>
-      <g transform={`translate(${headPlace.x} ${headPlace.y})`}>
-        <polygon
-          points={head.corners.map(([x, y]) => `${x},${-y}`).join(" ")}
-          fill={color}
-          stroke={color}
-          strokeWidth={head.rounding * 2}
-          strokeLinejoin="round"
-        />
-        {gazes[eyes].map(([width, height, tilt], eye) => (
-          <rect
-            key={eye === 0 ? "left" : "right"}
-            x={-width / 2}
-            y={-height / 2}
-            width={width}
-            height={height}
-            rx={Math.min(width, height) / 2}
-            fill={inkOn(color)}
-            transform={`translate(${eye === 0 ? -9.5 : 9.5} ${-head.eyeHeight}) rotate(${tilt})`}
-          />
-        ))}
-      </g>
-      <g
-        transform={`translate(${hatPlace.x} ${hatPlace.y}) rotate(${degrees(hatPlace.turn)}) scale(${hatScale})`}
-      >
-        <g fill={cotton.puff}>
-          {hatLobes.map(([x, y, radius]) => (
-            <circle key={x} cx={x} cy={-y - 10} r={radius} />
-          ))}
-          <rect x="-22" y="-34" width="44" height="26" />
-        </g>
-        <rect x="-24" y="-11" width="48" height="13" rx="3" fill={cotton.cuff} />
-      </g>
-    </>
-  );
-}
 
 export function AgentAvatar({
   avatar,
@@ -92,7 +30,7 @@ export function AgentAvatar({
       className={className ?? "size-6 shrink-0"}
       {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })}
     >
-      {still ? <image href={still} width="100" height="100" /> : <FlatAvatar avatar={avatar} />}
+      {still && <image href={still} width="100" height="100" />}
     </svg>
   );
 }
@@ -113,7 +51,7 @@ function LiveAvatar({ avatar, mood }: Role) {
     void openStage()
       .then((stage) => {
         if (left || !canvas.current) return;
-        seat.current = stage?.seat(canvas.current, role.current) ?? null;
+        seat.current = stage.seat(canvas.current, role.current);
       })
       .catch(() => {});
 

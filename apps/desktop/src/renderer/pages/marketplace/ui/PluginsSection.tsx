@@ -12,6 +12,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
+import { writeClipboard } from "../../../shared/lib/clipboard";
 import { syncPlugins, useInspector, usePluginHost } from "../../../shared/plugins";
 import type { SectionSearch } from "../lib/search";
 import { toggleInterfacePlugin, togglePlugin } from "../model/actions";
@@ -101,7 +102,7 @@ const reveal = (target: string) =>
   desktop.showInFolder(target).catch((cause: unknown) => toast.error(userMessage(cause)));
 
 const copySource = (source: string) =>
-  navigator.clipboard.writeText(source).then(
+  writeClipboard(source).then(
     () => toast.success("Copied the package source"),
     (cause: unknown) => toast.error(userMessage(cause)),
   );

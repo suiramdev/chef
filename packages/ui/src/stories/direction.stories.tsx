@@ -8,7 +8,7 @@ import { expect, userEvent } from "storybook/test";
 
 function DirectionalLayout({ direction = "ltr" }: ComponentProps<typeof DirectionProvider>) {
   return (
-    <div dir={direction} className="w-96 space-y-4">
+    <div dir={direction} className="w-96 flex flex-col gap-4">
       <DirectionProvider direction={direction}>
         <Tabs defaultValue="overview">
           <TabsList aria-label="Project sections">
@@ -17,13 +17,13 @@ function DirectionalLayout({ direction = "ltr" }: ComponentProps<typeof Directio
             <TabsTrigger value="members">Members</TabsTrigger>
           </TabsList>
           <TabsContent value="overview">
-            <div className="rounded-lg border p-4">A summary of recent progress.</div>
+            <div className="rounded-control border p-4">A summary of recent progress.</div>
           </TabsContent>
           <TabsContent value="activity">
-            <div className="rounded-lg border p-4">The latest changes, newest first.</div>
+            <div className="rounded-control border p-4">The latest changes, newest first.</div>
           </TabsContent>
           <TabsContent value="members">
-            <div className="rounded-lg border p-4">Everyone who can view this project.</div>
+            <div className="rounded-control border p-4">Everyone who can view this project.</div>
           </TabsContent>
         </Tabs>
         <ButtonGroup aria-label="Review">

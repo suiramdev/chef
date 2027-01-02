@@ -7,12 +7,11 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@chef/ui/components/empty";
-import { Spinner } from "@chef/ui/components/spinner";
 import { IconQrCode } from "@pixilui/icons/react/qr-code";
 import { IconSmartphone } from "@pixilui/icons/react/smartphone";
 import type { ReactNode } from "react";
 
-import { SettingsCard, SettingsSection } from "./SettingsLayout";
+import { SettingsCard, SettingsRowSkeleton, SettingsSection } from "./SettingsLayout";
 
 export function DevicesUnreachable({
   here,
@@ -30,8 +29,7 @@ export function DevicesUnreachable({
       <AlertTitle>Devices can't reach {here}</AlertTitle>
       <AlertDescription>{message}</AlertDescription>
       <AlertAction>
-        <Button type="button" variant="outline" size="sm" disabled={pending} onClick={onRetry}>
-          {pending && <Spinner data-icon="inline-start" aria-hidden />}
+        <Button type="button" variant="outline" size="sm" loading={pending} onClick={onRetry}>
           Try again
         </Button>
       </AlertAction>
@@ -41,16 +39,19 @@ export function DevicesUnreachable({
 
 export function DevicesLoading() {
   return (
-    <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-      <Spinner aria-hidden />
-      Loading devices…
+    <div role="status">
+      <span className="sr-only">Loading devices…</span>
+      <SettingsCard aria-hidden="true">
+        <SettingsRowSkeleton />
+        <SettingsRowSkeleton />
+      </SettingsCard>
     </div>
   );
 }
 
 export function NoDevices() {
   return (
-    <div className="rounded-lg border border-dashed">
+    <div className="rounded-control border border-dashed">
       <Empty>
         <EmptyHeader>
           <EmptyMedia variant="icon">

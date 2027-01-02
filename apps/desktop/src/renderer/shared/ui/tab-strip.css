@@ -47,30 +47,13 @@
 }
 
 [data-tab-strip] [role="tablist"] {
+  --scroll-fade-size: var(--tab-fade-width);
   scrollbar-width: none;
   scroll-padding-inline: var(--tab-fade-width);
 }
 
 [data-tab-strip] [role="tablist"]::-webkit-scrollbar {
   display: none;
-}
-
-[data-tab-strip] [data-scroll-left="true"] {
-  mask-image: linear-gradient(to right, transparent, black var(--tab-fade-width));
-}
-
-[data-tab-strip] [data-scroll-right="true"] {
-  mask-image: linear-gradient(to left, transparent, black var(--tab-fade-width));
-}
-
-[data-tab-strip] [data-scroll-left="true"][data-scroll-right="true"] {
-  mask-image: linear-gradient(
-    to right,
-    transparent,
-    black var(--tab-fade-width),
-    black calc(100% - var(--tab-fade-width)),
-    transparent
-  );
 }
 
 [data-tab][data-dragging] {

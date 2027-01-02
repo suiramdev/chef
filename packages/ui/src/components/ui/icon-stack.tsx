@@ -1,6 +1,6 @@
 // Adapted from ReUI Icon Stack: https://reui.io/components/icon-stack
 
-import { cn } from "cn"
+import { cn } from "../fluid/lib/utils"
 
 type IconStackProps = React.ComponentProps<"div">
 

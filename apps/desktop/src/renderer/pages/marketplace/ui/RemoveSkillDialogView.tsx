@@ -9,7 +9,6 @@ import {
   AlertDialogTitle,
 } from "@chef/ui/components/alert-dialog";
 import { Button } from "@chef/ui/components/button";
-import { Spinner } from "@chef/ui/components/spinner";
 import { IconDelete } from "@pixilui/icons/react/delete";
 
 import { CommandError } from "../../../shared/ui/command-error";
@@ -52,8 +51,7 @@ export function RemoveSkillDialogView({
         {error && <CommandError message={error} />}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-          <Button type="button" variant="destructive" disabled={pending} onClick={onRemove}>
-            {pending && <Spinner data-icon="inline-start" aria-hidden />}
+          <Button type="button" variant="destructive" loading={pending} onClick={onRemove}>
             {fromSkillsSh ? "Remove" : "Delete"}
           </Button>
         </AlertDialogFooter>

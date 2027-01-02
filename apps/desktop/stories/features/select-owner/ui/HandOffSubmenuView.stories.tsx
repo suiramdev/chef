@@ -48,7 +48,7 @@ const meta = {
           value="dev"
           name="Dev"
           title="Software developer"
-          avatar="triangle-ff8a00-round"
+          avatar="toque-fba634-crown"
           RadioItem={DropdownMenuRadioItem}
         />
         <HandOffOptionView

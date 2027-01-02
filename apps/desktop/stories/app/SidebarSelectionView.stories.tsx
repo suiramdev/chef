@@ -22,7 +22,7 @@ const meta = {
   args: {
     count: 2,
     confirming: false,
-    children: <p className="text-sm">Fix the sidebar scroll</p>,
+    children: <p className="text-body">Fix the sidebar scroll</p>,
     onClickCapture: fn(),
     onContextMenuCapture: fn(),
     onKeyDown: fn(),

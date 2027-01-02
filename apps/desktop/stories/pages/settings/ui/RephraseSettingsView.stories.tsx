@@ -20,6 +20,7 @@ const meta = {
   args: {
     id: "rephrase",
     enabled: true,
+    automatic: false,
     includeImages: true,
     modelSelector: (
       <Button type="button" variant="outline">
@@ -33,6 +34,7 @@ const meta = {
     saving: false,
     error: undefined,
     onEnabledChange: fn(),
+    onAutomaticChange: fn(),
     onIncludeImagesChange: fn(),
     onEffortChange: fn(),
     onInstructionsChange: fn(),
@@ -47,6 +49,8 @@ type Story = StoryObj<typeof meta>;
 
 export const On: Story = {
   play: async ({ args, canvas }) => {
+    await userEvent.click(canvas.getByRole("switch", { name: "Rephrase when you send" }));
+    await expect(args.onAutomaticChange).toHaveBeenCalledWith(true);
     await userEvent.click(canvas.getByRole("switch", { name: "Include attached images" }));
     await expect(args.onIncludeImagesChange).toHaveBeenCalledWith(false);
     await userEvent.click(canvas.getByRole("combobox", { name: "Effort" }));

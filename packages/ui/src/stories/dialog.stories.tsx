@@ -33,8 +33,8 @@ function ProfileEditor({
   const [draft, setDraft] = useState(profile);
 
   return (
-    <div className="space-y-4">
-      <p role="status" className="text-sm text-muted-foreground">
+    <div className="flex flex-col items-start gap-4">
+      <p role="status" className="text-body text-muted-foreground">
         Profile: {profile.name} ({profile.email})
       </p>
       <Dialog

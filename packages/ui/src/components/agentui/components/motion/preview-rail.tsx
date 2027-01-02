@@ -1,6 +1,5 @@
 "use client";
 
-import { cn } from "cn";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   type FocusEvent,
@@ -16,6 +15,7 @@ import {
   useState,
 } from "react";
 
+import { cn } from "../../../fluid/lib/utils";
 import { EASE_OUT, SPRING_LAYOUT } from "../../lib/ease";
 import { useDismiss } from "../../lib/hooks/use-dismiss";
 import { useHoverGesture } from "../../lib/hooks/use-hover-gesture";

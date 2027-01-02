@@ -130,6 +130,10 @@ function ShapeProvider({
       "--shape-input-radius",
       `${shapeMap[shape].bgRadius}px`,
     );
+    document.documentElement.style.setProperty(
+      "--shape-container-radius",
+      `${shapeMap[shape].containerRadius}px`,
+    );
   }, [shape, nested]);
 
   const value = useMemo(() => ({ shape, setShape, classes: shapeMap[shape] }), [shape, setShape]);

@@ -15,7 +15,6 @@ import {
   FieldLabel,
 } from "@chef/ui/components/field";
 import { Input } from "@chef/ui/components/input";
-import { Spinner } from "@chef/ui/components/spinner";
 import { Textarea } from "@chef/ui/components/textarea";
 import { useId, type ReactNode, type RefObject } from "react";
 
@@ -161,8 +160,7 @@ export function SkillFormView({
         <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" disabled={disabled}>
-          {(pending || loading) && <Spinner data-icon="inline-start" aria-hidden />}
+        <Button type="submit" loading={disabled}>
           {skill ? "Save" : "Create skill"}
         </Button>
       </DialogFooter>

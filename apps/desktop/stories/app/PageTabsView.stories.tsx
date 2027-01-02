@@ -42,13 +42,13 @@ const meta = {
         />
       </TabStrip>
       <PageTabPanelView tabId="home" active={false}>
-        <p className="p-4 text-sm">What should Chef work on?</p>
+        <p className="p-4 text-body">What should Chef work on?</p>
       </PageTabPanelView>
       <PageTabPanelView tabId="scroll" active>
-        <p className="p-4 text-sm">The sidebar keeps its place now.</p>
+        <p className="p-4 text-body">The sidebar keeps its place now.</p>
       </PageTabPanelView>
       <PageTabPanelView tabId="settings" active={false}>
-        <p className="p-4 text-sm">General</p>
+        <p className="p-4 text-body">General</p>
       </PageTabPanelView>
     </div>
   ),

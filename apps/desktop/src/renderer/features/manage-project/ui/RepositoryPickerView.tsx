@@ -30,7 +30,7 @@ export function RepositoryPickerView({
   children?: ReactNode;
 }) {
   return (
-    <div className="space-y-3">
+    <div className="flex flex-col gap-3">
       <ToggleGroup
         variant="outline"
         size="sm"
@@ -46,7 +46,7 @@ export function RepositoryPickerView({
         {children}
 
         {error && (
-          <p id="picker-error" role="alert" className="mt-2 text-sm text-destructive">
+          <p id="picker-error" role="alert" className="mt-2 text-body text-destructive">
             {error}
           </p>
         )}
@@ -56,7 +56,7 @@ export function RepositoryPickerView({
 }
 
 export function SignInCommandView({ children }: { children: ReactNode }) {
-  return <code className="rounded bg-muted px-1 font-mono text-xs">{children}</code>;
+  return <code className="rounded bg-muted px-1 font-mono text-caption">{children}</code>;
 }
 
 export function MissingCliView({
@@ -71,13 +71,13 @@ export function MissingCliView({
   onUseUrl(): void;
 }) {
   return (
-    <div className="space-y-3 rounded-lg border border-dashed p-4 text-sm leading-6">
+    <div className="flex flex-col gap-3 rounded-control border border-dashed p-4 text-body leading-6">
       <p>
         Install {cli}
         {serverName !== undefined ? ` on ${serverName}` : ""} and sign in with {signIn} to browse
         your repositories. Chef reuses the CLI’s authentication and never stores a token.
       </p>
-      <Button type="button" variant="outline" size="sm" onClick={onUseUrl}>
+      <Button type="button" variant="outline" size="sm" className="self-start" onClick={onUseUrl}>
         Add by URL instead
       </Button>
     </div>
@@ -94,7 +94,7 @@ export function ForgeNoticeView({
   onUseUrl(): void;
 }) {
   return (
-    <div className="space-y-3 rounded-lg border border-dashed p-4 text-sm leading-6">
+    <div className="flex flex-col gap-3 rounded-control border border-dashed p-4 text-body leading-6">
       <p>{children}</p>
       <div className="flex gap-2">
         {onRetry && (
@@ -128,7 +128,7 @@ export function ForgeRepositoriesView({
   children: ReactNode;
 }) {
   return (
-    <div className="space-y-2">
+    <div className="flex flex-col gap-2">
       <Input
         type="search"
         aria-label={`Filter ${forge} repositories`}
@@ -156,7 +156,7 @@ export function ForgeRepositoriesView({
           ))}
         </ToggleGroup>
       )}
-      <div className="overflow-hidden rounded-lg border">
+      <div className="overflow-hidden rounded-control border">
         <ScrollArea className="flex max-h-72 flex-col">
           <div className="p-1">{children}</div>
         </ScrollArea>
@@ -191,7 +191,7 @@ export function LocalRepositoryView({
   onAdd(): void;
 }) {
   return (
-    <div className="space-y-3">
+    <div className="flex flex-col gap-3">
       <Button type="button" variant="outline" onClick={onBrowse} className="w-full">
         <IconFolderOpen aria-hidden="true" />
         Choose a repository folder…
@@ -210,7 +210,7 @@ export function LocalRepositoryView({
           Add
         </Button>
       </div>
-      <p id="local-help" className="text-xs leading-5 text-muted-foreground">
+      <p id="local-help" className="text-caption leading-5 text-muted-foreground">
         Existing checkouts stay where they are; Chef only references them.
       </p>
     </div>
@@ -231,7 +231,7 @@ export function UrlRepositoryView({
   onAdd(): void;
 }) {
   return (
-    <div className="space-y-3">
+    <div className="flex flex-col gap-3">
       <div className="flex gap-2">
         <Input
           aria-label="Git URL"
@@ -247,7 +247,7 @@ export function UrlRepositoryView({
           Add
         </Button>
       </div>
-      <p id="url-help" className="text-xs leading-5 text-muted-foreground">
+      <p id="url-help" className="text-caption leading-5 text-muted-foreground">
         {serverName !== undefined
           ? `HTTPS or SSH. ${serverName} clones it with its own Git authentication; never put a token in the URL.`
           : "HTTPS, SSH or a local path. Your usual Git authentication applies; never put a token in the URL."}
@@ -270,8 +270,8 @@ export function HostRepositoriesView({
   return (
     <div className="not-first:mt-1">
       {grouped && (
-        <h3 className="flex min-w-0 items-baseline gap-1 px-2.5 pt-2 pb-1 text-xs text-muted-foreground">
-          <span className="shrink-0 font-medium text-foreground">{hostname}</span>
+        <h3 className="flex min-w-0 items-baseline gap-1 px-2.5 pt-2 pb-1 text-caption text-muted-foreground">
+          <span className="shrink-0 weight-semibold text-foreground">{hostname}</span>
           {account !== undefined && <span className="truncate">· {account}</span>}
         </h3>
       )}
@@ -290,8 +290,8 @@ export function HostErrorView({
   onUseUrl(): void;
 }) {
   return (
-    <div className="space-y-2 px-2.5 py-2">
-      <p role="alert" className="text-sm leading-6 text-destructive">
+    <div className="flex flex-col gap-2 px-2.5 py-2">
+      <p role="alert" className="text-body leading-6 text-destructive">
         {message}
       </p>
       <div className="flex gap-2">
@@ -326,7 +326,7 @@ export function RepositoryListView({
   return (
     <>
       {empty !== undefined ? (
-        <p className="px-2.5 py-2 text-sm text-muted-foreground">{empty}</p>
+        <p className="px-2.5 py-2 text-body text-muted-foreground">{empty}</p>
       ) : (
         <ItemGroup aria-label={label}>{children}</ItemGroup>
       )}
@@ -344,7 +344,7 @@ export function RepositoryListView({
         </Button>
       )}
       {moreError && (
-        <p role="alert" className="px-2.5 py-1 text-sm text-destructive">
+        <p role="alert" className="px-2.5 py-1 text-body text-destructive">
           {moreError}
         </p>
       )}
@@ -384,7 +384,7 @@ export function RepositoryRowView({
           {name}
         </span>
         {state === "in-project" ? (
-          <span className="text-xs text-muted-foreground">In project</span>
+          <span className="text-caption text-muted-foreground">In project</span>
         ) : (
           state === "picked" && <IconCheck aria-hidden="true" className="size-4" />
         )}

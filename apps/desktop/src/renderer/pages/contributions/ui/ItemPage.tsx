@@ -2,19 +2,27 @@ import { forgeItemReference, parseForgeItemId } from "@chef/client-runtime/forge
 import { forgeItemSummary } from "@chef/client-runtime/forge-item-summaries";
 import type { ForgeItemTarget } from "@chef/domain";
 import { Option } from "effect";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { useMinuteClock } from "../../../shared/lib/relative-time";
 import { useWide } from "../lib/use-wide";
 import { listPosition } from "../model/list-position";
+import { useAiReviews } from "../model/use-ai-reviews";
 import { useForgeItem } from "../model/use-forge-item";
+import { useItemFiles } from "../model/use-item-files";
 import { ChecksTab } from "./ChecksTab";
 import { CommitsTab } from "./CommitsTab";
 import { Conversation } from "./Conversation";
 import { EditItemDialog } from "./EditItemDialog";
 import { FilesTab } from "./FilesTab";
-import { FinishReview } from "./FinishReview";
-import { ItemContext, useItem, type ItemTab } from "./item-context";
+import {
+  ItemContext,
+  useItem,
+  type ItemContextValue,
+  type ItemTab,
+  type ReviewPanel,
+  type ShownFile,
+} from "./item-context";
 import { itemNoun } from "./item-parts";
 import { ItemDetails } from "./ItemDetails";
 import {
@@ -30,6 +38,7 @@ import {
 } from "./ItemPageView";
 import { ItemTopBar } from "./ItemTopBar";
 import { MergeCard } from "./MergeCard";
+import { ReviewButton } from "./ReviewButton";
 import { StartMission } from "./StartMission";
 
 const wideFrom = 896;
@@ -80,7 +89,7 @@ function ItemTabs() {
   );
 }
 
-function ItemContent({ target, wide }: { target: ForgeItemTarget; wide: boolean }) {
+function ItemContent({ wide }: { wide: boolean }) {
   const { detail, tab } = useItem();
   const { pullRequest } = detail;
   const [filesOpened, setFilesOpened] = useState(false);
@@ -109,7 +118,7 @@ function ItemContent({ target, wide }: { target: ForgeItemTarget; wide: boolean 
       conversation={<Conversation />}
       commits={<CommitsTab pullRequest={pullRequest} />}
       checks={<ChecksTab pullRequest={pullRequest} />}
-      files={<FilesTab target={target} pullRequest={pullRequest} />}
+      files={<FilesTab pullRequest={pullRequest} />}
       filesOpened={filesOpened}
     />
   );
@@ -125,7 +134,15 @@ function ItemView({ itemId, target }: { itemId: string; target: ForgeItemTarget 
   const [tab, setTab] = useState<ItemTab>("conversation");
   const [editing, setEditing] = useState(false);
   const [announcement, setAnnouncement] = useState("");
+  const [reviewPanel, setReviewPanel] = useState<ReviewPanel | null>(null);
+  const [shown, setShown] = useState<ShownFile>();
+  const reviewCardId = useId();
+  const aiReviews = useAiReviews(target);
   const { detail } = load;
+  const needsFiles =
+    tab === "files" || aiReviews.reviews.some(({ findings }) => findings.length > 0);
+
+  const files = useItemFiles(target, needsFiles ? detail?.pullRequest?.headCommit : undefined);
   const summary = forgeItemSummary(itemId);
   const title = detail?.title ?? summary?.title ?? forgeItemReference(target);
 
@@ -135,10 +152,41 @@ function ItemView({ itemId, target }: { itemId: string; target: ForgeItemTarget 
     heading.current?.focus({ preventScroll: true });
   }, []);
 
-  const context = useMemo(
+  const context = useMemo<ItemContextValue | null>(
     () =>
-      detail ? { itemId, detail, now, tab, act, announce: setAnnouncement, openTab: setTab } : null,
-    [itemId, detail, now, tab, act],
+      detail
+        ? {
+            itemId,
+            detail,
+            now,
+            tab,
+            act,
+            refresh,
+            aiReviews,
+            files,
+            shown,
+            reviewPanel,
+            reviewCardId,
+            announce: setAnnouncement,
+            openTab: setTab,
+            openFile: (file) => {
+              setTab("files");
+              setShown({ ...file });
+            },
+            clearShown: () => setShown(undefined),
+            openReview: () => {
+              setTab("conversation");
+              requestAnimationFrame(() => {
+                const card = document.getElementById(reviewCardId);
+
+                card?.scrollIntoView({ block: "start" });
+                card?.focus({ preventScroll: true });
+              });
+            },
+            setReviewPanel,
+          }
+        : null,
+    [itemId, detail, now, tab, act, refresh, aiReviews, files, shown, reviewPanel, reviewCardId],
   );
 
   return (
@@ -176,15 +224,15 @@ function ItemView({ itemId, target }: { itemId: string; target: ForgeItemTarget 
             context && (
               <>
                 <StartMission />
-                {detail?.pullRequest && detail.state === "open" && detail.viewer.canComment && (
-                  <FinishReview pullRequest={detail.pullRequest} />
+                {detail?.pullRequest && detail.state === "open" && (
+                  <ReviewButton pullRequest={detail.pullRequest} />
                 )}
               </>
             )
           }
           tabList={context && <ItemTabs />}
         >
-          {context ? <ItemContent target={target} wide={wide} /> : undefined}
+          {context ? <ItemContent wide={wide} /> : undefined}
         </ItemMainView>
         {context && <EditItemDialog open={editing} onOpenChange={setEditing} />}
       </ItemContext.Provider>

@@ -22,6 +22,25 @@
   justify-content: center;
   width: 56px;
   padding: 0;
+  position: relative;
+}
+
+.square::after {
+  content: attr(aria-label) / "";
+  position: absolute;
+  bottom: calc(100% + 8px);
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--cotton);
+  font-size: 13px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+
+.square:is(:hover, :focus-visible)::after {
+  opacity: 1;
 }
 
 .ink {

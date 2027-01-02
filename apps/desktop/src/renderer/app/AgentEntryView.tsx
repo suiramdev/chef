@@ -135,11 +135,11 @@ export function AgentEntryView({
             />
             <span className="flex min-w-0 flex-1 flex-col">
               <span
-                className={`truncate text-sidebar-foreground ${shown && shown !== "working" ? "font-semibold" : ""}`}
+                className={`truncate text-sidebar-foreground ${shown && shown !== "working" ? "weight-semibold" : ""}`}
               >
                 {name}
               </span>
-              <span className="truncate text-xs text-muted-foreground">{title}</span>
+              <span className="truncate text-caption text-muted-foreground">{title}</span>
             </span>
             {shown && (
               <span
@@ -267,7 +267,7 @@ export function AgentsGroupView({
       </div>
       <CollapsibleContent render={<SidebarGroupContent />}>
         {empty ? (
-          <p className="py-1 pr-2 pl-2 text-xs text-sidebar-foreground/60 group-data-[collapsible=icon]:hidden">
+          <p className="py-1 pr-2 pl-2 text-caption text-sidebar-foreground/60 group-data-[collapsible=icon]:hidden">
             No agents yet.
           </p>
         ) : (

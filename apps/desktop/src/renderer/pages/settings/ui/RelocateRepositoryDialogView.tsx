@@ -10,7 +10,6 @@ import {
 } from "@chef/ui/components/dialog";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@chef/ui/components/field";
 import { Input } from "@chef/ui/components/input";
-import { Spinner } from "@chef/ui/components/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { IconFolderOpen } from "@pixilui/icons/react/folder-open";
 import { useId, type ReactNode, type Ref } from "react";
@@ -129,8 +128,7 @@ export function RelocateRepositoryFormView({
         <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" disabled={!canSave}>
-          {pending && <Spinner data-icon="inline-start" aria-hidden />}
+        <Button type="submit" disabled={!canSave} loading={pending}>
           Save location
         </Button>
       </DialogFooter>

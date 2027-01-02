@@ -7,7 +7,8 @@ import {
   exchangeSummary,
   type ExchangeItem,
 } from "@chef/client-runtime/agent-exchange";
-import { type AgentReference, type Bot, piAvatar } from "@chef/domain";
+import { ownerChangeParts } from "@chef/client-runtime/owner-change";
+import type { AgentReference, Bot } from "@chef/domain";
 import { Match } from "effect";
 import { memo, useState, type ReactNode } from "react";
 
@@ -23,12 +24,12 @@ import {
 import { MissionLinkView } from "./AgentMessageRowView";
 import { sentTime } from "./MessageActions";
 import { MissionReports } from "./MissionReports";
-import { ownerChangeParts, OwnerChangeRow } from "./OwnerChangeRow";
+import { OwnerChangeRow } from "./OwnerChangeRow";
 
 type Bots = ReadonlyArray<Pick<Bot, "id" | "avatar">>;
 
-const avatarOf = (agent: AgentReference, bots: Bots) =>
-  agent.botId === null ? piAvatar : botAvatarById(bots, agent.botId);
+const avatarOf = ({ botId }: AgentReference, bots: Bots) =>
+  botId === null ? undefined : <AgentAvatar key={botId} avatar={botAvatarById(bots, botId)} />;
 
 function AgentName({ agent, bots }: { agent: AgentReference; bots: Bots }) {
   const { botId } = agent;
@@ -123,9 +124,10 @@ export const AgentExchangeBlock = memo(
       <AgentExchangeBlockView
         open={open}
         summary={summary}
-        avatars={participants.slice(0, 3).map((agent) => (
-          <AgentAvatar key={agent.botId ?? agent.name} avatar={avatarOf(agent, bots)} />
-        ))}
+        avatars={participants
+          .filter((agent) => agent.botId !== null)
+          .slice(0, 3)
+          .map((agent) => avatarOf(agent, bots))}
         onOpenChange={setOpen}
       >
         {exchange.items.map((item) => {
@@ -136,7 +138,7 @@ export const AgentExchangeBlock = memo(
             <AgentExchangeMessageView
               key={exchangeItemId(item)}
               kind={item.kind}
-              avatar={<AgentAvatar avatar={avatarOf(sender, bots)} />}
+              avatar={avatarOf(sender, bots)}
               sender={<AgentName agent={sender} bots={bots} />}
               recipient={to === null ? undefined : <AgentName agent={to} bots={bots} />}
               sentAt={itemTime(item)}

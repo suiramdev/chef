@@ -64,7 +64,7 @@ export function MarketplaceItemLink({
       <SidebarMenuButton size="sm" isActive={active} tooltip={label} render={link}>
         {media}
         <span className="flex-1 truncate">{label}</span>
-        {update && <span className="text-xs text-muted-foreground">Update</span>}
+        {update && <span className="text-caption text-muted-foreground">Update</span>}
       </SidebarMenuButton>
     </SidebarMenuItem>
   );

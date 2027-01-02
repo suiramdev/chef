@@ -1,5 +1,5 @@
 import { type ComponentProps, useLayoutEffect, useRef } from "react"
-import { cn } from "cn"
+import { cn } from "../fluid/lib/utils"
 
 type SpeckState = "idle" | "busy" | "unread" | "attention"
 

@@ -1,5 +1,4 @@
 import { Button } from "@chef/ui/components/button";
-import { Spinner } from "@chef/ui/components/spinner";
 import { IconAdd } from "@pixilui/icons/react/add";
 import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
 import { IconCheck } from "@pixilui/icons/react/check";
@@ -75,11 +74,12 @@ export function ConnectorActionView({
   onRetry(): void;
   onConnect(): void;
 }) {
-  if (state === "off") return <span className="px-1.5 text-xs text-muted-foreground">Off</span>;
+  if (state === "off")
+    return <span className="px-1.5 text-caption text-muted-foreground">Off</span>;
 
   if (state === "connected")
     return (
-      <span className="flex h-7 items-center gap-1 px-1.5 text-xs text-muted-foreground">
+      <span className="flex h-7 items-center gap-1 px-1.5 text-caption text-muted-foreground">
         <IconCheck aria-hidden="true" className="size-4 text-gain" />
         Connected
       </span>
@@ -96,14 +96,6 @@ export function ConnectorActionView({
       >
         Finish sign-in
         <IconArrowUpRight data-icon="inline-end" aria-hidden="true" />
-      </Button>
-    );
-
-  if (state === "connecting")
-    return (
-      <Button type="button" variant="outline" size="sm" disabled aria-busy>
-        <Spinner data-icon="inline-start" aria-hidden />
-        Connecting…
       </Button>
     );
 
@@ -141,6 +133,7 @@ export function ConnectorActionView({
       variant="outline"
       size="sm"
       disabled={offline}
+      loading={state === "connecting"}
       aria-label={`Connect ${name}`}
       onClick={onConnect}
     >

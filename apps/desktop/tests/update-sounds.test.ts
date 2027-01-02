@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   activityLog,
+  newApprovals,
   receivedUpdates,
   type MissionActivity,
   type ThreadReadState,
@@ -74,4 +75,13 @@ describe("receivedUpdates", () => {
       ),
     ).toEqual([]);
   });
+});
+
+test("only a request that wasn't already waiting asks for attention", () => {
+  const waiting = [{ approvalId: "one" }];
+
+  expect(newApprovals(undefined, waiting)).toBe(false);
+  expect(newApprovals(new Set(["one"]), waiting)).toBe(false);
+  expect(newApprovals(new Set(["one"]), [])).toBe(false);
+  expect(newApprovals(new Set(["one"]), [...waiting, { approvalId: "two" }])).toBe(true);
 });

@@ -3,6 +3,7 @@ import { IconAgent } from "@pixilui/icons/react/agent";
 import { IconChat } from "@pixilui/icons/react/chat";
 import { IconCompass } from "@pixilui/icons/react/compass";
 import { IconEdit } from "@pixilui/icons/react/edit";
+import { IconInbox } from "@pixilui/icons/react/inbox";
 import { IconIssue } from "@pixilui/icons/react/issue";
 import { IconNote } from "@pixilui/icons/react/note";
 import { IconPullRequest } from "@pixilui/icons/react/pull-request";
@@ -16,6 +17,7 @@ const pageIcons = {
   mission: IconChat,
   issue: IconIssue,
   "pull-request": IconPullRequest,
+  inbox: IconInbox,
   drafts: IconNote,
   marketplace: IconStore,
   settings: IconSettings,

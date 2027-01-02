@@ -98,7 +98,7 @@ test("a model that declares no context window shows no usage", async () => {
     const composer = window.getByRole("form", { name: "Send message", exact: true });
 
     await expect(
-      window.getByRole("article", { name: "Pi message", exact: true }).last(),
+      window.getByRole("article", { name: "Agent message", exact: true }).last(),
     ).toContainText("Fixture streamed reply.", { timeout: 20_000 });
 
     await expect(composer.getByRole("button", { name: "Send message", exact: true })).toBeVisible();

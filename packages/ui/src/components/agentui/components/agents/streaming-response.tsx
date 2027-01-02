@@ -6,10 +6,10 @@ import { IconDisclosure } from "@pixilui/icons/react/disclosure";
 import { IconDislike } from "@pixilui/icons/react/dislike";
 import { IconLike } from "@pixilui/icons/react/like";
 import { IconRegenerate } from "@pixilui/icons/react/regenerate";
-import { cn } from "cn";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 
+import { cn } from "../../../fluid/lib/utils";
 import { EASE_OUT, SPRING_PRESS, SPRING_SWAP } from "../../lib/ease";
 import { AgentDisclosure } from "./agent-disclosure";
 import { type CitationItem, CitationList, CitationStack } from "./citations";

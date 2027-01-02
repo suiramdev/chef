@@ -62,7 +62,7 @@ export function HandOffOptionView({
       <AgentAvatarBadge avatar={avatar} className="size-6" />
       <span className="flex min-w-0 flex-col">
         <span className="truncate">{name}</span>
-        <span className="truncate text-xs text-muted-foreground">{title}</span>
+        <span className="truncate text-caption text-muted-foreground">{title}</span>
       </span>
     </RadioItem>
   );

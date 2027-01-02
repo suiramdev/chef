@@ -30,8 +30,8 @@ function FileCard(args: ComponentProps<typeof ContextMenu>) {
     <div className="flex flex-col items-start gap-4 p-8">
       <ContextMenu {...args}>
         <ContextMenuTrigger className="flex h-36 w-72">
-          <div className="flex size-full flex-col items-center justify-center gap-1 rounded-xl border border-dashed text-sm">
-            <span className="font-medium">Quarterly report</span>
+          <div className="flex size-full flex-col items-center justify-center gap-1 rounded-container border border-dashed text-body">
+            <span className="weight-semibold">Quarterly report</span>
             <span className="text-muted-foreground">Right-click this card</span>
           </div>
         </ContextMenuTrigger>
@@ -80,11 +80,11 @@ function FileCard(args: ComponentProps<typeof ContextMenu>) {
           </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
-      <ul aria-label="File details" className="space-y-1 text-sm text-muted-foreground">
+      <ul aria-label="File details" className="flex flex-col gap-1 text-body text-muted-foreground">
         <li>Pinned: {pinned ? "Yes" : "No"}</li>
         <li>Color label: {color}</li>
       </ul>
-      <p role="status" className="text-sm">
+      <p role="status" className="text-body">
         Last action: {lastAction}
       </p>
     </div>

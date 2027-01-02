@@ -1,5 +1,6 @@
 import { Button } from "@chef/ui/components/button";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
+import { Tooltip, TooltipContent, TooltipTrigger, WithTooltip } from "@chef/ui/components/tooltip";
 import { IconClose } from "@pixilui/icons/react/close";
 import { Activity, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 
@@ -43,63 +44,72 @@ export function PageTabView({
       data-tab
       data-dragging={dragging}
       data-drop={drop}
-      className={`relative flex max-w-56 shrink-0 items-center rounded-md ${active ? "bg-muted text-foreground" : "text-muted-foreground"}`}
+      className={`relative flex max-w-56 shrink-0 items-center rounded-control ${active ? "bg-muted text-foreground" : "text-muted-foreground"}`}
     >
-      <TabContextMenu tabs={tabs} tab={tabId} closable={tabs.length > 1} onClose={onClose}>
-        <button
-          role="tab"
-          id={`page-tab-${tabId}`}
-          aria-controls={`page-panel-${tabId}`}
-          aria-selected={active}
-          tabIndex={active ? 0 : -1}
-          type="button"
-          title={title}
-          className="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium whitespace-nowrap outline-none focus-visible:outline-2 focus-visible:outline-ring"
-          draggable={draggable}
-          aria-describedby={describedBy}
-          onDragStart={onDragStart}
-          onDragEnd={onDragEnd}
-          onClick={() => onShow(tabId)}
-          onAuxClick={(event) => {
-            if (event.button === 1 && tabs.length > 1) onClose([tabId]);
-          }}
-          onKeyDown={(event) => {
-            onReorderKeyDown(event);
+      <Tooltip>
+        <TabContextMenu tabs={tabs} tab={tabId} closable={tabs.length > 1} onClose={onClose}>
+          <TooltipTrigger
+            render={
+              <button
+                role="tab"
+                id={`page-tab-${tabId}`}
+                aria-controls={`page-panel-${tabId}`}
+                aria-selected={active}
+                tabIndex={active ? 0 : -1}
+                type="button"
+                className="flex h-7 min-w-0 items-center gap-1.5 rounded-control px-2.5 text-caption weight-semibold whitespace-nowrap focus-visible:outline-2 focus-visible:outline-ring"
+                draggable={draggable}
+                aria-describedby={describedBy}
+                onDragStart={onDragStart}
+                onDragEnd={onDragEnd}
+                onClick={() => onShow(tabId)}
+                onAuxClick={(event) => {
+                  if (event.button === 1 && tabs.length > 1) onClose([tabId]);
+                }}
+                onKeyDown={(event) => {
+                  onReorderKeyDown(event);
 
-            if (
-              event.defaultPrevented ||
-              !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)
-            )
-              return;
+                  if (
+                    event.defaultPrevented ||
+                    !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)
+                  )
+                    return;
 
-            event.preventDefault();
-            const next =
-              tabs[
-                event.key === "Home"
-                  ? 0
-                  : event.key === "End"
-                    ? tabs.length - 1
-                    : (index + (event.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length
-              ]!;
+                  event.preventDefault();
+                  const next =
+                    tabs[
+                      event.key === "Home"
+                        ? 0
+                        : event.key === "End"
+                          ? tabs.length - 1
+                          : (index + (event.key === "ArrowRight" ? 1 : tabs.length - 1)) %
+                            tabs.length
+                    ]!;
 
-            onShow(next);
-            requestAnimationFrame(() => document.getElementById(`page-tab-${next}`)?.focus());
-          }}
-        >
-          {icon}
-          <span className="truncate">{title}</span>
-        </button>
-      </TabContextMenu>
+                  onShow(next);
+                  requestAnimationFrame(() => document.getElementById(`page-tab-${next}`)?.focus());
+                }}
+              />
+            }
+          >
+            {icon}
+            <span className="truncate">{title}</span>
+          </TooltipTrigger>
+        </TabContextMenu>
+        <TooltipContent>{title}</TooltipContent>
+      </Tooltip>
       {tabs.length > 1 && (
         <div data-tab-close className="absolute inset-y-0 right-0 flex items-center">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Close tab: ${title}`}
-            onClick={() => onClose([tabId])}
-          >
-            <IconClose aria-hidden="true" />
-          </Button>
+          <WithTooltip label={`Close tab: ${title}`}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Close tab: ${title}`}
+              onClick={() => onClose([tabId])}
+            >
+              <IconClose aria-hidden="true" />
+            </Button>
+          </WithTooltip>
         </div>
       )}
     </div>

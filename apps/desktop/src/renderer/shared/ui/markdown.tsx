@@ -18,6 +18,8 @@ import {
   type UrlTransform,
 } from "streamdown";
 
+import { playSound } from "../lib/sound";
+
 export type MarkdownImageRenderer = (source: string, alt: string) => ReactNode;
 
 type MarkdownTree = { children?: MarkdownTree[]; type: string };
@@ -57,10 +59,12 @@ const plugins: PluginConfig = {
   math: createMathPlugin(),
 };
 
+const copy = { onCopy: () => playSound("copy") };
+
 const controls: ControlsConfig = {
-  code: { copy: true, download: false },
+  code: { copy, download: false },
   table: false,
-  mermaid: { copy: true, download: false, fullscreen: false, panZoom: true },
+  mermaid: { copy, download: false, fullscreen: false, panZoom: true },
   image: false,
 };
 
@@ -98,27 +102,27 @@ function MarkdownImage({ src, alt }: { src?: unknown; alt?: string }) {
 
 const markdownComponents: Components = {
   h1: ({ children }) => (
-    <h2 className="mt-6 mb-3 text-xl font-semibold tracking-tight first:mt-0">{children}</h2>
+    <h2 className="mt-6 mb-3 text-title weight-semibold first:mt-0">{children}</h2>
   ),
   h2: ({ children }) => (
-    <h3 className="mt-6 mb-3 text-lg font-semibold tracking-tight first:mt-0">{children}</h3>
+    <h3 className="mt-6 mb-3 text-subtitle weight-semibold first:mt-0">{children}</h3>
   ),
   h3: ({ children }) => (
-    <h4 className="mt-5 mb-2 text-base font-semibold first:mt-0">{children}</h4>
+    <h4 className="mt-5 mb-2 text-body weight-semibold first:mt-0">{children}</h4>
   ),
-  h4: ({ children }) => <h5 className="mt-4 mb-2 font-semibold first:mt-0">{children}</h5>,
-  h5: ({ children }) => <h6 className="mt-4 mb-2 font-semibold first:mt-0">{children}</h6>,
-  h6: ({ children }) => <h6 className="mt-4 mb-2 font-semibold first:mt-0">{children}</h6>,
+  h4: ({ children }) => <h5 className="mt-4 mb-2 weight-semibold first:mt-0">{children}</h5>,
+  h5: ({ children }) => <h6 className="mt-4 mb-2 weight-semibold first:mt-0">{children}</h6>,
+  h6: ({ children }) => <h6 className="mt-4 mb-2 weight-semibold first:mt-0">{children}</h6>,
   p: ({ children }) => <p className="my-3 first:mt-0 last:mb-0">{children}</p>,
-  strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
-  ul: ({ children }) => <ul className="my-3 list-disc space-y-1 pl-6">{children}</ul>,
+  strong: ({ children }) => <strong className="weight-semibold">{children}</strong>,
+  ul: ({ children }) => <ul className="my-3 flex list-disc flex-col gap-1">{children}</ul>,
   ol: ({ children, start }) => (
-    <ol start={start} className="my-3 list-decimal space-y-1 pl-6">
+    <ol start={start} className="my-3 flex list-decimal flex-col gap-1">
       {children}
     </ol>
   ),
   li: ({ children, className }) => (
-    <li className={className?.includes("task-list-item") ? "-ml-5 list-none" : "pl-1"}>
+    <li className={className?.includes("task-list-item") ? "ml-1 list-none" : "ml-6 pl-1"}>
       {children}
     </li>
   ),
@@ -128,7 +132,7 @@ const markdownComponents: Components = {
     </blockquote>
   ),
   inlineCode: ({ children }) => (
-    <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">{children}</code>
+    <code className="rounded bg-muted px-1 py-0.5 font-mono text-caption">{children}</code>
   ),
   a: ({ children, href }) =>
     href ? (
@@ -136,7 +140,7 @@ const markdownComponents: Components = {
         href={href}
         target="_blank"
         rel="noopener noreferrer"
-        className="font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
+        className="weight-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
       >
         {children}
       </a>
@@ -151,14 +155,14 @@ const markdownComponents: Components = {
       tabIndex={0}
       className="my-4 max-w-full overflow-x-auto focus-visible:outline-2 focus-visible:outline-ring"
     >
-      <table className="w-full border-collapse text-left text-sm">{children}</table>
+      <table className="w-full border-collapse text-left text-body">{children}</table>
     </div>
   ),
   thead: ({ children }) => <thead>{children}</thead>,
   tbody: ({ children }) => <tbody>{children}</tbody>,
   tr: ({ children }) => <tr>{children}</tr>,
   th: ({ children }) => (
-    <th className="border-b border-border px-3 py-2 font-semibold">{children}</th>
+    <th className="border-b border-border px-3 py-2 weight-semibold">{children}</th>
   ),
   td: ({ children }) => <td className="border-b border-border px-3 py-2 align-top">{children}</td>,
   hr: () => <hr className="my-6 border-border" />,

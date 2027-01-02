@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { openInstalled, openMoreLink, withDesktop } from "./desktop-fixture";
+import { openInstalled, openFooterLink, withDesktop } from "./desktop-fixture";
 
 test("Analytics comes with Chef, and turning it off keeps it off without redrawing Chef", async () => {
   test.setTimeout(150_000);
@@ -10,7 +10,7 @@ test("Analytics comes with Chef, and turning it off keeps it off without redrawi
     const panel = first.getByRole("tabpanel");
 
     await first.emulateMedia({ reducedMotion: "reduce" });
-    await openMoreLink(first, "Analytics");
+    await openFooterLink(first, "Analytics");
 
     await expect(first).toHaveURL(/#\/analytics$/);
     await expect(panel.getByText("Nothing spent yet", { exact: true })).toBeVisible();
@@ -50,8 +50,6 @@ test("Analytics comes with Chef, and turning it off keeps it off without redrawi
 
     const second = await desktop.launch();
 
-    await second.getByRole("button", { name: "More", exact: true }).click();
-
     await expect(second.getByRole("link", { name: "Settings", exact: true })).toBeVisible();
     await expect(second.getByRole("link", { name: "Analytics", exact: true })).toHaveCount(0);
 
@@ -70,7 +68,7 @@ test("Chef works in safe mode without the plug-ins that come with it", async () 
   await withDesktop(async (desktop) => {
     const window = await desktop.launch();
 
-    await openMoreLink(window, "Analytics");
+    await openFooterLink(window, "Analytics");
 
     await expect(window.getByText("Nothing spent yet", { exact: true })).toBeVisible();
 
@@ -79,7 +77,7 @@ test("Chef works in safe mode without the plug-ins that come with it", async () 
     await expect(window.getByText(/Chef is in safe mode/)).toBeVisible();
     await expect(window.getByRole("link", { name: "Analytics", exact: true })).toHaveCount(0);
 
-    await openMoreLink(window, "Settings");
+    await openFooterLink(window, "Settings");
 
     await expect(window).toHaveURL(/#\/settings\/general$/);
   });

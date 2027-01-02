@@ -52,6 +52,7 @@ export type ServerInfo = {
   readonly daemonVersion: string | null;
   readonly protocolVersion: number | null;
   readonly outdated: boolean;
+  readonly admin: boolean;
 };
 
 export type AddServerInput = {
@@ -213,6 +214,7 @@ export class Servers {
         daemonVersion: hello?.daemonVersion ?? null,
         protocolVersion: hello?.protocolVersion ?? null,
         outdated: hello !== null && daemonOutdated(hello.daemonVersion, this.options.appVersion),
+        admin: hello?.scopes.includes("admin") ?? false,
       };
     });
   }
@@ -348,6 +350,14 @@ export class Servers {
     )
       throw new ServerRequestFailed(
         `${entry.stored.name} runs a version of Chef without plug-ins. Update it.`,
+      );
+
+    if (
+      command.type === "search-messages" &&
+      connection.hello?.capabilities["message-search"] !== true
+    )
+      throw new ServerRequestFailed(
+        `${entry.stored.name} runs a version of Chef without message search. Update it.`,
       );
 
     const reply = await connection

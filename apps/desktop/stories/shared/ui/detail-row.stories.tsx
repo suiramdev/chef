@@ -8,7 +8,7 @@ const meta = {
   component: DetailRow,
   decorators: [
     (Story) => (
-      <dl className="w-80 text-sm">
+      <dl className="w-80 text-body">
         <Story />
       </dl>
     ),

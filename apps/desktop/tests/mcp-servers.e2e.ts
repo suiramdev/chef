@@ -42,7 +42,7 @@ test("Marketplace > Connectors adds a stdio server whose tool a Pi Thread calls 
     await window.emulateMedia({ reducedMotion: "reduce" });
     await desktop.resize(1440, 960);
     await window
-      .getByRole("navigation", { name: "Main", exact: true })
+      .getByRole("navigation", { name: "Shortcuts", exact: true })
       .getByRole("link", { name: "Marketplace", exact: true })
       .click();
 
@@ -183,7 +183,7 @@ test("Marketplace > Connectors adds a stdio server whose tool a Pi Thread calls 
 
     await expect(approval).toHaveCount(0);
     await expect(
-      window.getByRole("article", { name: "Pi message", exact: true }).last(),
+      window.getByRole("article", { name: "Agent message", exact: true }).last(),
     ).toContainText("Plated with MCP.", { timeout: 30_000 });
 
     await expect(

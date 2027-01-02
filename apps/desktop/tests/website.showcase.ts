@@ -119,6 +119,7 @@ async function settled(window: Page) {
         .getAnimations()
         .every(
           (animation) =>
+            !(animation.timeline instanceof DocumentTimeline) ||
             animation.playState !== "running" ||
             animation.effect?.getComputedTiming().endTime === Infinity,
         ),

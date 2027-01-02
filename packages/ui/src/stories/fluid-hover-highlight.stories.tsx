@@ -58,7 +58,7 @@ function PageList({
 const meta = {
   title: "Fluid/Hover Highlight",
   component: PageList,
-  args: { hidden: false, className: "rounded-lg" },
+  args: { hidden: false, className: "rounded-control" },
 } satisfies Meta<typeof PageList>;
 
 export default meta;

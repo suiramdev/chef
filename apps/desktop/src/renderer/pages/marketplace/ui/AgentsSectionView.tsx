@@ -8,6 +8,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconAdd } from "@pixilui/icons/react/add";
 import { IconArrowUpCircle } from "@pixilui/icons/react/arrow-up-circle";
 import { IconChat } from "@pixilui/icons/react/chat";
@@ -42,12 +43,12 @@ export function DesignerBannerView({
   return (
     <section
       aria-label={name}
-      className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-xl bg-muted px-6 py-5"
+      className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-container bg-muted px-6 py-5"
     >
       <AgentAvatarBadge avatar={avatar} mood="idle" large className="size-16" />
       <div className="min-w-56 flex-1">
-        <h2 className="text-base font-semibold">Need an agent that isn’t here?</h2>
-        <p className="text-sm text-muted-foreground">
+        <h2 className="text-title weight-semibold">Need an agent that isn’t here?</h2>
+        <p className="text-body text-muted-foreground">
           Tell {name} the job. It asks a few questions, then builds the agent for you.
         </p>
       </div>
@@ -169,18 +170,20 @@ export function AgentMenuView({
 }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`More actions for ${name}`}
-          />
-        }
-      >
-        <IconMore aria-hidden="true" />
-      </DropdownMenuTrigger>
+      <WithTooltip label={`More actions for ${name}`}>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`More actions for ${name}`}
+            />
+          }
+        >
+          <IconMore aria-hidden="true" />
+        </DropdownMenuTrigger>
+      </WithTooltip>
       <DropdownMenuContent align="end" className="w-48">
         {onUpdate && (
           <DropdownMenuItem onClick={onUpdate}>

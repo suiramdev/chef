@@ -1,6 +1,5 @@
 import { missionOwner } from "@chef/client-runtime/mission-owner";
 import {
-  defaultAgentName,
   type Mission,
   missionWatchesPullRequests,
   type Project,
@@ -64,7 +63,7 @@ export function MissionPullRequestWatch({
   const fallback = threadWatchPullRequests(view.snapshot.threadSettings);
   const choice = choiceOf(mission.watchPullRequests);
   const watching = missionWatchesPullRequests(mission, view.snapshot.threadSettings);
-  const answerer = missionOwner(mission, view.snapshot.bots)?.name ?? defaultAgentName;
+  const answerer = missionOwner(mission, view.snapshot.bots)?.name ?? null;
   const watches = view.snapshot.pullRequestWatches.filter(
     (watch) => watch.missionId === mission.id,
   );

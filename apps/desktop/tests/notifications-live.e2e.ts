@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "playwright";
 
-import { setApprovalMode, openMoreLink } from "./desktop-fixture";
+import { setApprovalMode, openFooterLink } from "./desktop-fixture";
 import { choosePi, withPiDesktop, type PiFixture } from "./pi-fixture";
 
 type RecordedNotification = { title?: string; body?: string };
@@ -103,7 +103,7 @@ test("fires a native notification when a mission needs approval and the user is 
     await enableNotifications(window);
     await startApprovalMission(window, pi);
 
-    await openMoreLink(window, "Settings");
+    await openFooterLink(window, "Settings");
 
     await expect(window).toHaveURL(/#\/settings\//);
 
@@ -161,7 +161,7 @@ test("stays silent when the opt-in is off, even when the user is elsewhere", asy
     await recordShownNotifications(desktop.application());
     await startApprovalMission(window, pi);
 
-    await openMoreLink(window, "Settings");
+    await openFooterLink(window, "Settings");
 
     await expect(window).toHaveURL(/#\/settings\//);
 

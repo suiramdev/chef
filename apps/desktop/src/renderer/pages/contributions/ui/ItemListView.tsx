@@ -41,7 +41,7 @@ export function ItemGroupView({
     <section aria-labelledby={`forge-group-${relation}`}>
       <h2
         id={`forge-group-${relation}`}
-        className="mb-1 flex items-center gap-1.5 px-3 text-xs font-medium text-muted-foreground"
+        className="mb-1 flex items-center gap-1.5 px-3 text-caption weight-semibold text-muted-foreground"
       >
         {title}
         <span className="tabular-nums">{count}</span>

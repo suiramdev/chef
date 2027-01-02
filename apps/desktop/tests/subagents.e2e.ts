@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import { missionSidebar } from "./mission-sidebar";
 import { choosePi, withPiDesktop } from "./pi-fixture";
 import { lastToolResult, lastUserText, type PiModelRequest } from "./pi-model-server";
-import { unfoldThinking } from "./thinking";
+import { openAgentWork, typingBubble, unfoldThinking } from "./thinking";
 
 const asked = (tag: string) => (request: PiModelRequest) =>
   request.kind === "conversation" && lastUserText(request).includes(tag);
@@ -62,10 +62,11 @@ test("sub-agents started in a turn show live in the chain of thought with their 
     await pi.server.waiting("shelf");
 
     const transcript = window.getByRole("log", { name: "Messages", exact: true });
-    const trace = transcript.locator('[data-slot="run-trace"]');
+    const work = await openAgentWork(window);
+    const trace = work.locator('[data-slot="run-trace"]');
 
     await expect(transcript.getByRole("region", { name: /^Started / })).toHaveCount(0);
-    await expect(trace.getByRole("status")).toHaveText(/ is working: Sub-agent$/);
+    await expect(typingBubble(transcript)).toHaveAccessibleName(/ is working: Sub-agent\./);
 
     await unfoldThinking(trace);
 
@@ -82,7 +83,7 @@ test("sub-agents started in a turn show live in the chain of thought with their 
     pi.server.release("shelf");
 
     await expect(
-      window.getByRole("article", { name: "Pi message", exact: true }).last(),
+      window.getByRole("article", { name: "Agent message", exact: true }).last(),
     ).toContainText("Both sub-agents reported back.", { timeout: 20_000 });
 
     await expect(trace.getByRole("button", { name: /^Thought for / })).toHaveAttribute(

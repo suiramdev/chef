@@ -1,7 +1,9 @@
 import type {
   AgentAccountLogin,
+  AiReview,
   DaemonSafeMode,
   InstalledPlugin,
+  ReadingGuide,
   TerminalEvent,
 } from "@chef/domain";
 import type {
@@ -40,6 +42,7 @@ type ServerInfo = {
   readonly daemonVersion: string | null;
   readonly protocolVersion: number | null;
   readonly outdated: boolean;
+  readonly admin: boolean;
 };
 
 type ServerPreview =
@@ -85,6 +88,7 @@ watchZoom();
 
 contextBridge.exposeInMainWorld("chef", {
   platform: process.platform,
+  onboarding: !process.argv.includes("--chef-no-onboarding"),
   request: (command: Command): Promise<Reply> => ipcRenderer.invoke("chef:command", command),
   requestServer: (serverId: string, command: Command): Promise<Reply> =>
     ipcRenderer.invoke("chef:server-command", serverId, command),
@@ -163,6 +167,9 @@ contextBridge.exposeInMainWorld("chef", {
 
     return () => ipcRenderer.removeListener("chef:notification-clicked", handler);
   },
+  capsLightSupported: (): Promise<boolean> => ipcRenderer.invoke("chef:caps-light-supported"),
+  setCapsLight: (mode: "blink" | "test" | "off"): void =>
+    ipcRenderer.send("chef:set-caps-light", mode),
   connectionState: (): Promise<ConnectionState> => ipcRenderer.invoke("chef:connection-state"),
   onSnapshotChange: (listener: (snapshot: Snapshot) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, snapshot: Snapshot) => listener(snapshot);
@@ -190,6 +197,20 @@ contextBridge.exposeInMainWorld("chef", {
     ipcRenderer.on("chef:agent-account-login", handler);
 
     return () => ipcRenderer.removeListener("chef:agent-account-login", handler);
+  },
+  onAiReviewChange: (listener: (review: AiReview) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, review: AiReview) => listener(review);
+
+    ipcRenderer.on("chef:ai-review-changed", handler);
+
+    return () => ipcRenderer.removeListener("chef:ai-review-changed", handler);
+  },
+  onReadingGuideChange: (listener: (guide: ReadingGuide) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, guide: ReadingGuide) => listener(guide);
+
+    ipcRenderer.on("chef:reading-guide-changed", handler);
+
+    return () => ipcRenderer.removeListener("chef:reading-guide-changed", handler);
   },
   onRemoteAccessChange: (listener: (push: RemoteAccessPush) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, push: RemoteAccessPush) => listener(push);

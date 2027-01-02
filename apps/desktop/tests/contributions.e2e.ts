@@ -8,8 +8,8 @@ import { Effect, Schema } from "effect";
 import type { Page } from "playwright";
 
 import { runEffect } from "./effect-runner";
-import { withPiDesktop } from "./pi-fixture";
-import { submit } from "./pi-model-server";
+import { createTeam, withPiDesktop } from "./pi-fixture";
+import { firstUserText, submit, type Json } from "./pi-model-server";
 
 type Desktop = Parameters<Parameters<typeof withPiDesktop>[0]>[0];
 
@@ -228,6 +228,7 @@ const repository = (extra) => ({
 const node = () => ({
   ...fixtures.pullRequestItem,
   state: state.merged ? "MERGED" : "OPEN",
+  headRefOid: state.headCommit ?? fixtures.pullRequestItem.headRefOid,
   timelineItems: {
     ...fixtures.pullRequestItem.timelineItems,
     nodes: [...fixtures.pullRequestItem.timelineItems.nodes, ...state.comments],
@@ -322,6 +323,13 @@ async function prepare(desktop: Desktop) {
       Schema.decodeUnknownSync(State)(await readFile(statePath, "utf8")).writes.map(
         (write) => write,
       ),
+    moveHead: async (headCommit: string) => {
+      const state = await readFile(statePath, "utf8").catch(
+        () => '{"writes":[],"comments":[],"merged":false,"signedOut":false}',
+      );
+
+      await writeFile(statePath, JSON.stringify({ ...JSON.parse(state), headCommit }));
+    },
     signOut: () => writeFile(statePath, JSON.stringify({ writes: [], signedOut: true })),
   };
 }
@@ -388,14 +396,24 @@ test("a pull request is found, read, commented on, reviewed on a line and merged
     );
 
     await desktop.screenshot(test.info().outputPath("contributions-pull-request.png"));
-    await window.getByRole("textbox", { name: "Comment", exact: true }).fill("Yes, both caches.");
+    const comment = window.getByRole("textbox", { name: "Comment", exact: true });
+
+    await comment.fill("docs");
+    await comment.press("ControlOrMeta+a");
+    await comment.press("ControlOrMeta+k");
+
+    await expect(comment).toHaveValue("[docs](url)");
+    await expect(window.getByRole("dialog", { name: "Command palette" })).toHaveCount(0);
+
+    await comment.fill("Yes, both caches.");
     await window.getByRole("button", { name: "Comment", exact: true }).click();
 
     await expect(
       window.getByRole("article", { name: "Comment by ada" }).getByText("Yes, both caches."),
     ).toBeVisible();
 
-    await window.getByRole("button", { name: "Review changes" }).click();
+    await window.getByRole("button", { name: "More ways to review" }).click();
+    await window.getByRole("menuitem", { name: "Review manually" }).click();
     const file = window.getByRole("region", { name: "src/cache.ts" });
 
     await expect(file.getByText("cache.clear();")).toBeVisible();
@@ -417,7 +435,7 @@ test("a pull request is found, read, commented on, reviewed on a line and merged
     await desktop.screenshot(test.info().outputPath("contributions-review.png"));
     await window.getByRole("button", { name: "Send review" }).click();
 
-    await expect(window.getByRole("button", { name: "Review changes" })).toBeVisible();
+    await expect(window.getByRole("button", { name: "AI review", exact: true })).toBeVisible();
 
     await window.getByRole("tab", { name: /Conversation/ }).click();
     await window.getByRole("button", { name: "Squash and merge" }).click();
@@ -454,6 +472,407 @@ test("a pull request is found, read, commented on, reviewed on a line and merged
 
     await expect(page.getByText("You’re signed out of github.com")).toBeVisible();
   }));
+
+async function prepareChange(forge: Awaited<ReturnType<typeof prepare>>) {
+  const cache = path.join(forge.engine, "src", "cache.ts");
+
+  git(
+    forge.engine,
+    "config",
+    `url.${forge.published}.insteadOf`,
+    `git@github.com:${repositoryName}.git`,
+  );
+
+  await mkdir(path.dirname(cache));
+  await writeFile(cache, "export const cache = new Map();\ncache.clear;\nexport default cache;\n");
+  git(forge.engine, "add", ".");
+  git(forge.engine, ...commitAs, "commit", "-m", "Add the cache");
+  git(forge.engine, "push", "origin", "main");
+  git(forge.engine, "checkout", "-b", "fix/cache");
+  await writeFile(
+    cache,
+    "export const cache = new Map();\ncache.clear();\ncache.size;\nexport default cache;\n",
+  );
+
+  git(forge.engine, ...commitAs, "commit", "-am", "Clear stale entries");
+  const headCommit = git(forge.engine, "rev-parse", "HEAD");
+
+  git(forge.engine, "push", "origin", "HEAD:refs/pull/12/head", "fix/cache");
+  git(forge.engine, "checkout", "main");
+  await forge.moveHead(headCommit);
+
+  return headCommit;
+}
+
+async function refreshItem(window: Page) {
+  await window.getByRole("button", { name: "More actions", exact: true }).click();
+  await window.getByRole("menuitem", { name: "Refresh" }).click();
+}
+
+test("an agent reviews a pull request, and each finding is published, reviewed, dismissed or fixed in a mission", () => {
+  test.setTimeout(120_000);
+
+  return run(async (desktop, pi) => {
+    const forge = await prepare(desktop);
+    const headCommit = await prepareChange(forge);
+    const finding = (severity: string, line: number, title: string) => ({
+      severity,
+      path: "src/cache.ts",
+      startLine: line,
+      endLine: line,
+      title,
+      problem: `Problem of: ${title}`,
+      suggestion: `Suggestion for: ${title}`,
+      state: "unverified",
+      rule: null,
+      evidence: null,
+      unverifiedReason: "Nothing shows what was meant.",
+      previousId: null,
+    });
+
+    pi.server.script(
+      (sent) => firstUserText(sent).startsWith("Review this change and submit your review."),
+      (_sent, step) =>
+        step === 0
+          ? {
+              chunks: [
+                { hold: "review" },
+                { tool: { name: "bash", arguments: { command: "git rev-parse HEAD" } } },
+              ],
+            }
+          : submit({
+              verdict: "findings",
+              summary: "The cache is now cleared when the module loads.",
+              findings: [
+                finding("minor", 3, "This line does nothing"),
+                {
+                  ...finding("blocker", 2, "Importing the cache empties it"),
+                  state: "confirmed",
+                  unverifiedReason: null,
+                  evidence: { command: "node --test cache.test.ts", output: "not ok 1" },
+                },
+                finding("major", 1, "The map never shrinks"),
+                finding("minor", 4, "Two exports for one value"),
+              ],
+            }),
+    );
+
+    const { window } = await pi.launch(forge.environment);
+
+    await desktop.resize(1440, 1000);
+    await createTeam(window);
+    const page = await openContributions(window, forge.engine);
+
+    await page.getByRole("link", { name: /Fix cache invalidation/ }).click();
+    await window.getByRole("button", { name: "AI review", exact: true }).click();
+    const start = window.getByRole("dialog", { name: "AI review" });
+
+    await expect(start.getByRole("combobox", { name: "Reviewer" })).toContainText("Default");
+
+    await start.getByRole("textbox", { name: "Note (optional)" }).fill("Check the disk cache.");
+    await desktop.screenshot(test.info().outputPath("ai-review-start.png"));
+    await start.getByRole("button", { name: "Start review" }).click();
+    const card = window.getByRole("article", { name: "AI review by Chef" });
+
+    await expect(card).toContainText("is reading the changes");
+    await expect(window.getByRole("button", { name: "Reviewing…" })).toBeVisible();
+
+    await pi.server.waiting("review");
+    await desktop.screenshot(test.info().outputPath("ai-review-running.png"));
+    await window.getByRole("link", { name: "Back to contributions" }).click();
+    await page.getByRole("link", { name: /Fix cache invalidation/ }).click();
+
+    await expect(card).toContainText("is reading the changes");
+
+    pi.server.release("review");
+    const findings = card.getByRole("region", { name: "AI review findings" });
+    const row = (title: string) => findings.getByRole("article", { name: title });
+
+    await expect(findings.getByRole("article")).toHaveCount(4);
+    await expect(findings.getByRole("article").first()).toContainText("node --test cache.test.ts");
+    await expect(window.getByRole("button", { name: "AI review (4)" })).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("ai-review-findings.png"));
+    await findings.getByRole("button", { name: "Select all" }).click();
+    await desktop.screenshot(test.info().outputPath("ai-review-selected.png"));
+    await findings.getByRole("button", { name: "Publish 4 on GitHub…" }).click();
+    const dialog = window.getByRole("dialog", { name: "Publish comments on GitHub" });
+
+    for (const line of [1, 3, 4])
+      await dialog.getByRole("button", { name: `Leave out src/cache.ts:${line}` }).click();
+
+    await dialog.getByRole("textbox", { name: "src/cache.ts:2" }).fill("This empties the cache.");
+    await desktop.screenshot(test.info().outputPath("ai-review-publish.png"));
+
+    expect(await forge.writes()).toEqual([]);
+
+    await dialog.getByRole("button", { name: "Publish 1 comment" }).click();
+
+    await expect(dialog).toHaveCount(0);
+    await expect(row("Blocker: Importing the cache empties it")).toContainText("Published");
+    await expect(window.getByRole("button", { name: "AI review (3)" })).toBeVisible();
+
+    await findings.getByRole("button", { name: "Show src/cache.ts:1 in Files" }).click();
+    const file = window.getByRole("region", { name: "src/cache.ts" });
+    const onLine = file.getByRole("article", { name: "Major: The map never shrinks" });
+
+    await expect(onLine).toBeFocused();
+    await expect(
+      window
+        .getByRole("navigation", { name: "Changed files" })
+        .getByRole("button", { name: /This line does nothing/ }),
+    ).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("ai-review-files.png"));
+    await onLine.getByRole("button", { name: "Comment on GitHub…" }).click();
+    const editor = onLine.getByRole("textbox", { name: "Your comment on GitHub" });
+
+    await expect(editor).toHaveValue(/^Problem of: The map never shrinks/);
+
+    await editor.fill("Should old entries leave the map?");
+    await desktop.screenshot(test.info().outputPath("ai-review-comment.png"));
+    await onLine.getByRole("button", { name: "Add to my review" }).click();
+
+    await expect(file.getByRole("article", { name: "Comment not sent yet" })).toContainText(
+      "Should old entries leave the map?",
+    );
+
+    await window.getByRole("button", { name: "Finish review (1)" }).click();
+    await window.getByRole("button", { name: "Send review" }).click();
+    await window.getByRole("button", { name: "AI review (2)" }).click();
+
+    await expect(card).toBeFocused();
+    await expect(row("Major: The map never shrinks")).toContainText("Published");
+
+    const comment = (line: number, body: string) => ({
+      endpoint: `repos/${repositoryName}/pulls/12/reviews`,
+      input: expect.objectContaining({
+        commit_id: headCommit,
+        event: "COMMENT",
+        comments: [{ path: "src/cache.ts", line, side: "RIGHT", body }],
+      }),
+    });
+
+    expect(await forge.writes()).toEqual([
+      comment(2, "This empties the cache."),
+      comment(1, "Should old entries leave the map?"),
+    ]);
+
+    const idle = row("Minor: This line does nothing");
+
+    await idle.getByRole("button", { expanded: false }).click();
+    await idle.getByRole("button", { name: "Dismiss…" }).click();
+    await idle.getByRole("textbox", { name: "Why dismiss it" }).fill("It warms the counter.");
+    await idle.getByRole("button", { name: "Dismiss", exact: true }).click();
+
+    await expect(idle).toContainText("Dismissed: It warms the counter.");
+
+    const fixed = row("Minor: Two exports for one value");
+
+    await fixed.getByRole("button", { expanded: false }).click();
+    const backToChange = () =>
+      window
+        .getByRole("tablist", { name: "Open pages", exact: true })
+        .getByRole("tab", { name: /#12 Fix cache invalidation/ })
+        .click();
+
+    await fixed.getByRole("button", { name: "Send to an agent" }).click();
+    await window.getByRole("menuitem", { name: /^Recruiter/ }).click();
+
+    await expect(window.getByRole("combobox", { name: "Message" })).toContainText(
+      "src/cache.ts:4 Two exports for one value",
+    );
+
+    await backToChange();
+    await fixed.getByRole("button", { name: "Fix in a mission" }).click();
+    const composer = window.getByRole("combobox", { name: "Prompt" });
+
+    await expect(composer).toContainText(
+      "Fix this AI review finding of #12 Fix cache invalidation",
+    );
+
+    await expect(composer).toContainText("src/cache.ts:4 Two exports for one value");
+
+    await desktop.screenshot(test.info().outputPath("ai-review-mission.png"));
+    await window.getByRole("button", { name: "Start mission", exact: true }).click();
+
+    await expect(window.getByText("Fixture streamed reply.")).toBeVisible();
+
+    await backToChange();
+
+    await expect(fixed).toContainText(/Being fixed in a mission|In a mission/);
+    await expect(findings).toContainText("0 of 4 open");
+
+    await forge.moveHead("0123456789abcdef0123456789abcdef01234567");
+    await refreshItem(window);
+
+    await expect(card.getByText("Out of date", { exact: true })).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("ai-review-out-of-date.png"));
+  });
+});
+
+test("a guide explains the changes in order, answers a question and marks what was read", () => {
+  test.setTimeout(120_000);
+
+  return run(async (desktop, pi) => {
+    const forge = await prepare(desktop);
+
+    await prepareChange(forge);
+    const written = (number: number, text: string, diagram: Json, lines: [number, number] | null) =>
+      submit({
+        outline: null,
+        section: {
+          number,
+          text,
+          diagram,
+          changes: lines ? [{ path: "src/cache.ts", startLine: lines[0], endLine: lines[1] }] : [],
+        },
+      });
+
+    const box = (id: string, label: string, change = "none") => ({
+      id,
+      label,
+      detail: null,
+      change,
+    });
+
+    pi.server.script(
+      (sent) => firstUserText(sent).startsWith("Write the reading guide of this change."),
+      (_sent, step) =>
+        [
+          submit({
+            outline: [
+              { title: "What this changes", keep: null },
+              { title: "Clearing the cache", keep: null },
+              { title: "Reading its size", keep: null },
+            ],
+            section: null,
+          }),
+          written(
+            1,
+            "The cache is now **emptied** when the module loads.",
+            {
+              type: "flow",
+              title: "What an import does",
+              nodes: [
+                box("import", "Import the cache"),
+                box("clear", "Empty it", "added"),
+                box("keep", "Keep old entries", "removed"),
+                box("use", "Use the cache"),
+              ],
+              edges: [
+                { from: "import", to: "clear", label: "Now" },
+                { from: "import", to: "keep", label: "Before" },
+                { from: "clear", to: "use", label: null },
+                { from: "keep", to: "use", label: null },
+                { from: "use", to: "import", label: "On a reload" },
+              ],
+            },
+            null,
+          ),
+          written(
+            2,
+            "`cache.clear` was never called. The parentheses fix that.",
+            {
+              type: "sequence",
+              title: "When a module imports the cache",
+              actors: ["Module", "cache.ts", "Map"],
+              messages: [
+                { from: "Module", to: "cache.ts", text: "Imports the cache", change: "none" },
+                { from: "cache.ts", to: "Map", text: "Clears every entry", change: "added" },
+                { from: "Map", to: "Map", text: "Drops its entries", change: "added" },
+              ],
+            },
+            [2, 2],
+          ),
+          {
+            chunks: [{ hold: "last-section" }],
+            ...written(
+              3,
+              "This line reads the size and does nothing with it.",
+              {
+                type: "comparison",
+                title: "What the module exports",
+                before: [{ label: "A cache with old entries", detail: null }],
+                after: [{ label: "An empty cache", detail: "Every time it loads" }],
+              },
+              [3, 3],
+            ),
+          },
+        ][step],
+    );
+
+    pi.server.script(
+      (sent) => firstUserText(sent).startsWith("Answer the user's question about this change."),
+      () => submit({ answer: "The code gives **no reason**." }),
+    );
+
+    const { window } = await pi.launch(forge.environment);
+
+    await desktop.resize(1440, 1000);
+    const page = await openContributions(window, forge.engine);
+
+    await page.getByRole("link", { name: /Fix cache invalidation/ }).click();
+    await window.getByRole("tab", { name: /^Files/ }).click();
+    await window.getByRole("button", { name: "Guide", exact: true }).click();
+    await desktop.screenshot(test.info().outputPath("guide-start.png"));
+    await window.getByRole("button", { name: "Write a guide" }).click();
+
+    await expect(window.getByText("Writing section 3 of 3…")).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("guide-writing.png"));
+    pi.server.release("last-section");
+    const steps = window.getByRole("navigation", { name: "Sections of the guide" });
+    const section = (title: string) => window.getByRole("region", { name: title });
+
+    await expect(section("3. Reading its size")).toContainText("does nothing with it");
+    await expect(window.getByRole("figure", { name: "What an import does" })).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("guide-flow.png"));
+    await window.emulateMedia({ colorScheme: "dark" });
+    await desktop.screenshot(test.info().outputPath("guide-dark.png"));
+    await window.emulateMedia({ colorScheme: "light" });
+    await steps.getByRole("button", { name: /Clearing the cache/ }).click();
+    const clearing = section("2. Clearing the cache");
+
+    await expect(clearing).toBeFocused();
+    await expect(clearing.getByText("cache.clear();")).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("guide-sequence.png"));
+    await clearing
+      .getByRole("textbox", { name: "Your question about Clearing the cache" })
+      .fill("Why clear it here?");
+
+    await window.keyboard.press("Enter");
+
+    await expect(clearing.getByText("no reason")).toBeVisible();
+
+    await clearing.getByRole("checkbox", { name: "Read Clearing the cache" }).click();
+
+    await expect(window.getByText("1 of 3 read")).toBeVisible();
+
+    await section("3. Reading its size")
+      .getByRole("checkbox", { name: "Read Reading its size" })
+      .click();
+
+    await desktop.screenshot(test.info().outputPath("guide-comparison.png"));
+    await clearing.getByRole("button", { name: "Show in All files" }).click();
+
+    await expect(window.getByRole("checkbox", { name: "Viewed src/cache.ts" })).toBeChecked();
+
+    await window.getByRole("button", { name: "Guide", exact: true }).click();
+    await desktop.resize(900, 1000);
+
+    await expect(window.getByRole("button", { name: /^Sections/ })).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("guide-narrow.png"));
+    await forge.moveHead("0123456789abcdef0123456789abcdef01234567");
+    await refreshItem(window);
+
+    await expect(window.getByRole("button", { name: "Update it" })).toBeVisible();
+  });
+});
 
 test("an issue starts a mission with the issue tagged, shows it, hands off to an agent, and its branch becomes a pull request", () =>
   run(async (desktop, pi) => {

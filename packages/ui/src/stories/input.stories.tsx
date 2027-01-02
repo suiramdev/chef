@@ -12,7 +12,7 @@ function DisplayName(args: ComponentProps<typeof Input>) {
     <div className="flex w-72 flex-col gap-2">
       <Label htmlFor={id}>Display name</Label>
       <Input {...args} id={id} value={value} onChange={(event) => setValue(event.target.value)} />
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-body text-muted-foreground">
         {value ? `Hello, ${value}` : "No name yet"}
       </p>
     </div>
@@ -100,7 +100,7 @@ function Quantity() {
         value={value}
         onChange={(event) => setValue(event.target.value)}
       />
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-body text-muted-foreground">
         {value} selected
       </p>
     </div>

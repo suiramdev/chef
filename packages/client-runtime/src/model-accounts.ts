@@ -25,7 +25,7 @@ export interface ModelRoute {
 const hour = 60 * 60_000;
 
 export function clockTime(time: number, now: number): string {
-  return new Intl.DateTimeFormat(undefined, {
+  return new Intl.DateTimeFormat("en-GB", {
     hour: "2-digit",
     minute: "2-digit",
     ...(time - now > 20 * hour ? { weekday: "short" as const } : undefined),

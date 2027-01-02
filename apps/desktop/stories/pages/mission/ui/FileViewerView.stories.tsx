@@ -26,7 +26,7 @@ const meta = {
     size: 2048,
     loading: false,
     onClose: fn(),
-    children: <p className="p-4 text-sm">Install the tools, then start the daemon.</p>,
+    children: <p className="p-4 text-body">Install the tools, then start the daemon.</p>,
   },
 } satisfies Meta<typeof FileViewerView>;
 

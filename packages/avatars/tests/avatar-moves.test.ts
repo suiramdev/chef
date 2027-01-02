@@ -3,38 +3,47 @@
 import { expect, test } from "bun:test";
 
 import { reaction } from "../src/moods";
-import { type MoveName, moves, type Pose, rest } from "../src/moves";
+import { type Move, moves, rest, worn } from "../src/moves";
+import { signatures } from "../src/signatures";
 
-const names = Object.keys(moves).filter((name): name is MoveName => name in moves);
-const joints = Object.keys(rest).filter((name): name is keyof Pose => name in rest);
-const wholeTurns: ReadonlySet<keyof Pose> = new Set(["hatSpin"]);
+const wholeTurns: ReadonlySet<string> = new Set(["turn", "orbit"]);
 
-const poseAt = (name: MoveName, time: number): Pose => ({ ...rest, ...moves[name].at(time) });
+const everyMove: ReadonlyArray<readonly [string, Move]> = [
+  ...Object.entries(moves),
+  ...Object.entries(signatures).map(([name, move]) => [`${name} signature`, move] as const),
+];
 
-for (const name of names.filter((item) => moves[item].loops))
+const jointsAt = (move: Move, time: number): ReadonlyArray<readonly [string, number]> =>
+  Object.entries({ ...rest, ...move.at(time), ...worn, ...move.wear?.(time) });
+
+const restJoints: ReadonlyArray<readonly [string, number]> = Object.entries({ ...rest, ...worn });
+
+function expectSame(
+  one: ReadonlyArray<readonly [string, number]>,
+  other: ReadonlyArray<readonly [string, number]>,
+) {
+  const values = new Map(other);
+
+  for (const [joint, value] of one) {
+    const gap = Math.abs(value - values.get(joint)!);
+    const turns = gap / (Math.PI * 2);
+
+    expect(wholeTurns.has(joint) ? Math.abs(turns - Math.round(turns)) : gap, joint).toBeLessThan(
+      0.02,
+    );
+  }
+}
+
+for (const [name, move] of everyMove.filter(([, item]) => item.loops))
   test(`${name} ends where it starts, so the loop has no jump`, () => {
-    const start = poseAt(name, 0);
-    const end = poseAt(name, moves[name].length);
-
-    for (const joint of joints) {
-      const gap = Math.abs(end[joint] - start[joint]);
-      const jump = wholeTurns.has(joint) ? Math.abs(gap - Math.round(gap)) : gap;
-
-      expect(jump, joint).toBeLessThan(0.02);
-    }
+    expectSame(jointsAt(move, 0), jointsAt(move, move.length));
   });
 
-for (const name of names.filter((item) => !moves[item].loops && item !== "fail"))
+for (const [name, move] of everyMove.filter(([item, { loops }]) => !loops && item !== "fail"))
   test(`${name} brings the avatar back to rest`, () => {
-    const end = poseAt(name, moves[name].length);
+    expectSame(jointsAt(move, move.length), restJoints);
 
-    for (const joint of joints) {
-      const gap = Math.abs(end[joint] - rest[joint]);
-
-      expect(wholeTurns.has(joint) ? gap % 1 : gap, joint).toBeLessThan(0.02);
-    }
-
-    expect(moves[name].eyes?.(moves[name].length) ?? "own").toBe("own");
+    expect(move.eyes?.(move.length) ?? "own").toBe("own");
   });
 
 test("an agent celebrates only after working, and nods only when it starts", () => {

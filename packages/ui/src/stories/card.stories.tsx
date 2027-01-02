@@ -12,6 +12,7 @@ import {
   CardMedia,
   CardTitle,
 } from "@chef/ui/components/card";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconAiBrain } from "@pixilui/icons/react/ai-brain";
 import { IconBrowse } from "@pixilui/icons/react/browse";
 import { IconDeploy } from "@pixilui/icons/react/deploy";
@@ -38,24 +39,26 @@ const meta = {
         <CardTitle>Weekly report</CardTitle>
         <CardDescription>Summary of activity for the week of September 14.</CardDescription>
         <CardAction>
-          <Button variant="ghost" size="icon-sm" aria-label="More options">
-            <IconMore />
-          </Button>
+          <WithTooltip label="More options">
+            <Button variant="ghost" size="icon-sm" aria-label="More options">
+              <IconMore />
+            </Button>
+          </WithTooltip>
         </CardAction>
       </CardHeader>
       <CardContent>
         <dl className="grid grid-cols-3 gap-4">
           <div>
             <dt className="text-muted-foreground">Missions</dt>
-            <dd className="text-lg font-medium">24</dd>
+            <dd className="text-title weight-semibold">24</dd>
           </div>
           <div>
             <dt className="text-muted-foreground">Completed</dt>
-            <dd className="text-lg font-medium">18</dd>
+            <dd className="text-title weight-semibold">18</dd>
           </div>
           <div>
             <dt className="text-muted-foreground">Overdue</dt>
-            <dd className="text-lg font-medium">2</dd>
+            <dd className="text-title weight-semibold">2</dd>
           </div>
         </dl>
       </CardContent>
@@ -140,7 +143,7 @@ function MissionPicker() {
           </CardHeader>
         </Card>
       </CardGroup>
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-body text-muted-foreground">
         {selected ? `Selected ${selected}` : "Nothing selected"}
       </p>
     </div>
@@ -166,15 +169,18 @@ export const Group: Story = {
 function DismissibleDemo() {
   const [open, setOpen] = useState(true);
 
-  return open ? (
-    <Card border="outlined" dismissible onDismiss={() => setOpen(false)} className="w-80">
-      <CardHeader>
-        <CardTitle>Update available</CardTitle>
-        <CardDescription>Restart Chef to install version 2.4.</CardDescription>
-      </CardHeader>
-    </Card>
-  ) : (
-    <p role="status">Dismissed</p>
+  return (
+    <>
+      <p role="status">{open ? "" : "Dismissed"}</p>
+      {open && (
+        <Card border="outlined" dismissible onDismiss={() => setOpen(false)} className="w-80">
+          <CardHeader>
+            <CardTitle>Update available</CardTitle>
+            <CardDescription>Restart Chef to install version 2.4.</CardDescription>
+          </CardHeader>
+        </Card>
+      )}
+    </>
   );
 }
 

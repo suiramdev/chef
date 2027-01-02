@@ -47,7 +47,10 @@ export const Available: Story = {
 export const Downloading: Story = {
   args: { step: "downloading", progress: "Downloading Chef 1.9.0, 40%." },
   play: async ({ canvas }) => {
-    await expect(canvas.getByRole("button", { name: "Downloading" })).toBeDisabled();
+    const download = canvas.getByRole("button", { name: "Download" });
+
+    await expect(download).toBeDisabled();
+    await expect(download).toHaveAttribute("aria-busy", "true");
   },
 };
 

@@ -108,12 +108,15 @@ function EditorMenubar(args: ComponentProps<typeof Menubar>) {
           </MenubarContent>
         </MenubarMenu>
       </Menubar>
-      <ul aria-label="Editor settings" className="space-y-1 text-sm text-muted-foreground">
+      <ul
+        aria-label="Editor settings"
+        className="flex flex-col gap-1 text-body text-muted-foreground"
+      >
         <li>Word wrap: {wordWrap ? "On" : "Off"}</li>
         <li>Line numbers: {lineNumbers ? "On" : "Off"}</li>
         <li>Zoom: {zoom}%</li>
       </ul>
-      <p role="status" className="text-sm">
+      <p role="status" className="text-body">
         Last action: {lastAction}
       </p>
     </div>

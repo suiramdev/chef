@@ -5,7 +5,7 @@ import { useId, useState } from "react";
 
 import { useUnarchiveMission } from "../features/archive-mission";
 import { DeleteMissionDialog } from "../features/delete-mission";
-import { busyMissionIds, type DesktopView, useDesktopState } from "../shared/api";
+import { busyMissionIds, type DesktopView, useDesktopState, listedServers } from "../shared/api";
 import { MissionBadges, useHasMissionBadges, useHasPluginMenuItems } from "../shared/plugins";
 import {
   ArchivedMissionContextMenuItems,
@@ -13,7 +13,7 @@ import {
 } from "../widgets/mission-actions";
 import { ArchivedMissionItemView, ArchivedMissionsView } from "./ArchivedMissionsView";
 import { PruneAllArchived } from "./PruneAllArchived";
-import { InServer, listedServers } from "./ServerScope";
+import { InServer } from "./ServerScope";
 import { useSidebarSelection } from "./sidebar-selection";
 import { SelectionMenuItems } from "./SidebarSelection";
 

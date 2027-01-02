@@ -46,6 +46,7 @@ function QuestionOptions({
   answers,
   disabled,
   firstRef,
+  numbered,
   onAnswer,
 }: {
   id: string;
@@ -53,6 +54,7 @@ function QuestionOptions({
   answers: ReadonlyArray<string>;
   disabled: boolean;
   firstRef(element: HTMLElement | null): void;
+  numbered: boolean;
   onAnswer(answers: string[]): void;
 }) {
   if (question.options.length === 0) return null;
@@ -67,6 +69,7 @@ function QuestionOptions({
       checked={answers.includes(option.label)}
       disabled={disabled}
       controlRef={position === 0 ? firstRef : undefined}
+      shortcut={numbered && position < 9 ? String(position + 1) : undefined}
       onCheckedChange={(checked) =>
         onAnswer(
           checked
@@ -95,6 +98,7 @@ type ApprovalRequestProps = {
   missionId: string | null;
   threadId: string;
   approval: ApprovalAsk;
+  bare?: boolean;
 };
 
 export function ApprovalRequest(props: ApprovalRequestProps) {
@@ -106,13 +110,14 @@ export function ApprovalRequest(props: ApprovalRequestProps) {
       threadId={props.threadId}
       approvalId={approvalId}
       request={credentials}
+      bare={props.bare}
     />
   ) : (
     <ActionRequest {...props} />
   );
 }
 
-function ActionRequest({ missionId, threadId, approval }: ApprovalRequestProps) {
+function ActionRequest({ missionId, threadId, approval, bare = false }: ApprovalRequestProps) {
   const [answers, setAnswers] = useState<Record<string, string[]>>({});
   const [pending, setPending] = useState<"deny" | "once" | "always">();
   const [error, setError] = useState<string>();
@@ -216,7 +221,7 @@ function ActionRequest({ missionId, threadId, approval }: ApprovalRequestProps) 
       description={
         questions.length
           ? undefined
-          : (toolInput?.description ?? (known ? approval.toolName : "Tool call"))
+          : (toolInput?.description ?? (bare ? undefined : known ? approval.toolName : "Tool call"))
       }
       reason={questions.length ? undefined : approval.reason}
       task={delegation?.task}
@@ -224,6 +229,7 @@ function ActionRequest({ missionId, threadId, approval }: ApprovalRequestProps) 
       input={approval.input}
       alwaysLabel={alwaysAllow?.label}
       answering={questions.length > 0}
+      bare={bare}
       pending={pending}
       error={error}
       onAllow={() => void respond("allow")}
@@ -234,6 +240,7 @@ function ActionRequest({ missionId, threadId, approval }: ApprovalRequestProps) 
         <ApprovalQuestionView
           key={`${index}:${question.question}`}
           question={question.question}
+          titled={bare && questions.length === 1}
           errorId={error ? errorId : undefined}
           busy={busy}
           otherAnswer={(answers[question.question] ?? [])
@@ -254,6 +261,7 @@ function ActionRequest({ missionId, threadId, approval }: ApprovalRequestProps) 
             question={question}
             answers={answers[question.question] ?? []}
             disabled={busy}
+            numbered={bare && questions.length === 1}
             firstRef={(element) => {
               if (question.options.length > 0) fields.current[index] = element;
             }}

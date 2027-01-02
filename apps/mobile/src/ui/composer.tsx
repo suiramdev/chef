@@ -1,6 +1,6 @@
 import type { MentionData } from "@chef/client-runtime/mentions";
 import type { Mission } from "@chef/domain";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { AccessibilityInfo } from "react-native";
 
 import type { Attachments } from "../model/attachments";
@@ -8,6 +8,7 @@ import type { EnvironmentView } from "../model/environments";
 import { environments } from "../model/environments";
 import {
   attachedId,
+  emptyPrompt,
   fileMention,
   type MentionQuery,
   type Prompt,
@@ -18,7 +19,7 @@ import { allows } from "../model/use-environments";
 import { ComposerEditor } from "./composer-editor";
 import { AttachSheetView, ComposerView } from "./composer-view";
 import { MentionPicker } from "./mention-picker";
-import { toastError } from "./toast";
+import { toast, toastError } from "./toast";
 
 const uuid = () => globalThis.crypto.randomUUID();
 
@@ -30,6 +31,7 @@ export function Composer({
   onPrompt,
   attachments,
   placeholder,
+  suggestion = null,
   model,
   onModel,
   context,
@@ -37,6 +39,7 @@ export function Composer({
   onStop,
   stopping = false,
   onSend,
+  onSendAway,
   sending = false,
   disabled = false,
   tall = false,
@@ -50,6 +53,7 @@ export function Composer({
   readonly onPrompt: (prompt: Prompt) => void;
   readonly attachments: Attachments;
   readonly placeholder: string;
+  readonly suggestion?: string | null;
   readonly model: string;
   readonly onModel?: () => void;
   readonly context?: string | null;
@@ -57,6 +61,7 @@ export function Composer({
   readonly onStop?: () => void;
   readonly stopping?: boolean;
   readonly onSend: () => void;
+  readonly onSendAway: (prompt: Prompt, original: Prompt) => Promise<void>;
   readonly sending?: boolean;
   readonly disabled?: boolean;
   readonly tall?: boolean;
@@ -73,6 +78,10 @@ export function Composer({
   const [rephrased, setRephrased] = useState<{ before: Prompt; after: Prompt } | null>(null);
   const picker = useRef<(() => Promise<void>) | null>(null);
   const activeRephrase = useRef<string | null>(null);
+  const settledText = useRef<string | null>(null);
+  const sendsRephrased = useRef(false);
+  const continueAway = useRef<(() => void) | null>(null);
+  const [sendRephrased, setSendRephrased] = useState(false);
   const rephrasing = wave === "working";
   const written = prompt.text.trim() !== "";
   const open = tall || focused || prompt.text !== "" || attachments.items.length > 0;
@@ -83,6 +92,13 @@ export function Composer({
     account !== undefined &&
     environment?.snapshot?.rephraseSettings.enabled === true &&
     allows(environment, "operate");
+
+  const automatic = canRephrase && environment.snapshot?.rephraseSettings.automatic === true;
+  const suggested = prompt.text === "" && !disabled && !sending ? suggestion : null;
+
+  useEffect(() => {
+    if (suggested) AccessibilityInfo.announceForAccessibility(`Suggested message: ${suggested}`);
+  }, [suggested]);
 
   const insert = (mention: MentionData) => setInserts((current) => [...current, mention]);
 
@@ -119,18 +135,28 @@ export function Composer({
     return () => clearTimeout(timer);
   }, [wave]);
 
+  useEffect(
+    () => () => {
+      if (!activeRephrase.current || !sendsRephrased.current) return;
+      activeRephrase.current = null;
+      continueAway.current?.();
+    },
+    [],
+  );
+
   const stopRephrasing = () => {
     const rephraseId = activeRephrase.current;
 
     if (!environment || !rephraseId) return;
     activeRephrase.current = null;
+    settledText.current = prompt.text;
     setWave("idle");
     void environments
       .call(environment.key, { type: "cancel-rephrase", rephraseId }, "rephrase-cancelled")
       .catch(() => undefined);
   };
 
-  const rephrase = async () => {
+  const rephrase = async (send = false) => {
     if (!environment || !account || activeRephrase.current) return;
 
     if (attachments.uploading) {
@@ -142,11 +168,12 @@ export function Composer({
     const rephraseId = uuid();
     const before = prompt;
     activeRephrase.current = rephraseId;
+    sendsRephrased.current = send;
     setWave("working");
     AccessibilityInfo.announceForAccessibility("Rephrasing your prompt");
 
-    try {
-      const reply = await environments.call(
+    const rewriting = environments
+      .call(
         environment.key,
         {
           type: "rephrase-prompt",
@@ -157,32 +184,64 @@ export function Composer({
         },
         "prompt-rephrased",
         90_000,
-      );
-
-      if (activeRephrase.current !== rephraseId) return;
-      const after: Prompt = {
+      )
+      .then((reply): Prompt => ({
         text: reply.prompt,
         mentions: reply.mentions.flatMap(({ start, end, source }) => {
           const target = before.mentions[source]?.target;
 
           return target ? [{ start, end, target }] : [];
         }),
-      };
+      }));
+
+    continueAway.current = () => {
+      onPrompt(emptyPrompt);
+      toast("Rephrasing your message, then sending it");
+
+      void rewriting.catch(() => before).then((written) => onSendAway(written, before));
+    };
+
+    try {
+      const after = await rewriting;
+
+      if (activeRephrase.current !== rephraseId) return;
 
       onPrompt(after);
+      settledText.current = after.text;
       setRephrased({ before, after });
       setWave("landed");
+      setSendRephrased(send);
       AccessibilityInfo.announceForAccessibility("Prompt rephrased");
     } catch (cause) {
       if (activeRephrase.current !== rephraseId) return;
+      settledText.current = before.text;
       setWave("idle");
-      toastError(messageOf(cause));
+      toastError(
+        send
+          ? `${messageOf(cause)} Or send your message again to send it as you wrote it.`
+          : messageOf(cause),
+      );
     } finally {
       if (activeRephrase.current === rephraseId) activeRephrase.current = null;
     }
   };
 
   const canSend = written && !disabled && !attachments.uploading && !rephrasing;
+
+  const send = () => {
+    if (automatic && prompt.text !== settledText.current) void rephrase(true);
+    else onSend();
+  };
+
+  const sendNow = useEffectEvent(() => {
+    if (canSend) onSend();
+  });
+
+  useEffect(() => {
+    if (!sendRephrased) return;
+    setSendRephrased(false);
+    sendNow();
+  }, [sendRephrased]);
 
   return (
     <ComposerView
@@ -234,13 +293,14 @@ export function Composer({
       onUndo={
         undoable
           ? () => {
+              settledText.current = undoable.text;
               onPrompt(undoable);
               setRephrased(null);
             }
           : undefined
       }
       onStop={onStop}
-      onSend={onSend}
+      onSend={send}
     >
       <ComposerEditor
         prompt={prompt}
@@ -249,6 +309,7 @@ export function Composer({
         attachments={attachments.items}
         snapshot={environment?.snapshot ?? null}
         placeholder={placeholder}
+        suggestion={suggested}
         open={open}
         disabled={disabled}
         autoFocus={autoFocus}

@@ -225,7 +225,7 @@ export function MissionDetailsView({
 }: {
   readonly open: boolean;
   readonly title: string;
-  readonly owner: string;
+  readonly owner?: string;
   readonly model: string;
   readonly number?: number;
   readonly parent?: string;
@@ -243,12 +243,14 @@ export function MissionDetailsView({
   return (
     <Sheet open={open} title={title} onClose={onClose}>
       <Group>
-        <Row
-          title="Owner"
-          value={owner}
-          trail={onOwner ? "forward" : undefined}
-          onPress={onOwner}
-        />
+        {owner === undefined ? null : (
+          <Row
+            title="Owner"
+            value={owner}
+            trail={onOwner ? "forward" : undefined}
+            onPress={onOwner}
+          />
+        )}
         <Row title="Model" value={model} />
         {number === undefined ? null : <Row title="Mission" value={`M-${number}`} />}
         {parent === undefined ? null : <Row title="Started from" value={parent} />}

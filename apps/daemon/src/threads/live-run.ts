@@ -9,7 +9,13 @@ import type {
 
 import type { CredentialVault } from "../agents/credentials";
 import type { LiveSessions } from "../agents/live-sessions";
-import type { AgentManager, AgentMessages, AgentMissions, AgentRules } from "../agents/request";
+import type {
+  AgentManager,
+  AgentMessages,
+  AgentMissions,
+  AgentRuleProposals,
+  AgentRules,
+} from "../agents/request";
 import type { runEngineTurn } from "../agents/run";
 import { EngineConnectionLost, type EngineSession } from "../engines/engine";
 import type { Generate } from "../generation/generation";
@@ -25,6 +31,7 @@ export interface LiveRun extends ApprovalRun<LiveRun> {
   parent?: LiveRun;
   children: Map<string, LiveRun>;
   status: ThreadStatus;
+  readonly startedAt: string;
   readonly threadId: string;
   readonly kind?: ChildRunKind;
   // SAFETY: a read-only run never gets a command or a file edit; its children inherit it.
@@ -32,6 +39,9 @@ export interface LiveRun extends ApprovalRun<LiveRun> {
   readonly delegator?: LiveRun;
   // SAFETY: the agent answering in the run; a root run without one answers as Pi.
   readonly agent?: AgentReference;
+  silent?: boolean;
+  continues?: boolean;
+  proposedRule?: string;
   steering?: { session: EngineSession; projector: EventProjector; autoEffort?: AutoEffortMonitor };
 }
 
@@ -59,6 +69,8 @@ export interface RunHost {
   missions(run: LiveRun): AgentMissions;
   messages(run: LiveRun): AgentMessages | undefined;
   rules(run: LiveRun, botId: string): AgentRules;
+  ruleProposals(run: LiveRun, botId: string): AgentRuleProposals;
+  recordRuleProposal(run: MissionRun): Promise<void>;
   learn(run: LiveRun, input: Omit<AgentChangesInput, "runId">): Promise<boolean>;
   closing(): boolean;
   emit(run: LiveRun, events: readonly EventBody[]): Promise<void>;

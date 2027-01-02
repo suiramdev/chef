@@ -21,6 +21,7 @@ import { SurfaceProvider, useSurface } from "../fluid/lib/surface-context"
 import { cn } from "../fluid/lib/utils"
 import { Button } from "./button"
 import { Input } from "./input"
+import { ScrollArea } from "./scroll-area"
 import { Separator } from "./separator"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "./sheet"
 import { Tooltip, TooltipContent, TooltipTrigger } from "./tooltip"
@@ -440,17 +441,21 @@ function SidebarSeparator({ className, ...props }: React.ComponentProps<typeof S
   )
 }
 
-function SidebarContent({ className, ...props }: React.ComponentProps<"div">) {
+function SidebarContent({ className, children, ...props }: React.ComponentProps<"div">) {
   return (
-    <div
+    <ScrollArea
+      fade
+      focusRing="inset"
       data-slot="sidebar-content"
       data-sidebar="content"
       className={cn(
-        "no-scrollbar flex min-h-0 flex-1 flex-col gap-0 overflow-auto group-data-[collapsible=icon]:overflow-hidden",
+        "min-h-0 w-full flex-1 group-data-[collapsible=icon]:*:data-[slot=scroll-area-viewport]:overflow-hidden!",
         className,
       )}
       {...props}
-    />
+    >
+      <div className="flex w-full min-w-0 flex-col">{children}</div>
+    </ScrollArea>
   )
 }
 

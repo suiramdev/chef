@@ -23,7 +23,7 @@ export function NoPluginSettingsView({
           : `The plug-in “${pluginId}” is off, or it has no settings.`
       }
     >
-      <Button variant="outline" nativeButton={false} render={pluginsLink}>
+      <Button variant="outline" nativeButton={false} className="self-start" render={pluginsLink}>
         Open plug-ins
       </Button>
     </SettingsPage>
@@ -32,7 +32,7 @@ export function NoPluginSettingsView({
 
 export function StoppedPluginSection({ title, pluginName }: { title: string; pluginName: string }) {
   return (
-    <p className="text-sm text-muted-foreground">
+    <p className="text-body text-muted-foreground">
       {title} stopped working. The error is on {pluginName}’s row in Marketplace › Plug-ins.
     </p>
   );

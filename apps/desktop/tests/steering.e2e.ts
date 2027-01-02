@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { type PiFixture, withPiDesktop } from "./pi-fixture";
 import { lastUserText, messageText, steps } from "./pi-model-server";
+import { openAgentWork, typingBubble } from "./thinking";
 
 function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
@@ -121,7 +122,7 @@ test("A message sent while the agent works steers its running turn, with no queu
   });
 });
 
-test("steering a working agent closes the thinking it interrupts, new thinking stays open under the guidance and under each message the agent sends, and the agent goes on in the same session", async () => {
+test("steering a working agent closes the thinking it interrupts, each stretch of thinking gets its own entry in the sidebar, and only the bubbles stay in the chat, and the agent goes on in the same session", async () => {
   test.setTimeout(120_000);
   await withPiDesktop(async (desktop, pi) => {
     pi.server.script(
@@ -156,7 +157,8 @@ test("steering a working agent closes the thinking it interrupts, new thinking s
     const chat = window.getByRole("form", { name: "Send message", exact: true });
     const message = chat.getByLabel("Message", { exact: true });
     const log = window.getByRole("log", { name: "Messages", exact: true });
-    const traces = log.locator('[data-slot="run-trace"]');
+    const work = await openAgentWork(window);
+    const traces = work.locator('[data-slot="run-trace"]');
     const before = await traces.count();
     const line = (index: number, name: RegExp | string) =>
       traces.nth(before + index).getByRole("button", { name, exact: true });
@@ -164,8 +166,8 @@ test("steering a working agent closes the thinking it interrupts, new thinking s
     await message.fill("Install the dependencies fixture:steer-cot");
     await message.press("Enter");
     await pi.server.waiting("mid");
-    await line(0, "Thinking").click();
 
+    await expect(line(0, "Thinking")).toHaveAttribute("aria-expanded", "true");
     await expect(traces.last()).toContainText("Installing with npm.");
 
     await message.fill("Use pnpm instead");
@@ -176,14 +178,13 @@ test("steering a working agent closes the thinking it interrupts, new thinking s
     ).toContainText("Use pnpm instead");
 
     await expect(line(0, /^Thought for /)).toHaveAttribute("aria-expanded", "true");
-    await expect(line(1, "Thinking")).toHaveAttribute("aria-expanded", "true");
-    await expect(traces.last().getByRole("status")).toBeVisible();
+    await expect(typingBubble(log)).toBeVisible();
 
     await desktop.screenshot(test.info().outputPath("steered-live.png"));
     pi.server.release("mid");
 
     await expect(
-      window.getByRole("article", { name: "Pi message", exact: true }).last(),
+      window.getByRole("article", { name: "Agent message", exact: true }).last(),
     ).toContainText("Switched to pnpm.", { timeout: 30_000 });
 
     await expect.poll(() => completedRuns(window, missionId), { timeout: 20_000 }).toBe(2);
@@ -192,21 +193,23 @@ test("steering a working agent closes the thinking it interrupts, new thinking s
     for (const index of [0, 1, 2])
       await expect(line(index, /^Thought for /)).toHaveAttribute("aria-expanded", "true");
 
-    const rows = log.locator(":scope > article");
-    const said = async () => (await rows.allTextContents()).slice(-4);
+    await expect(traces.nth(before)).toContainText(
+      /Plan the install\.[^]*echo planned[^]*Installing with npm\./,
+    );
 
-    await expect
-      .poll(said)
-      .toEqual([
-        expect.stringMatching(/Plan the install\.[^]*echo planned[^]*Installing with npm\./),
-        expect.stringContaining("Use pnpm instead"),
-        expect.stringMatching(/echo npm[^]*Switching to pnpm now\./),
-        expect.stringMatching(/echo pnpm[^]*Switched to pnpm\./),
-      ]);
+    await expect(traces.nth(before + 1)).toContainText("echo npm");
+    await expect(traces.nth(before + 2)).toContainText("echo pnpm");
+    await expect(log).not.toContainText("Plan the install.");
 
-    await line(0, /^Thought for /).click();
+    const said = await log.locator(":scope > article").allTextContents();
 
-    await expect(rows.nth((await rows.count()) - 4)).not.toContainText("Plan the install.");
+    expect(said.slice(-4)).toEqual([
+      expect.stringContaining("Install the dependencies"),
+      expect.stringContaining("Use pnpm instead"),
+      expect.stringContaining("Switching to pnpm now."),
+      expect.stringContaining("Switched to pnpm."),
+    ]);
+
     await expect(log.getByText(/Steered into/)).toHaveCount(0);
 
     const resumed = after.requests[0]!;

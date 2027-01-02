@@ -1,20 +1,31 @@
 export interface Pose {
   hop: number;
   tilt: number;
-  size: number;
   stretch: number;
   lean: number;
   swell: number;
-  hatLift: number;
-  hatSpin: number;
+  lift: number;
   gazeX: number;
   gazeY: number;
   blink: number;
 }
 
-export type Eyes = "own" | "big" | "tight" | "happy" | "closed" | "crossed";
+export type Eyes = "own" | "big" | "tight" | "happy" | "closed" | "crossed" | "narrow";
 
 export type Sign = "dots" | "badge" | "snore";
+
+export interface Worn {
+  x: number;
+  y: number;
+  turn: number;
+  width: number;
+  height: number;
+  flex: number;
+  shown: number;
+  orbit: number;
+}
+
+export type Puffs = readonly [left: number, middle: number, right: number];
 
 export interface Move {
   readonly length: number;
@@ -22,21 +33,32 @@ export interface Move {
   readonly sign?: Sign;
   readonly runsOnCuff?: boolean;
   readonly eyes?: (time: number) => Eyes;
+  readonly wear?: (time: number) => Partial<Worn>;
+  readonly puffs?: (time: number) => Puffs;
   readonly at: (time: number) => Partial<Pose>;
 }
 
 export const rest: Readonly<Pose> = {
   hop: 0,
   tilt: 0,
-  size: 1,
   stretch: 0,
   lean: 0,
   swell: 0,
-  hatLift: 0,
-  hatSpin: 0,
+  lift: 0,
   gazeX: 0,
   gazeY: 0,
   blink: 0,
+};
+
+export const worn: Readonly<Worn> = {
+  x: 0,
+  y: 0,
+  turn: 0,
+  width: 1,
+  height: 1,
+  flex: 0,
+  shown: 1,
+  orbit: 0,
 };
 
 export const smooth = (progress: number): number => progress * progress * (3 - 2 * progress);
@@ -46,12 +68,12 @@ export const wave = (time: number, period: number, offset = 0): number =>
 
 const bounce = (time: number, period: number) => Math.abs(Math.sin((time / period) * Math.PI));
 
-const bump = (time: number, from: number, to: number) =>
+export const bump = (time: number, from: number, to: number) =>
   time > from && time < to ? Math.sin((Math.PI * (time - from)) / (to - from)) : 0;
 
 type Key = readonly [time: number, value: number];
 
-function keys(time: number, ...frames: readonly [Key, ...Key[]]): number {
+export function keys(time: number, ...frames: readonly [Key, ...Key[]]): number {
   let [from] = frames;
 
   for (const to of frames) {
@@ -69,7 +91,7 @@ function keys(time: number, ...frames: readonly [Key, ...Key[]]): number {
 const blinks = (time: number, ...moments: number[]) =>
   Math.max(...moments.map((moment) => 1 - Math.min(1, Math.abs(time - moment) / 0.09)));
 
-const during =
+export const during =
   (from: number, to: number, eyes: Eyes) =>
   (time: number): Eyes =>
     time > from && time < to ? eyes : "own";
@@ -80,7 +102,7 @@ const loop = (length: number, move: Omit<Move, "length" | "loops">): Move => ({
   loops: true,
 });
 
-const once = (length: number, move: Omit<Move, "length" | "loops">): Move => ({
+export const once = (length: number, move: Omit<Move, "length" | "loops">): Move => ({
   ...move,
   length,
   loops: false,
@@ -149,7 +171,7 @@ const library = {
         hop: 7 * jump,
         tilt: -5,
         stretch: 0.12 * jump - 0.14 * bump(t, 0, 0.14),
-        hatLift: 13 + 8 * jump,
+        lift: 13 + 8 * jump,
         gazeY: 1,
         blink: blinks(t, 2.2),
       };
@@ -165,7 +187,7 @@ const library = {
     at: (t) => {
       const lift = keys(t, [0.05, 0], [0.35, 1], [1, 1], [1.4, 0]);
 
-      return { tilt: -5 * lift, hatLift: 15 * lift, stretch: 0.05 * lift };
+      return { tilt: -5 * lift, lift: 15 * lift, stretch: 0.05 * lift };
     },
   }),
   nod: once(1.1, {
@@ -182,7 +204,7 @@ const library = {
 
       return {
         hop: 15 * jump,
-        hatLift: 23 * jump,
+        lift: 23 * jump,
         tilt: t < 0.85 ? 12 * wave(Math.max(0, t - 0.22), 0.63) : 0,
         stretch: 0.16 * jump - 0.24 * bump(t, 0, 0.24) - 0.2 * bump(t, 0.85, 1.1),
       };
@@ -209,7 +231,7 @@ const library = {
 
       return {
         hop: 9 * jump,
-        hatLift: 6 * jump,
+        lift: 6 * jump,
         tilt: keys(t, [0, 0], [0.3, -3], [2, -3], [2.35, 0]),
         stretch: 0.15 * jump - 0.12 * bump(t, 0.55, 0.8),
         gazeX: keys(t, [0.4, 0], [0.6, 4], [1.9, 4], [2.2, 0]),
@@ -218,40 +240,17 @@ const library = {
       };
     },
   }),
-  flip: once(1.6, {
-    eyes: during(1.05, 1.5, "happy"),
+  dress: once(1, {
     at: (t) => ({
-      stretch: keys(
-        t,
-        [0, 0],
-        [0.2, -0.14],
-        [0.34, 0.08],
-        [0.6, 0],
-        [0.98, 0],
-        [1.08, -0.14],
-        [1.4, 0],
-      ),
-      hatLift: keys(t, [0.2, 0], [0.6, 26], [1, 0]),
-      hatSpin: keys(t, [0.2, 0], [0.98, 1]),
-      gazeY: keys(t, [0.2, 0], [0.45, 5], [0.8, 5], [1, 0]),
+      stretch: keys(t, [0, 0], [0.12, 0.05], [0.3, 0], [0.4, -0.13], [0.58, 0.04], [0.8, 0]),
+      gazeY: keys(t, [0, 0], [0.12, 5], [0.3, 5], [0.45, 0]),
+      blink: blinks(t, 0.7),
     }),
-  }),
-  arrive: once(1.4, {
-    at: (t) => ({
-      size: keys(t, [0, 0.01], [0.3, 1.08], [0.45, 1]),
-      hatLift: keys(t, [0.3, 30], [0.85, 0]),
-      stretch: keys(
-        t,
-        [0, 0.2],
-        [0.3, 0.1],
-        [0.46, -0.1],
-        [0.64, 0],
-        [0.84, 0],
-        [0.94, -0.16],
-        [1.25, 0],
-      ),
-      gazeY: keys(t, [0.35, 0], [0.5, 5], [0.8, 5], [0.95, 0]),
-      blink: blinks(t, 1.15),
+    wear: (t) => ({
+      y: keys(t, [0, -20], [0.32, 0]),
+      width: keys(t, [0, 0.4], [0.2, 1], [0.32, 1], [0.42, 1.12], [0.62, 1]),
+      height: keys(t, [0, 0.4], [0.2, 1], [0.32, 1], [0.42, 0.88], [0.62, 1]),
+      shown: keys(t, [0, 0], [0.12, 1]),
     }),
   }),
 } satisfies Record<string, Move>;

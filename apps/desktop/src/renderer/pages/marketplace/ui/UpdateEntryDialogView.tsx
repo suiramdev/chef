@@ -110,10 +110,10 @@ export function InstructionsComparison({
         ] as const
       ).map(([label, text]) => (
         <section key={label} aria-label={label} className="min-w-0">
-          <h3 className="mb-1 text-xs font-medium text-muted-foreground">{label}</h3>
+          <h3 className="mb-1 text-caption weight-semibold text-muted-foreground">{label}</h3>
           <p
             tabIndex={0}
-            className="h-40 overflow-y-auto rounded-md border bg-muted/50 p-2 text-xs whitespace-pre-wrap focus-visible:outline-2 focus-visible:outline-ring"
+            className="h-40 overflow-y-auto rounded-control border bg-muted/50 p-2 text-caption whitespace-pre-wrap focus-visible:outline-2 focus-visible:outline-ring"
           >
             {text}
           </p>

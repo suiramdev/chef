@@ -78,7 +78,6 @@ export const Replying: Story = {
             placeholder="Write a reply"
             body="Good catch, fixed."
             sendLabel="Reply"
-            busyLabel="Sending…"
             onBodyChange={fn()}
             onSend={fn()}
             onCancel={fn()}

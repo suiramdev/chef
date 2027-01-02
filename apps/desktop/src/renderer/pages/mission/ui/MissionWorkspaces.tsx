@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { desktop, RequestError, useDesktopState, userMessage } from "../../../shared/api";
+import { writeClipboard } from "../../../shared/lib/clipboard";
 import { useMissionPullRequests } from "../model/use-mission-pull-requests";
 import { refreshMissionWorkspaces } from "../model/workspace-refresh";
 import {
@@ -125,7 +126,7 @@ function WorkspacePath({ path }: { path: string }) {
   const { server } = useDesktopState();
   const folder = desktop.folderLabel();
   const copy = () =>
-    void navigator.clipboard.writeText(path).then(
+    void writeClipboard(path).then(
       () => toast.success("Path copied."),
       () => toast.error("Couldn't copy the path."),
     );

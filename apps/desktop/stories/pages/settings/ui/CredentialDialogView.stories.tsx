@@ -5,6 +5,7 @@ import {
   CredentialDialogView,
   CredentialForm,
   EveryAgentIcon,
+  NoAgentIcon,
 } from "../../../../src/renderer/pages/settings/ui/CredentialDialogView";
 import { AgentAvatar } from "../../../../src/renderer/shared/ui/agent-avatar";
 
@@ -30,13 +31,17 @@ const meta = {
         places={["here", "studio"]}
         placeName={(place) => (place === "here" ? "This Mac" : "Studio")}
         place="here"
-        holders={["all", "dev"]}
-        holderName={(holder) => (holder === "all" ? "Every agent" : "Dev")}
+        holders={["all", "none", "dev"]}
+        holderName={(holder) =>
+          holder === "all" ? "Every agent" : holder === "none" ? "No agent" : "Dev"
+        }
         holderIcon={(holder) =>
           holder === "all" ? (
             <EveryAgentIcon />
+          ) : holder === "none" ? (
+            <NoAgentIcon />
           ) : (
-            <AgentAvatar avatar="triangle-ff8a00-round" className="size-5 shrink-0" />
+            <AgentAvatar avatar="toque-fba634-crown" className="size-5 shrink-0" />
           )
         }
         chosenHolders={["dev"]}

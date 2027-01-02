@@ -7,6 +7,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { choosePi, createTeam, withPiDesktop } from "./pi-fixture";
 import { steps } from "./pi-model-server";
+import { openAgentWork, peekedThoughts, typingBubble } from "./thinking";
 
 function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
@@ -35,27 +36,7 @@ async function commitRepository(repository: string, files: Record<string, string
   git("-c", "user.name=Chef", "-c", "user.email=chef@example.com", "commit", "-m", "Initial");
 }
 
-async function textStart(locator: Locator): Promise<number> {
-  return locator.evaluate((node) => {
-    const range = document.createRange();
-
-    range.selectNodeContents(node);
-
-    return range.getClientRects()[0]?.left ?? Number.NaN;
-  });
-}
-
-async function expectLinedUp(trace: Locator, bubble: Locator) {
-  const label = trace.getByText(/^Thought for /);
-  const text = bubble.locator('[data-slot="message-content"] p').first();
-
-  await expect(label).toBeVisible();
-  await expect(text).toBeVisible();
-
-  expect(Math.abs((await textStart(label)) - (await textStart(text)))).toBeLessThanOrEqual(1);
-}
-
-test("an agent types in a bubble while it thinks: opened, the bubble writes the thought out and folds tool calls into one line, and the message lands under them, lined up with their text", async () => {
+test("the chat shows only bubbles while an agent works: hovering over the typing bubble, or over an answer's thoughts button, peeks at the thinking, and the sidebar keeps every step", async () => {
   test.setTimeout(180_000);
   await withPiDesktop(
     async (desktop, pi) => {
@@ -119,11 +100,11 @@ test("an agent types in a bubble while it thinks: opened, the bubble writes the 
 
       const piLog = window.getByRole("log", { name: "Messages", exact: true });
       const piReply = piLog.locator('article[data-from="assistant"]').last();
-      const piTrace = piLog.locator('[data-slot="run-trace"]');
 
       await expect(piReply).toContainText("Pi checked.", { timeout: 30_000 });
 
-      await expectLinedUp(piTrace, piReply);
+      await expect(piLog.getByText(/^Thought for /)).toHaveCount(0);
+
       await desktop.screenshot(test.info().outputPath("chain-of-thought-bubble.png"));
 
       const lead = project.snapshot.bots.find((bot) => bot.name === "Lead");
@@ -152,47 +133,64 @@ test("an agent types in a bubble while it thinks: opened, the bubble writes the 
       }, started.missionId);
 
       const log = window.getByRole("log", { name: "Messages", exact: true });
-      const trace = log.locator('[data-slot="run-trace"]');
+      const typing = typingBubble(log);
+      const peek = peekedThoughts(window);
 
       await pi.server.waiting("cot");
 
-      const thinking = trace.getByRole("button", { name: "Thinking", exact: true });
-
-      await expect(thinking).toHaveAttribute("aria-expanded", "false");
-      await expect(thinking).toContainText(/\d+s/);
-      await expect(trace.getByRole("status")).toHaveText("Lead is working: Thinking");
-      await expect(log).not.toContainText("Tell the user what is stocked.");
+      await expect(typing).toHaveAccessibleName("Lead is working: Thinking. Show thoughts");
+      await expect(log).not.toContainText("Thinking");
+      await expect(log.locator('[data-slot="message-bubble"]')).toHaveCount(2);
 
       await desktop.screenshot(test.info().outputPath("chain-of-thought-live.png"));
 
-      await thinking.focus();
+      await typing.hover();
+
+      await expect(peek).toContainText("Tell the user what is stocked.");
+      await expect(peek).toContainText(/Thinking\s*\d+s/);
+
+      await window.mouse.move(0, 0);
+
+      await expect(peek).toHaveCount(0);
+
+      await typing.focus();
       await window.keyboard.press("Enter");
 
-      await expect(thinking).toHaveAttribute("aria-expanded", "true");
-      await expect(
-        trace.getByText("Tell the user what is stocked.", { exact: true }),
-      ).toBeVisible();
+      await expect(peek).toContainText("Tell the user what is stocked.");
 
-      await expect(trace.getByRole("status")).toBeVisible();
+      await desktop.screenshot(test.info().outputPath("chain-of-thought-peek.png"));
+      await window.keyboard.press("Escape");
+
+      await expect(peek).toHaveCount(0);
 
       pi.server.release("cot");
 
-      const worked = trace.getByRole("button", { name: /^Thought for / });
-
-      await expect(worked).toBeVisible({ timeout: 30_000 });
-      await expect(worked).toHaveAttribute("aria-expanded", "true");
-      await expect(trace).toHaveCount(1);
-      await expect(trace.getByRole("status")).toHaveCount(0);
-
       const entries = log.locator(":scope > article");
 
-      await expect(entries).toHaveCount(2);
+      await expect(entries).toHaveCount(2, { timeout: 30_000 });
       await expect(entries.nth(0)).toHaveAttribute("data-from", "user");
-      await expect(entries.nth(1)).toContainText(
-        /Check the shelf list first\.[^]*Tell the user what is stocked\.[^]*The shelf is stocked\./,
+      await expect(entries.nth(1)).toContainText("The shelf is stocked.");
+      await expect(typing).toHaveCount(0);
+      await expect(log).not.toContainText("Tell the user what is stocked.");
+
+      await entries.nth(1).hover();
+      await entries.nth(1).getByRole("button", { name: "Show thoughts", exact: true }).hover();
+
+      await expect(peek).toContainText(
+        /Thought for [^]*Check the shelf list first\.[^]*Tell the user what is stocked\./,
       );
 
-      await expectLinedUp(trace, entries.nth(1));
+      await window.mouse.move(0, 0);
+
+      await expect(peek).toHaveCount(0);
+
+      const work = await openAgentWork(window);
+      const trace = work.locator('[data-slot="run-trace"]');
+      const worked = trace.getByRole("button", { name: /^Thought for / });
+
+      await expect(worked).toHaveAttribute("aria-expanded", "false");
+
+      await worked.click();
 
       const rows = trace.locator('[data-slot="agent-trace-step"]');
       const row = (index: number) => rows.nth(index).getByRole("button").first();
@@ -225,22 +223,10 @@ test("an agent types in a bubble while it thinks: opened, the bubble writes the 
 
       await expect(read.locator('[data-slot="agent-trace-step-summary"]')).toHaveText(shelf);
 
-      const transcript = window.getByRole("region", {
-        name: "Conversation transcript",
-        exact: true,
-      });
-
       for (const opened of [effort, read, command, tool, message]) {
         await opened.click();
 
         await expect(opened).toHaveAttribute("aria-expanded", "true");
-        await expect
-          .poll(() =>
-            transcript.evaluate(
-              (element) => element.scrollHeight - element.scrollTop - element.clientHeight,
-            ),
-          )
-          .toBeLessThan(2);
       }
 
       for (const opened of [effort, read, command, tool, message]) {

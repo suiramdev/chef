@@ -1,7 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect } from "storybook/test";
 
-import { DitherHero } from "../../../../src/renderer/pages/home/ui/DitherHero";
 import {
   HomePageView,
   NotFoundPageView,
@@ -10,6 +9,7 @@ import {
   NewMissionComposerView,
   ProjectSelectView,
 } from "../../../../src/renderer/pages/home/ui/NewMissionComposerView";
+import { DitherHero } from "../../../../src/renderer/widgets/dither-hero/ui/DitherHero";
 
 const meta = {
   title: "Home/Home page",

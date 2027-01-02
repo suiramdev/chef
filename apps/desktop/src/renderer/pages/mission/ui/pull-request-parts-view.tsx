@@ -67,7 +67,7 @@ export function ChecksListView({
   children: ReactNode;
 }) {
   return (
-    <ul aria-label={`Checks for ${reference}`} className="divide-y rounded-lg border">
+    <ul aria-label={`Checks for ${reference}`} className="divide-y rounded-control border">
       {children}
     </ul>
   );
@@ -83,7 +83,7 @@ export function CheckRowView({
   url: string | null;
 }) {
   return (
-    <li className="flex min-w-0 items-center gap-2.5 px-3 py-2 text-sm">
+    <li className="flex min-w-0 items-center gap-2.5 px-3 py-2 text-body">
       <CheckStateIcon state={state} />
       <span className="min-w-0 flex-1 truncate">
         {url ? (
@@ -99,7 +99,7 @@ export function CheckRowView({
           name
         )}
       </span>
-      <span className="shrink-0 text-xs text-muted-foreground">{checkStateLabels[state]}</span>
+      <span className="shrink-0 text-caption text-muted-foreground">{checkStateLabels[state]}</span>
     </li>
   );
 }
@@ -113,12 +113,12 @@ export function WorkspaceStatusMessageView({
 }) {
   if (failed)
     return (
-      <p role="alert" className="text-sm text-destructive">
+      <p role="alert" className="text-body text-destructive">
         {children}
       </p>
     );
 
-  return <p className="text-sm text-muted-foreground">{children}</p>;
+  return <p className="text-body text-muted-foreground">{children}</p>;
 }
 
 export function CreatePullRequestView({
@@ -142,7 +142,6 @@ export function CreatePullRequestView({
     <TitleDescriptionForm
       label={`Create ${request}`}
       submitLabel={`Create ${request}`}
-      busyLabel={`Creating ${request}…`}
       initialTitle={defaultTitle}
       note={`Creating publishes this branch's current commits to ${head} with your Git credentials, then opens a ${request} into ${base} with ${cli}.`}
       onCancel={onCancel}

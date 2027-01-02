@@ -1,4 +1,4 @@
-import type { PatchLine } from "@chef/client-runtime/patch-lines";
+import type { PatchLine } from "@chef/domain/patch-lines";
 import { structuredPatch } from "diff";
 
 const kinds: Readonly<Record<string, PatchLine["kind"]>> = {

@@ -36,7 +36,7 @@ export function AvatarOptionView({
       accessibilityLabel={label}
       accessibilityState={{ checked: chosen }}
       onPress={onPick}
-      style={[styles.shape, chosen && styles.chosen]}
+      style={[styles.option, chosen && styles.chosen]}
     >
       {children}
     </Pressable>
@@ -73,17 +73,15 @@ export function ColorOptionView({
 export function AvatarSheetView({
   open,
   avatar,
-  shapes,
   colors,
-  eyes,
+  accessories,
   onRandom,
   onClose,
 }: {
   readonly open: boolean;
   readonly avatar: ReactNode;
-  readonly shapes: ReactNode;
   readonly colors: ReactNode;
-  readonly eyes: ReactNode;
+  readonly accessories: ReactNode;
   readonly onRandom: () => void;
   readonly onClose: () => void;
 }) {
@@ -100,12 +98,10 @@ export function AvatarSheetView({
         {avatar}
         <Button label="Random" icon="shuffle" size="sm" tone="secondary" onPress={onRandom} />
       </View>
-      <SectionHeader title="Shape" />
-      <View style={styles.shapes}>{shapes}</View>
       <SectionHeader title="Color" />
       <View style={styles.colors}>{colors}</View>
-      <SectionHeader title="Eyes" />
-      <View style={styles.shapes}>{eyes}</View>
+      <SectionHeader title="Accessory" />
+      <View style={styles.options}>{accessories}</View>
     </Sheet>
   );
 }
@@ -240,8 +236,8 @@ const useStyles = themed((colors) =>
     preview: { alignItems: "center", gap: 10, paddingTop: 4, paddingBottom: 14 },
     form: { paddingHorizontal: 16, gap: 16, paddingBottom: 18 },
     gap: { height: 12 },
-    shapes: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: 16 },
-    shape: {
+    options: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: 16 },
+    option: {
       width: "22.7%",
       height: 64,
       borderRadius: 14,

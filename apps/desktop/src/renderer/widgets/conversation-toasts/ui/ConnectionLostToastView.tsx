@@ -1,6 +1,6 @@
 import { Button } from "@chef/ui/components/button";
 import { ComposerToast } from "@chef/ui/components/composer";
-import { Spinner } from "@chef/ui/components/spinner";
+import { Speck } from "@chef/ui/components/speck";
 import { IconWarning } from "@pixilui/icons/react/warning";
 
 export function ConnectionLostToastView({
@@ -21,7 +21,7 @@ export function ConnectionLostToastView({
   if (resuming)
     return (
       <ComposerToast
-        icon={<Spinner role={undefined} aria-label={undefined} />}
+        icon={<Speck state="busy" className="size-4" />}
         title="Reconnecting to the model provider…"
       />
     );
@@ -31,17 +31,18 @@ export function ConnectionLostToastView({
       icon={<IconWarning />}
       title="The connection to the model provider was lost"
       action={
-        <Button type="button" size="sm" disabled={disabled || sending} onClick={onContinue}>
-          {sending && <Spinner data-icon="inline-start" aria-hidden />}
+        <Button type="button" size="sm" loading={sending} disabled={disabled} onClick={onContinue}>
           Continue
         </Button>
       }
     >
       {message && (
-        <p className="line-clamp-3 pl-6 text-xs break-words text-muted-foreground">{message}</p>
+        <p className="line-clamp-3 pl-6 text-caption break-words text-muted-foreground">
+          {message}
+        </p>
       )}
       {error && (
-        <p role="alert" className="pl-6 text-xs text-destructive">
+        <p role="alert" className="pl-6 text-caption text-destructive">
           {error}
         </p>
       )}

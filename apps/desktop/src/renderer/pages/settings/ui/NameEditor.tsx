@@ -1,6 +1,5 @@
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
-import { Spinner } from "@chef/ui/components/spinner";
 import { type RefObject, useId, useState } from "react";
 
 import { userMessage } from "../../../shared/api";
@@ -80,18 +79,18 @@ export function NameEditor({
             }
           }}
         />
-        <Button type="submit" disabled={pending}>
-          {pending && <Spinner data-icon="inline-start" aria-hidden />}Save
+        <Button type="submit" loading={pending}>
+          Save
         </Button>
         <Button type="button" variant="ghost" disabled={pending} onClick={onClose}>
           Cancel
         </Button>
       </div>
-      <p id={hintId} className="mt-1.5 text-xs text-muted-foreground">
+      <p id={hintId} className="mt-1.5 text-caption text-muted-foreground">
         {hint} Enter saves, Esc cancels.
       </p>
       {error && (
-        <p role="alert" className="mt-1.5 text-xs text-destructive">
+        <p role="alert" className="mt-1.5 text-caption text-destructive">
           {error}
         </p>
       )}

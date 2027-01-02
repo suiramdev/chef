@@ -1,25 +1,22 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useRef, type ReactNode } from "react";
-import { expect, fn, userEvent, waitFor } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
-import { AgentAvatar } from "../../../../src/renderer/shared/ui/agent-avatar";
-import { AgentNameView } from "../../../../src/renderer/widgets/chat-transcript/ui/AgentTracesView";
 import {
-  AuthorInitialView,
   ChatTranscriptView,
   ChefNoticeView,
   EmptyTranscriptView,
   ErrorNoticeView,
   ExtensionNoticeView,
-  InterfaceView,
-  InterlocutorDividerView,
   NoAnswerTextView,
   ResponseIssueView,
   RestoringView,
-  StatusMessageView,
   WithdrawnInterfaceView,
 } from "../../../../src/renderer/widgets/chat-transcript/ui/ChatTranscriptView";
+import { MessageActions } from "../../../../src/renderer/widgets/chat-transcript/ui/MessageActions";
 import { Message } from "../../../../src/renderer/widgets/chat-transcript/ui/thread-transcript";
+
+const chooseModel = fn();
 
 function Transcript({ busy, children }: { busy: boolean; children: ReactNode }) {
   const viewport = useRef<HTMLElement | null>(null);
@@ -46,28 +43,11 @@ const meta = {
     busy: false,
     children: (
       <>
-        <Message
-          from="user"
-          label="Ada"
-          author={{ name: "Ada", avatar: <AuthorInitialView name="Ada" /> }}
-        >
-          <p className="text-sm">Keep the sidebar where it was.</p>
+        <Message from="user" label="Ada">
+          <p className="text-body">Keep the sidebar where it was.</p>
         </Message>
         <Message from="assistant" label="Chef">
-          <p className="text-sm">The sidebar keeps its scroll position now.</p>
-        </Message>
-        <InterlocutorDividerView name="Dev">
-          <AgentNameView name="Dev" avatar="triangle-ff8a00-round" />
-        </InterlocutorDividerView>
-        <Message
-          from="assistant"
-          label="Dev"
-          author={{
-            name: "Dev",
-            avatar: <AgentAvatar avatar="triangle-ff8a00-round" className="size-5.5" />,
-          }}
-        >
-          <p className="text-sm">The tests pass.</p>
+          <p className="text-body">The sidebar keeps its scroll position now.</p>
         </Message>
       </>
     ),
@@ -84,8 +64,101 @@ export const Conversation: Story = {
       "aria-busy",
       "false",
     );
+  },
+};
 
-    await expect(canvas.getByRole("separator", { name: "Now talking with Dev" })).toBeVisible();
+const sentAt = "2026-07-14T09:30:00.000Z";
+
+export const ConsecutiveMessages: Story = {
+  args: {
+    children: (
+      <>
+        <Message
+          from="user"
+          label="You"
+          actions={
+            <MessageActions
+              text="Keep the sidebar where it was."
+              createdAt={sentAt}
+              align="end"
+              onReply={fn()}
+              rewind={{ role: "user", disabledReason: null, onRewind: async () => true }}
+            />
+          }
+        >
+          <p className="text-body">Keep the sidebar where it was.</p>
+        </Message>
+        <Message
+          from="user"
+          label="You"
+          actions={<MessageActions text="Thanks" createdAt={sentAt} align="end" onReply={fn()} />}
+        >
+          <p className="text-body">Thanks</p>
+        </Message>
+        <Message
+          from="assistant"
+          label="Chef"
+          actions={
+            <MessageActions
+              text="Done."
+              createdAt={sentAt}
+              align="start"
+              onReply={fn()}
+              fork={{ disabledReason: null, onFork: async () => {} }}
+            />
+          }
+        >
+          <p className="text-body">Done.</p>
+        </Message>
+        <Message
+          from="assistant"
+          label="Chef"
+          actions={
+            <MessageActions
+              text="The sidebar keeps its scroll position now."
+              createdAt={sentAt}
+              align="start"
+              onReply={fn()}
+              fork={{ disabledReason: null, onFork: async () => {} }}
+            />
+          }
+        >
+          <p className="text-body">
+            The sidebar keeps its scroll position now. It saves the position when you leave a
+            mission, and restores it before the list is painted, so nothing jumps when you come
+            back.
+          </p>
+        </Message>
+        <Message
+          from="assistant"
+          label="Chef"
+          actions={
+            <MessageActions
+              text="The tests pass."
+              createdAt={sentAt}
+              align="start"
+              onReply={fn()}
+              fork={{ disabledReason: null, onFork: async () => {} }}
+            />
+          }
+        >
+          <p className="text-body">The tests pass, and the change is ready for review.</p>
+        </Message>
+      </>
+    ),
+  },
+  play: async ({ canvas }) => {
+    const [answer] = canvas.getAllByRole("article", { name: "Chef message" });
+
+    if (!answer) throw new Error("Expected an answer");
+    const reply = within(answer).getByRole("button", { name: "Reply" });
+
+    reply.focus();
+    await waitFor(() =>
+      expect(within(answer).getByRole("toolbar", { name: "Message actions" })).toHaveStyle({
+        opacity: "1",
+      }),
+    );
   },
 };
 
@@ -96,14 +169,6 @@ export const Empty: Story = {
   play: async ({ canvas }) => {
     await expect(canvas.getByRole("heading", { name: "No messages yet" })).toBeVisible();
   },
-};
-
-export const Preparing: Story = {
-  args: { busy: true, children: <StatusMessageView text="Creating the worktree…" preparing /> },
-};
-
-export const Status: Story = {
-  args: { children: <StatusMessageView text="You stopped the response." preparing={false} /> },
 };
 
 export const NoAnswer: Story = {
@@ -117,22 +182,8 @@ export const NoAnswer: Story = {
   },
 };
 
-export const Interface: Story = {
-  args: {
-    children: (
-      <>
-        <InterfaceView title="Test results" continued={false} expandable>
-          <p className="h-160 text-sm">Two suites ran.</p>
-        </InterfaceView>
-        <WithdrawnInterfaceView title="Release plan" />
-      </>
-    ),
-  },
-  play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByRole("button", { name: "Expand" }));
-    await expect(canvas.getByRole("button", { name: "Collapse" })).toBeVisible();
-    await expect(canvas.getByText("“Release plan” couldn't be shown.")).toBeInTheDocument();
-  },
+export const WithdrawnInterface: Story = {
+  args: { children: <WithdrawnInterfaceView title="Release plan" /> },
 };
 
 export const Notices: Story = {
@@ -165,6 +216,25 @@ export const ResponseFailed: Story = {
     await userEvent.click(canvas.getByText("Error details"));
     await expect(canvas.getByText("The model is overloaded.")).toBeVisible();
     await expect(canvas.queryByRole("button", { name: "Retry thread" })).not.toBeInTheDocument();
+  },
+};
+
+export const StoppedByAPlanLimit: Story = {
+  args: {
+    children: (
+      <ResponseIssueView
+        issue="failed"
+        explained
+        message="Claude reached its weekly limit. Resets Mon 18:00."
+        onChooseModel={chooseModel}
+      />
+    ),
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(/^Claude reached its weekly limit/)).toBeVisible();
+    await expect(canvas.queryByText("Error details")).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("button", { name: "Choose another model" }));
+    await expect(chooseModel).toHaveBeenCalledOnce();
   },
 };
 

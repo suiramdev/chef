@@ -1,4 +1,4 @@
-import { startPrompt } from "@chef/client-runtime/forge-item-prompts";
+import { startPrompt, type ItemPrompt } from "@chef/client-runtime/forge-item-prompts";
 import { botAvailableIn } from "@chef/domain";
 import { useNavigate } from "@tanstack/react-router";
 
@@ -10,7 +10,7 @@ import { useItem } from "./item-context";
 import { itemNoun } from "./item-parts";
 import { AgentOptionView, HandOffView, NoAgentView, StartMissionView } from "./StartMissionView";
 
-function HandOff() {
+export function AgentChoices({ prompt }: { prompt(): ItemPrompt }) {
   const { detail } = useItem();
   const { view } = useDesktopState();
   const navigate = useNavigate();
@@ -22,7 +22,7 @@ function HandOff() {
   if (agents.length === 0) return <NoAgentView />;
 
   function handOff(agentId: string) {
-    const { text, mentions } = startPrompt(detail);
+    const { text, mentions } = prompt();
 
     void navigate({
       to: "/agents/$agentId",
@@ -32,7 +32,7 @@ function HandOff() {
   }
 
   return (
-    <HandOffView noun={itemNoun(detail)}>
+    <>
       {agents.map((agent) => (
         <AgentOptionView
           key={agent.id}
@@ -42,7 +42,7 @@ function HandOff() {
           onSelect={() => handOff(agent.id)}
         />
       ))}
-    </HandOffView>
+    </>
   );
 }
 
@@ -62,7 +62,11 @@ export function StartMission() {
       primary={detail.kind === "issue"}
       missionId={latest?.mission.id}
       onStart={start ? () => start(startPrompt(detail)) : undefined}
-      handOff={<HandOff />}
+      handOff={
+        <HandOffView noun={itemNoun(detail)}>
+          <AgentChoices prompt={() => startPrompt(detail)} />
+        </HandOffView>
+      }
     />
   );
 }

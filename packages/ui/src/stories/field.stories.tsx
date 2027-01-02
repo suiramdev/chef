@@ -93,7 +93,7 @@ function ProfileForm({ orientation }: { orientation: Orientation }) {
           </Field>
         </FieldGroup>
       </FieldSet>
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-body text-muted-foreground">
         {name || "Anonymous"} (@{username}), {publicProfile ? "public" : "private"}
       </p>
     </div>

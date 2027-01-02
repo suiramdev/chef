@@ -11,6 +11,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { missionSidebar, openMissionTool } from "./mission-sidebar";
 import { createTeam, withPiDesktop } from "./pi-fixture";
 import { lastUserText } from "./pi-model-server";
+import { openAgentWork } from "./thinking";
 
 function git(repository: string, ...args: string[]) {
   return execFileSync("git", ["-C", repository, ...args], {
@@ -211,7 +212,9 @@ test("with Watch pull requests on, a failing check wakes the mission's owner, sh
       }, started.missionId);
 
       const transcript = window.getByRole("log", { name: "Messages", exact: true });
-      const wakeUp = transcript.getByRole("region", { name: "Pull request changed", exact: true });
+      const changed = { name: "Pull request changed", exact: true };
+      const work = await openAgentWork(window);
+      const wakeUp = work.getByRole("region", changed);
 
       await expect(wakeUp).toContainText("CI failed on #7: test. Dev is on it.", {
         timeout: 30_000,
@@ -220,6 +223,8 @@ test("with Watch pull requests on, a failing check wakes the mission's owner, sh
       await expect(
         window.getByRole("article", { name: "Dev message", exact: true }).last(),
       ).toContainText("Fixing the failing test.", { timeout: 30_000 });
+
+      await expect(transcript.getByRole("region", changed)).toHaveCount(0);
 
       await wakeUp.getByRole("button").click();
 

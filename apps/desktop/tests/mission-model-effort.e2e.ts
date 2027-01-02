@@ -61,7 +61,7 @@ test("a mission an agent starts with create_mission on another model and effort 
       await form.getByRole("button", { name: "Start mission", exact: true }).click();
 
       await expect(
-        window.getByRole("article", { name: "Pi message", exact: true }).last(),
+        window.getByRole("article", { name: "Agent message", exact: true }).last(),
       ).toContainText("Started the quick chore.", { timeout: 20_000 });
 
       const details = window.getByRole("region", { name: "Mission details", exact: true });
@@ -89,7 +89,7 @@ test("a mission an agent starts with create_mission on another model and effort 
 
       await expect(window.getByRole("heading", { name: "Quick chore", exact: true })).toBeVisible();
       await expect(
-        window.getByRole("article", { name: "Pi message", exact: true }).last(),
+        window.getByRole("article", { name: "Agent message", exact: true }).last(),
       ).toContainText("Chore done.", { timeout: 20_000 });
 
       await missionTitle(window).click();
@@ -101,7 +101,13 @@ test("a mission an agent starts with create_mission on another model and effort 
       ]);
 
       await window.waitForFunction(() =>
-        document.getAnimations().every((animation) => animation.playState !== "running"),
+        document
+          .getAnimations()
+          .every(
+            (animation) =>
+              !(animation.timeline instanceof DocumentTimeline) ||
+              animation.playState !== "running",
+          ),
       );
 
       await desktop.screenshot(test.info().outputPath("mission-header-model-effort.png"));

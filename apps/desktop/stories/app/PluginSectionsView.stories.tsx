@@ -24,7 +24,7 @@ const meta = {
     title: "Pinned",
     open: true,
     onOpenChange: fn(),
-    children: <p className="px-2 py-1 text-sm">Fix the sidebar scroll</p>,
+    children: <p className="px-2 py-1 text-body">Fix the sidebar scroll</p>,
   },
 } satisfies Meta<typeof PluginSectionView>;
 

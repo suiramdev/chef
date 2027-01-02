@@ -75,7 +75,7 @@ export function PullRequestRowView({
           <Badge variant={state === "closed" ? "outline" : "secondary"}>{stateLabels[state]}</Badge>
         </ItemTitle>
         <ItemDescription>
-          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-caption">
             {repository !== undefined && <span>{repository}</span>}
             <span className="inline-flex min-w-0 items-center gap-1 font-mono">
               <IconGitBranch aria-hidden="true" className="size-3 shrink-0" />
@@ -102,11 +102,11 @@ export function PullRequestRowView({
       {conflicting && (
         <ItemFooter>
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1.5 border-t pt-2.5">
-            <span className="inline-flex items-center gap-1.5 text-sm text-destructive">
+            <span className="inline-flex items-center gap-1.5 text-body text-destructive">
               <IconMergeConflict aria-hidden="true" className="size-4 shrink-0" />
               {`Conflicts with ${baseBranch}`}
             </span>
-            {fixReason && <span className="text-xs text-muted-foreground">{fixReason}</span>}
+            {fixReason && <span className="text-caption text-muted-foreground">{fixReason}</span>}
             {fix && <span className="ml-auto">{fix}</span>}
           </div>
         </ItemFooter>
@@ -149,7 +149,7 @@ export function WorkspaceRowView({
         <ItemTitle className="max-w-full">
           <span className="truncate">{name}</span>
           {branch && (
-            <span className="inline-flex min-w-0 items-center gap-1 font-mono text-xs font-normal text-muted-foreground">
+            <span className="inline-flex min-w-0 items-center gap-1 font-mono text-caption font-normal text-muted-foreground">
               <IconGitBranch aria-hidden="true" className="size-3 shrink-0" />
               <span className="truncate">{branch}</span>
             </span>
@@ -197,9 +197,9 @@ export function MissionPullRequestsView({
   const headingId = useId();
 
   return (
-    <section aria-labelledby={headingId} className="min-w-0 space-y-1.5">
+    <section aria-labelledby={headingId} className="min-w-0 flex flex-col gap-1.5">
       <div className="flex items-center justify-between gap-2">
-        <h2 id={headingId} className="text-xs font-medium text-muted-foreground">
+        <h2 id={headingId} className="text-caption weight-semibold text-muted-foreground">
           {heading}
         </h2>
         <Tooltip>
@@ -228,7 +228,7 @@ export function MissionPullRequestsView({
         {announcement}
       </p>
       {error && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-body text-destructive">
           {error} Refresh to try again.
         </p>
       )}

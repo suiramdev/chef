@@ -19,13 +19,9 @@ export const Default: Story = {};
 export const InButton: Story = {
   render: () => (
     <div className="flex items-center gap-3">
-      <Button disabled>
-        <Spinner data-icon="inline-start" aria-label="Saving" />
-        Saving…
-      </Button>
-      <Button variant="outline" disabled>
-        <Spinner data-icon="inline-start" aria-label="Uploading" />
-        Uploading
+      <Button loading>Save</Button>
+      <Button variant="outline" loading>
+        Upload
       </Button>
       <Badge variant="secondary">
         <Spinner data-icon="inline-start" aria-label="Syncing" />
@@ -34,19 +30,19 @@ export const InButton: Story = {
     </div>
   ),
   play: async ({ canvas }) => {
-    for (const name of ["Saving", "Uploading"]) {
-      const spinner = canvas.getByLabelText(name);
-      const button = spinner.closest("button");
+    for (const name of ["Save", "Upload"]) {
+      const button = canvas.getByRole("button", { name });
+      const spinner = button.querySelector("[data-slot=spinner]");
 
-      await expect(button).not.toBeNull();
-      await expect(getComputedStyle(spinner).color).toBe(button && getComputedStyle(button).color);
+      await expect(button).toHaveAttribute("aria-busy", "true");
+      await expect(spinner && getComputedStyle(spinner).color).toBe(getComputedStyle(button).color);
     }
   },
 };
 
 export const WithText: Story = {
   render: () => (
-    <div role="status" className="text-sm">
+    <div role="status" className="text-body">
       <LoadingText>Loading messages…</LoadingText>
     </div>
   ),

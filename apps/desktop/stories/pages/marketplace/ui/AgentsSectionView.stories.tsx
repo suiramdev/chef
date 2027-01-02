@@ -112,7 +112,7 @@ export const Installed: Story = {
       <InstalledAgentView
         agentId="planner"
         slug="planner"
-        avatar="triangle-ff8a00-round"
+        avatar="toque-fba634-crown"
         name="Planner"
         title="Release planner"
         version="0.9.0"

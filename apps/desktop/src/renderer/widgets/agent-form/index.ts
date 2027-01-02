@@ -14,8 +14,9 @@ export {
   type AgentEditor,
   type TextField,
 } from "./model/editor";
+export { useInitialDraft } from "./model/initial-draft";
 export { AddAgentDialog } from "./ui/AddAgentDialog";
-export { AvatarPicker } from "./ui/AvatarPicker";
+export { AvatarPicker, RandomAvatarButton } from "./ui/AvatarPicker";
 export { CheckList } from "./ui/CheckList";
 export { SkillsError } from "./ui/CheckListView";
 export { ModelRows } from "./ui/ModelRows";

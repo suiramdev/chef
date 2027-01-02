@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { desktop, useDesktopState, userMessage } from "../../../shared/api";
 import { GeneralSettingsView, MachineNameForm, MachineNameRow } from "./GeneralSettingsView";
+import { MenuBarSetting } from "./MenuBarSetting";
 import { UpdateSettings } from "./UpdateSettings";
 
 export function GeneralSettings() {
@@ -61,6 +62,9 @@ export function GeneralSettings() {
     <GeneralSettingsView
       machineId={machine.id}
       announcement={announcement}
+      menuBar={
+        machine.platform === "darwin" && <MenuBarSetting settings={view.snapshot.threadSettings} />
+      }
       updates={<UpdateSettings />}
     >
       {editing ? (

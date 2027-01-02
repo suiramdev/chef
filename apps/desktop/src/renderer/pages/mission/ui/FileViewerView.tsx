@@ -1,5 +1,4 @@
 import { formatByteSize } from "@chef/client-runtime/format-bytes";
-import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Button } from "@chef/ui/components/button";
 import {
   Empty,
@@ -8,6 +7,8 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@chef/ui/components/empty";
+import { Skeleton } from "@chef/ui/components/skeleton";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconClose } from "@pixilui/icons/react/close";
 import type { ReactNode } from "react";
 
@@ -35,25 +36,30 @@ export function FileViewerView({
       className="absolute inset-0 z-10 flex min-h-0 min-w-0 flex-col bg-background"
     >
       <header className="flex min-h-11 min-w-0 shrink-0 items-center gap-2 border-b pr-2 pl-4">
-        <h2 className="flex min-w-0 flex-1 items-baseline gap-2 text-sm" title={path}>
-          <span className="max-w-full shrink-0 truncate font-medium">{name}</span>
-          {folder && <span className="truncate text-xs text-muted-foreground">{folder}</span>}
-        </h2>
+        <WithTooltip label={path} side="bottom" align="start">
+          <h2 className="flex min-w-0 flex-1 items-baseline gap-2 text-body">
+            <span className="max-w-full shrink-0 truncate weight-semibold">{name}</span>
+            {folder && (
+              <span className="truncate text-caption text-muted-foreground">{folder}</span>
+            )}
+          </h2>
+        </WithTooltip>
         {size !== undefined && (
-          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+          <span className="shrink-0 text-caption text-muted-foreground tabular-nums">
             {formatByteSize(size)}
           </span>
         )}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Close file"
-          title="Close file"
-          onClick={onClose}
-        >
-          <IconClose aria-hidden="true" />
-        </Button>
+        <WithTooltip label="Close file">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Close file"
+            onClick={onClose}
+          >
+            <IconClose aria-hidden="true" />
+          </Button>
+        </WithTooltip>
       </header>
       {children}
     </section>
@@ -78,12 +84,18 @@ export function FileErrorView({ message, onRetry }: { message: string; onRetry()
 
 export function FileLoadingView() {
   return (
-    <p
-      role="status"
-      className="p-4 text-sm transition-opacity delay-300 duration-150 starting:opacity-0 motion-reduce:transition-none"
-    >
-      <ThinkingShimmer>Opening file…</ThinkingShimmer>
-    </p>
+    <div className="p-4 transition-opacity delay-300 duration-150 starting:opacity-0 motion-reduce:transition-none">
+      <p role="status" className="sr-only">
+        Opening file…
+      </p>
+      <div aria-hidden="true" className="flex flex-col gap-3">
+        <Skeleton className="h-3 w-1/3" />
+        <Skeleton className="h-3 w-2/3" />
+        <Skeleton className="h-3 w-1/2" />
+        <Skeleton className="h-3 w-3/4" />
+        <Skeleton className="h-3 w-2/5" />
+      </div>
+    </div>
   );
 }
 

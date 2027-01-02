@@ -127,7 +127,7 @@ function LiveExchange() {
   const [replies, setReplies] = useState<string[]>([]);
 
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-4">
       <Exchange
         label={
           replies.length === 0
@@ -153,6 +153,7 @@ function LiveExchange() {
       <Button
         variant="outline"
         size="sm"
+        className="self-start"
         onClick={() => setReplies((current) => [...current, `Reply ${current.length + 2}`])}
       >
         Deliver a message

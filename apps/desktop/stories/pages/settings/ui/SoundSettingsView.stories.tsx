@@ -20,11 +20,13 @@ const meta = {
     ),
   ],
   args: {
-    packs: ["silent", "soft", "retro"],
-    packName: (pack) => (pack === "silent" ? "Silent" : pack === "soft" ? "Soft" : "Retro"),
-    pack: "soft",
+    packs: ["silent", "felt", "retro"],
+    packName: (pack) => (pack === "silent" ? "Silent" : pack === "felt" ? "Felt" : "Retro"),
+    pack: "felt",
     silent: false,
     volume: 60,
+    typing: false,
+    typingDisabled: false,
     updateSound: (
       <UpdateSoundRowView
         accept="audio/*"
@@ -38,6 +40,7 @@ const meta = {
       />
     ),
     onPackChange: fn(),
+    onTypingChange: fn(),
     onVolumeChange: fn(),
     onVolumeCommitted: fn(),
   },
@@ -52,6 +55,8 @@ export const On: Story = {
     await userEvent.click(canvas.getByRole("combobox", { name: "Sound pack" }));
     await userEvent.click(await screen.findByRole("option", { name: "Retro" }));
     await expect(args.onPackChange).toHaveBeenCalledWith("retro");
+    await userEvent.click(canvas.getByRole("switch", { name: "Typing sounds" }));
+    await expect(args.onTypingChange).toHaveBeenCalledWith(true, expect.anything());
     await expect(canvas.getByRole("button", { name: "Import…" })).toBeEnabled();
   },
 };
@@ -60,6 +65,7 @@ export const Silent: Story = {
   args: {
     pack: "silent",
     silent: true,
+    typingDisabled: true,
     updateSound: (
       <UpdateSoundRowView
         accept="audio/*"
@@ -77,6 +83,11 @@ export const Silent: Story = {
     await expect(
       canvas.getByText("Choose a sound pack or an update sound to adjust the volume."),
     ).toBeVisible();
+
+    await expect(canvas.getByRole("switch", { name: "Typing sounds" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
   },
 };
 

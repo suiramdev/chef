@@ -21,7 +21,7 @@ export function ServerOption({
     <SelectItem value={value} disabled={disabled}>
       {local ? <IconMonitor aria-hidden="true" /> : <IconServer aria-hidden="true" />}
       <span className="truncate">{name}</span>
-      <span className="ml-auto pl-4 text-xs">{status}</span>
+      <span className="ml-auto pl-4 text-caption">{status}</span>
     </SelectItem>
   );
 }

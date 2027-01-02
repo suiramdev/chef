@@ -42,19 +42,16 @@ export async function setApprovalMode(window: Page, approvalMode: "ask" | "auto"
   }, approvalMode);
 }
 
-// SAFETY: Analytics and Settings sit under the sidebar's More section, which starts collapsed.
-export async function openMoreLink(scope: Page | Locator, name: "Analytics" | "Settings") {
-  const link = scope.getByRole("link", { name, exact: true });
-
-  if (!(await link.isVisible()))
-    await scope.getByRole("button", { name: "More", exact: true }).click();
-
-  await link.click();
+export async function openFooterLink(scope: Page | Locator, name: "Analytics" | "Settings") {
+  await scope
+    .getByRole("navigation", { name: "Shortcuts", exact: true })
+    .getByRole("link", { name, exact: true })
+    .click();
 }
 
 export async function openInstalled(window: Page, section: "Agents" | "Skills" | "Plug-ins") {
   await window
-    .getByRole("navigation", { name: "Main", exact: true })
+    .getByRole("navigation", { name: "Shortcuts", exact: true })
     .getByRole("link", { name: "Marketplace", exact: true })
     .click();
 
@@ -245,6 +242,7 @@ export async function withDesktop(
         env.CHEF_CONNECTOR_CATALOG_URL = "http://127.0.0.1:9/catalog.json";
         env.CHEF_MARKETPLACE_URL = "http://127.0.0.1:9/marketplace.json";
         env.CHEF_HIDE_WINDOW = "1";
+        env.CHEF_ONBOARDING = "0";
         env.CHEF_TOOLS_PATH_ONLY = "1";
         env.CHEF_PROJECTS_DIR = projectsDirectory;
         env.GH_CONFIG_DIR = path.join(directory, "gh");

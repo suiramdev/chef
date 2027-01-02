@@ -1,6 +1,5 @@
 import { Badge } from "@chef/ui/components/badge";
 import { Button } from "@chef/ui/components/button";
-import { Spinner } from "@chef/ui/components/spinner";
 import { IconDone } from "@pixilui/icons/react/done";
 import type { ReactNode } from "react";
 
@@ -20,8 +19,8 @@ export function ThreadCommentView({
   body: string;
 }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1.5 text-sm">
-      <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+    <div className="flex min-w-0 flex-col gap-1.5 text-body">
+      <p className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
         <Person name={author} />
         <Ago timestamp={timestamp} now={now} />
       </p>
@@ -61,8 +60,7 @@ export function ThreadConversationView({
               </Button>
             )}
             {canResolve && (
-              <Button variant="ghost" size="sm" disabled={resolving} onClick={onResolve}>
-                {resolving && <Spinner data-icon="inline-start" aria-hidden />}
+              <Button variant="ghost" size="sm" loading={resolving} onClick={onResolve}>
                 {resolved ? "Unresolve" : "Resolve"}
               </Button>
             )}
@@ -90,10 +88,10 @@ export function ReviewThreadView({
   return (
     <article
       aria-label={path ? `Thread on ${path}` : "Thread"}
-      className="min-w-0 overflow-hidden rounded-xl border"
+      className="min-w-0 overflow-hidden rounded-container border"
     >
       {(path || resolved || outdated) && (
-        <header className="flex min-w-0 items-center gap-2 border-b px-4 py-2.5 text-xs">
+        <header className="flex min-w-0 items-center gap-2 border-b px-4 py-2.5 text-caption">
           <span className="flex min-w-0 flex-1 items-baseline gap-2 font-mono">
             <span className="truncate">{path ?? "Thread"}</span>
             {line !== null && (

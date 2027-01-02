@@ -6,7 +6,11 @@ import { DeleteAgentDialog } from "../../../features/manage-agent";
 import { useDesktopState } from "../../../shared/api";
 import { usePageTab, useUnsent } from "../../../shared/model";
 import type { AgentMood } from "../../../shared/ui/agent-avatar";
-import { ActivityLinkContext } from "../../../widgets/chat-transcript";
+import {
+  ActivityLinkContext,
+  ActivityLog,
+  type ThreadState,
+} from "../../../widgets/chat-transcript";
 import { AgentChat } from "./AgentChat";
 import { addedText, availabilityText, useAgentModelName } from "./AgentDetails";
 import { AgentPageView, AgentTitleView, MissingAgentView } from "./AgentPageView";
@@ -44,6 +48,8 @@ function AgentTitle({
   );
 }
 
+const noEntries: ThreadState["entries"] = [];
+
 export function AgentPage({ agentId }: { agentId: string }) {
   const { view } = useDesktopState();
   const navigate = useNavigate();
@@ -52,6 +58,7 @@ export function AgentPage({ agentId }: { agentId: string }) {
   const [tab, setTab] = useUnsent<AgentSidebarTab>(`agent-sidebar-tab:${agentId}`, "missions");
   const [sidebar, setSidebar] = useUnsent(`agent-sidebar:${agentId}`, false);
   const [deleting, setDeleting] = useState(false);
+  const [entries, setEntries] = useState(noEntries);
   const [mood, setMood] = useState<AgentMood>();
   const openMissions = useCallback(() => {
     setTab("missions");
@@ -65,49 +72,57 @@ export function AgentPage({ agentId }: { agentId: string }) {
   const projects = view.snapshot.projects.filter((project) => project.archivedAt === null);
 
   return (
-    <AgentPageView
-      title={
-        <AgentTitle
-          agent={agent}
-          mood={mood}
-          projects={projects}
-          onDelete={() => setDeleting(true)}
-        />
-      }
-      sidebarId={sidebarId}
-      sidebarOpen={sidebar}
-      onToggleSidebar={() => setSidebar((open) => !open)}
-      chat={
-        <ActivityLinkContext value={openMissions}>
-          <AgentChat key={agent.id} agent={agent} onMoodChange={setMood} />
-        </ActivityLinkContext>
-      }
-      sidebar={
-        sidebar && (
-          <AgentSidebar
-            id={sidebarId}
+    <ActivityLinkContext value={openMissions}>
+      <AgentPageView
+        title={
+          <AgentTitle
             agent={agent}
             mood={mood}
             projects={projects}
-            tab={tab}
-            onTabChange={setTab}
             onDelete={() => setDeleting(true)}
           />
-        )
-      }
-    >
-      <DeleteAgentDialog
-        agent={agent}
-        open={deleting}
-        onOpenChange={setDeleting}
-        onDeleted={() =>
-          void navigate({
-            to: "/",
-            search: {},
-            state: pageTab ? { replacesTab: pageTab } : undefined,
-          })
         }
-      />
-    </AgentPageView>
+        sidebarId={sidebarId}
+        sidebarOpen={sidebar}
+        onToggleSidebar={() => setSidebar((open) => !open)}
+        chat={
+          <AgentChat key={agent.id} agent={agent} onMoodChange={setMood} onEntries={setEntries} />
+        }
+        sidebar={
+          sidebar && (
+            <AgentSidebar
+              id={sidebarId}
+              agent={agent}
+              mood={mood}
+              projects={projects}
+              log={
+                <ActivityLog
+                  entries={entries}
+                  missionId={null}
+                  answerer={{ botId: agent.id, name: agent.name }}
+                  bots={view.snapshot.bots}
+                />
+              }
+              tab={tab}
+              onTabChange={setTab}
+              onDelete={() => setDeleting(true)}
+            />
+          )
+        }
+      >
+        <DeleteAgentDialog
+          agent={agent}
+          open={deleting}
+          onOpenChange={setDeleting}
+          onDeleted={() =>
+            void navigate({
+              to: "/",
+              search: {},
+              state: pageTab ? { replacesTab: pageTab } : undefined,
+            })
+          }
+        />
+      </AgentPageView>
+    </ActivityLinkContext>
   );
 }

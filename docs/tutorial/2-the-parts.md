@@ -80,7 +80,7 @@ packages/
   database/   SQLite and its migrations, for the daemon only
   ui/         buttons, dialogs and other shared components
   client-runtime/   logic shared by the desktop and phone apps
-  avatars/    the agents' felt avatars
+  avatars/    the agents' avatars
   plugin-sdk/, plugin-analytics/   see step 4
 ```
 

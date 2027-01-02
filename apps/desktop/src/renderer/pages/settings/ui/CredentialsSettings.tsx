@@ -1,5 +1,4 @@
 import type { AgentCredential } from "@chef/domain";
-import { defaultAgentName } from "@chef/domain";
 import type { Snapshot } from "@chef/protocol";
 import { useState } from "react";
 
@@ -15,6 +14,18 @@ import {
 } from "./CredentialsSettingsView";
 import { SettingsSection } from "./SettingsLayout";
 
+const unownedMissions = "missions with no agent";
+
+function holdersText(agents: ReadonlyArray<string>, unowned: boolean): string {
+  const [only] = agents;
+
+  if (only === undefined) return `Only ${unownedMissions}`;
+  if (agents.length === 1)
+    return unowned ? `Shared with ${only} and ${unownedMissions}` : `Only ${only}`;
+
+  return `Shared with ${agents.length} agents${unowned ? ` and ${unownedMissions}` : ""}`;
+}
+
 function CredentialHolders({
   credential: { holderIds },
   snapshot: { bots },
@@ -22,22 +33,18 @@ function CredentialHolders({
   credential: AgentCredential;
   snapshot: Snapshot;
 }) {
-  const names = [{ id: "pi", name: defaultAgentName, archivedAt: null }, ...bots].flatMap(
-    ({ id, name, archivedAt }) =>
-      holderIds.includes(id) || (holderIds.includes("all") && archivedAt === null) ? [name] : [],
+  const all = holderIds.includes("all");
+  const unowned = all || holderIds.includes("pi");
+  const agents = bots.flatMap(({ id, name, archivedAt }) =>
+    holderIds.includes(id) || (all && archivedAt === null) ? [name] : [],
   );
 
-  const [only] = names;
-  const text = holderIds.includes("all")
-    ? "Shared with all agents"
-    : names.length === 1
-      ? `Only ${only}`
-      : `Shared with ${names.length} agents`;
+  const names = unowned ? ["No agent", ...agents] : agents;
 
   return (
     <CredentialHoldersView
-      text={text}
-      names={names.length === 1 && !holderIds.includes("all") ? null : names.join(", ")}
+      text={all ? "Shared with all agents" : holdersText(agents, unowned)}
+      names={names.length === 1 && !all ? null : names.join(", ")}
     />
   );
 }

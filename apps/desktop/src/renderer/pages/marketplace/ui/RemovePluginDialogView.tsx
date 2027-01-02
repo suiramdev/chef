@@ -10,7 +10,6 @@ import {
 import { Button } from "@chef/ui/components/button";
 import { Checkbox } from "@chef/ui/components/checkbox";
 import { Label } from "@chef/ui/components/label";
-import { Spinner } from "@chef/ui/components/spinner";
 
 import { CommandError } from "../../../shared/ui/command-error";
 
@@ -55,8 +54,7 @@ export function RemovePluginDialogView({
         {error && <CommandError message={error} />}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-          <Button type="button" variant="destructive" disabled={pending} onClick={onRemove}>
-            {pending && <Spinner data-icon="inline-start" aria-hidden />}
+          <Button type="button" variant="destructive" loading={pending} onClick={onRemove}>
             Remove
           </Button>
         </AlertDialogFooter>

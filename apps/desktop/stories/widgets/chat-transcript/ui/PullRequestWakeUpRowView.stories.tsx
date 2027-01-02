@@ -46,3 +46,12 @@ export const Open: Story = {
     await expect(canvas.getByText(/Read the logs/)).toBeVisible();
   },
 };
+
+export const NoAgent: Story = {
+  args: { answerer: null },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole("button", { name: "Checks failed on chef#412. On it." }),
+    ).toBeVisible();
+  },
+};

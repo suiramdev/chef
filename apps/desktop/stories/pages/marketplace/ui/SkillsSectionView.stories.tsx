@@ -88,14 +88,14 @@ export const Updating: Story = {
     </EntrySection>
   ),
   play: async ({ canvas }) => {
-    await expect(canvas.getByRole("button", { name: "Updating review-pr" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Update review-pr" })).toBeDisabled();
   },
 };
 
 export const WithoutNode: Story = {
   args: { origin: "vercel-labs/agent-skills", cliMissing: true, description: "" },
   render: (args) => (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-6">
       <SkillsCliMissing />
       <EntrySection
         title="Added by you"
@@ -168,7 +168,7 @@ export const FromMarketplace: Story = {
 
 export const FoundOnDisk: Story = {
   render: () => (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-6">
       <EntrySection title="From your projects" layout="list">
         <FoundSkillView
           name="release"
@@ -209,7 +209,7 @@ export const PackBanner: Story = {
 
 export const Updates: Story = {
   render: () => (
-    <div className="space-y-2">
+    <div className="flex flex-col gap-2">
       <SkillsUpdateView
         slug="chef-essentials"
         version="2.1.0"
@@ -241,7 +241,7 @@ export const Updates: Story = {
   ),
   play: async ({ canvas }) => {
     await expect(canvas.getByRole("button", { name: "Review update" })).toBeEnabled();
-    await expect(canvas.getByRole("button", { name: "Updating…" })).toBeDisabled();
+    await expect(canvas.getByRole("button", { name: "Update", busy: true })).toBeDisabled();
   },
 };
 

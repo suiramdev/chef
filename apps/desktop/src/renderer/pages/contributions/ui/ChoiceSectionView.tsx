@@ -8,7 +8,7 @@ import {
   ComboboxList,
   ComboboxTrigger,
 } from "@chef/ui/components/combobox";
-import { Spinner } from "@chef/ui/components/spinner";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconEdit } from "@pixilui/icons/react/edit";
 import { useState, type ReactNode } from "react";
 
@@ -38,7 +38,7 @@ export function DetailSection({
   return (
     <section aria-label={title} className="flex min-w-0 flex-col gap-2 border-t py-3">
       <div className="flex min-h-7 items-center justify-between gap-2">
-        <h2 className="text-xs font-medium text-muted-foreground">{title}</h2>
+        <h2 className="text-caption weight-semibold text-muted-foreground">{title}</h2>
         {action}
       </div>
       {children}
@@ -85,19 +85,22 @@ export function ChoicePickerView({
         setPicked(undefined);
       }}
     >
-      <ComboboxTrigger
-        disabled={busy}
-        render={(props) => (
-          <Button
-            {...props}
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Edit ${title.toLowerCase()}`}
-          >
-            {busy ? <Spinner aria-hidden /> : <IconEdit aria-hidden="true" />}
-          </Button>
-        )}
-      />
+      <WithTooltip label={`Edit ${title.toLowerCase()}`}>
+        <ComboboxTrigger
+          disabled={busy}
+          render={(props) => (
+            <Button
+              {...props}
+              variant="ghost"
+              size="icon-sm"
+              loading={busy}
+              aria-label={`Edit ${title.toLowerCase()}`}
+            >
+              <IconEdit aria-hidden="true" />
+            </Button>
+          )}
+        />
+      </WithTooltip>
       <ComboboxContent align="end" className="w-64">
         <ComboboxInput showTrigger={false} placeholder={search} aria-label={search} />
         <ComboboxEmpty>{empty}</ComboboxEmpty>
@@ -127,14 +130,14 @@ export function ChoiceSectionView({
 
   return (
     <DetailSection title={title} action={picker}>
-      {children ?? <p className="text-sm text-muted-foreground">{none}</p>}
+      {children ?? <p className="text-body text-muted-foreground">{none}</p>}
     </DetailSection>
   );
 }
 
 export function PeopleView({ names, viewer }: { names: ReadonlyArray<string>; viewer?: string }) {
   return (
-    <ul className="flex flex-col gap-2 text-sm">
+    <ul className="flex flex-col gap-2 text-body">
       {names.map((name) => (
         <li key={name}>
           <Person name={name} viewer={viewer} you={viewer !== undefined} />
@@ -157,5 +160,5 @@ export function LabelView({ name, color }: { name: string; color: string }) {
 }
 
 export function MilestoneView({ name }: { name: string | undefined }) {
-  return <p className="text-sm wrap-break-word">{name}</p>;
+  return <p className="text-body wrap-break-word">{name}</p>;
 }

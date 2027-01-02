@@ -10,7 +10,6 @@ import {
 } from "@chef/ui/components/dialog";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@chef/ui/components/field";
 import { Input } from "@chef/ui/components/input";
-import { Spinner } from "@chef/ui/components/spinner";
 import { IconCheck } from "@pixilui/icons/react/check";
 import { useId, type ReactNode } from "react";
 
@@ -38,7 +37,7 @@ export function RequiredSkill({
       description={summary}
     >
       {installed ? (
-        <span className="flex items-center gap-1 text-xs text-muted-foreground">
+        <span className="flex items-center gap-1 text-caption text-muted-foreground">
           <IconCheck aria-hidden="true" className="size-4 text-gain" />
           Already installed
         </span>
@@ -112,8 +111,8 @@ export function InstallAgentDialogView({
           </Field>
           {children && (
             <div className="min-w-0">
-              <h3 className="mb-2 text-sm font-medium">Installed with it</h3>
-              <ul className="divide-y overflow-hidden rounded-lg border">{children}</ul>
+              <h3 className="mb-2 text-subtitle weight-semibold">Installed with it</h3>
+              <ul className="divide-y overflow-hidden rounded-control border">{children}</ul>
             </div>
           )}
           {error && <CommandError message={error} />}
@@ -121,9 +120,8 @@ export function InstallAgentDialogView({
             <Button type="button" variant="outline" disabled={pending} onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={pending || problem !== undefined}>
-              {pending && <Spinner data-icon="inline-start" aria-hidden />}
-              {pending ? "Installing…" : "Install"}
+            <Button type="submit" disabled={problem !== undefined} loading={pending}>
+              Install
             </Button>
           </DialogFooter>
         </form>

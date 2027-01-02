@@ -12,7 +12,7 @@ import { useTheme } from "../lib/theme";
 import { environments } from "../model/environments";
 import { useNotifications } from "../model/notifications";
 import { loadPreferences } from "../model/preferences";
-import { FeltStudio } from "../ui/felt-studio";
+import { AvatarStudio } from "../ui/avatar-studio";
 import { Toaster } from "../ui/toast";
 
 void SplashScreen.preventAutoHideAsync();
@@ -61,7 +61,7 @@ export default function RootLayout() {
           <Stack.Screen name="new" options={{ presentation: "modal" }} />
         </Stack>
         <Toaster />
-        <FeltStudio />
+        <AvatarStudio />
       </KeyboardProvider>
     </GestureHandlerRootView>
   );

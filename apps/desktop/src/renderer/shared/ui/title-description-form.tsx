@@ -1,7 +1,6 @@
 import { pullRequestDescriptionLimit } from "@chef/protocol";
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
-import { Spinner } from "@chef/ui/components/spinner";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { RequestError, userMessage } from "../api";
@@ -10,7 +9,6 @@ import { MarkdownEditor } from "./markdown-editor";
 export function TitleDescriptionForm({
   label,
   submitLabel,
-  busyLabel,
   initialTitle,
   initialBody = "",
   note,
@@ -20,7 +18,6 @@ export function TitleDescriptionForm({
 }: {
   label: string;
   submitLabel: string;
-  busyLabel: string;
   initialTitle: string;
   initialBody?: string;
   note?: ReactNode;
@@ -76,9 +73,13 @@ export function TitleDescriptionForm({
   }
 
   return (
-    <form aria-label={label} className="w-full space-y-3" onSubmit={(event) => void submit(event)}>
-      <div className="space-y-1.5">
-        <label htmlFor={`${id}-title`} className="text-sm font-medium">
+    <form
+      aria-label={label}
+      className="w-full flex flex-col gap-3"
+      onSubmit={(event) => void submit(event)}
+    >
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor={`${id}-title`} className="text-body weight-semibold">
           Title
         </label>
         <Input
@@ -93,8 +94,8 @@ export function TitleDescriptionForm({
         />
       </div>
       {fields?.(busy)}
-      <div className="space-y-1.5">
-        <label htmlFor={`${id}-body`} className="text-sm font-medium">
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor={`${id}-body`} className="text-body weight-semibold">
           Description
         </label>
         <MarkdownEditor
@@ -108,18 +109,17 @@ export function TitleDescriptionForm({
         />
       </div>
       {error && (
-        <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
+        <p id={`${id}-error`} role="alert" className="text-body text-destructive">
           {error.message}
         </p>
       )}
-      {note && <p className="text-xs text-muted-foreground">{note}</p>}
+      {note && <p className="text-caption text-muted-foreground">{note}</p>}
       <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" size="sm" disabled={busy}>
-          {busy && <Spinner data-icon="inline-start" aria-hidden />}
-          {busy ? busyLabel : submitLabel}
+        <Button type="submit" size="sm" loading={busy}>
+          {submitLabel}
         </Button>
       </div>
     </form>

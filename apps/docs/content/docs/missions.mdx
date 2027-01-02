@@ -32,6 +32,39 @@ Attach up to 10 files of 20 MB each by dropping, pasting or choosing them.
 
 Click **Rephrase prompt**, or type `/rephrase`, and Chef rewrites your message. Click **Undo** to get your own words back.
 
+To rephrase every message, turn on **Settings > Rephrase > Rephrase when you send**. When you press Send, Chef rewrites the message and sends the new version. Press Esc while it works to stop, then send again to keep your own words. You can leave the chat meanwhile: Chef still sends the message, in your own words if it can't be rephrased. What you say in a voice conversation is sent as you said it.
+
+### Talk instead of typing
+
+Click **Dictate** and speak: your words appear in the message box. Nothing is sent until you press Send.
+
+In a chat or a mission, click **Start voice conversation** to talk with the agent. A pause sends what you said, and Chef reads the agent's answers aloud. Start talking to interrupt the voice; the agent keeps working. Approvals still wait for your click. Click **End** to go back to typing.
+
+The first time, open **Settings > Voice** and choose where speech runs:
+
+- **This computer** runs the models you download, one that listens and one that speaks. Your voice stays on your computer.
+- **Speech server** uses any server with OpenAI's audio API: OpenAI, or one you host.
+
+TinyASR is the default listening model. It downloads only the languages you choose in **Languages you speak**, about 37 MB for each group of related languages. For more accuracy, or another language, choose another model:
+
+| Model                  | Best for                                                                              |
+| ---------------------- | ------------------------------------------------------------------------------------- |
+| TinyASR                | 73 languages, one download for each group. The smallest and lightest.                 |
+| Parakeet TDT v3        | English and 24 other European languages. More accurate.                               |
+| Nemotron 3.5 Streaming | Also Arabic, Hindi, Korean and Chinese                                                |
+| SenseVoice             | Chinese, Cantonese, Japanese and Korean. The smallest download.                       |
+| Qwen3-ASR              | 30 languages, such as Persian, Thai and Indonesian. It takes a few seconds to answer. |
+
+To speak, use Supertonic 3 for 31 languages, or MeloTTS for Chinese.
+
+### Use a model from Hugging Face
+
+In **Settings > Voice**, click **Add from Hugging Face** above the listening or the speaking models. Search by name, or paste a link to a model. Chef downloads it, checks that it runs on your computer, and adds it to the list. Click **Use** to choose it.
+
+Chef runs models that have ONNX files made for Transformers.js, such as Whisper, Moonshine and MMS voices, or for sherpa-onnx. When you ask for a model it can't run, it says why and lists versions that work. Run other models on a speech server.
+
+Chef doesn't review these models. Check their license and who published them.
+
 ### Choose the effort
 
 The model menu also sets how much the model thinks before it acts. With **Auto**, a small model reads your request and chooses for you. Auto needs [a classifier model](./models.mdx#auto-effort).
@@ -54,7 +87,7 @@ When an agent asks, choose **Allow once** or **Deny**. Some actions also offer *
 - **Try another way.** **Fork to new mission** continues from a message in a separate mission.
 - **Close the window.** Agents and terminals keep running in the background.
 
-After a reply, Chef may suggest your next message. Press Tab to use it.
+After a reply, Chef may suggest your next message. Press Tab to use it, or Space in the phone app.
 
 Long conversations are summarized automatically so they still fit in the model's memory. The **Compaction window** in **Settings > Behavior** sets when that happens.
 

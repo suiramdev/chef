@@ -586,10 +586,13 @@ function InlineComposerDemo({
           </ComposerFooter>
           <ComposerDropOverlay visible={dragging} />
         </Composer>
-        <section aria-label="Sent message" className="text-sm text-muted-foreground">
+        <section aria-label="Sent message" className="text-body text-muted-foreground">
           {sent ? <SentMessage value={sent} /> : "No message sent"}
         </section>
-        <output aria-label="Serialized prompt" className="font-mono text-xs text-muted-foreground">
+        <output
+          aria-label="Serialized prompt"
+          className="font-mono text-caption text-muted-foreground"
+        >
           {JSON.stringify({
             text: value.text,
             mentions: value.mentions.map(({ start, end, mention }) => ({

@@ -67,7 +67,7 @@ function UpdateSoundRow() {
 }
 
 export function SoundSettings() {
-  const { settings, choosePack, changeVolume } = useSoundSettings();
+  const { settings, choosePack, changeTyping, changeVolume } = useSoundSettings();
 
   return (
     <SoundSettingsView
@@ -76,6 +76,9 @@ export function SoundSettings() {
       pack={settings.pack}
       silent={settings.pack === "silent" && settings.update === "off"}
       volume={Math.round(settings.volume * 100)}
+      typing={settings.typing}
+      typingDisabled={settings.pack === "silent"}
+      onTypingChange={changeTyping}
       updateSound={<UpdateSoundRow />}
       onPackChange={(next) => {
         const pack = packs.find((item) => item.value === next);

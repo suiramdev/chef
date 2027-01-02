@@ -26,21 +26,14 @@ import {
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@chef/ui/components/input-group";
 import { Kbd } from "@chef/ui/components/kbd";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
-import { Spinner } from "@chef/ui/components/spinner";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
+import { Speck } from "@chef/ui/components/speck";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconAdd } from "@pixilui/icons/react/add";
 import { IconForward } from "@pixilui/icons/react/forward";
 import { IconNote } from "@pixilui/icons/react/note";
 import { IconSearch } from "@pixilui/icons/react/search";
 import { Link } from "@tanstack/react-router";
-import {
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type ReactElement,
-  type ReactNode,
-} from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 function isTyping(target: EventTarget | null) {
   return (
@@ -108,24 +101,26 @@ export function DraftRowView({
           aria-current={selected || undefined}
           tabIndex={focusable ? 0 : -1}
           onClick={onSelect}
-          className="flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring aria-[current=true]:bg-active hover:bg-hover data-menu-open:bg-hover motion-safe:transition-colors motion-safe:duration-150"
+          className="flex w-full flex-col gap-0.5 rounded-control px-2.5 py-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring aria-[current=true]:bg-active hover:bg-hover data-menu-open:bg-hover motion-safe:transition-colors motion-safe:duration-150"
         >
           <span className="flex items-baseline gap-2">
-            <span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>
+            <span className="min-w-0 flex-1 truncate text-body weight-semibold">{title}</span>
             {improving && (
               <span className="flex shrink-0 self-center text-muted-foreground">
                 <span className="sr-only">AI working</span>
-                <Spinner aria-hidden="true" role={undefined} className="size-3.5" />
+                <Speck state="busy" />
               </span>
             )}
             <time
               dateTime={updated}
-              className="shrink-0 text-xs text-muted-foreground tabular-nums"
+              className="shrink-0 text-caption text-muted-foreground tabular-nums"
             >
               {formatCompactRelativeTime(updated, now)}
             </time>
           </span>
-          <span className="truncate text-xs text-muted-foreground">{preview ?? "Empty draft"}</span>
+          <span className="truncate text-caption text-muted-foreground">
+            {preview ?? "Empty draft"}
+          </span>
         </ContextMenuTrigger>
         <ContextMenuContent>{actions}</ContextMenuContent>
       </ContextMenu>
@@ -160,7 +155,7 @@ export function DraftGroupView({
     <section aria-labelledby={`draft-group-${projectId}`}>
       <h2
         id={`draft-group-${projectId}`}
-        className="mb-1 flex items-center gap-1.5 px-2.5 text-xs font-medium text-muted-foreground"
+        className="mb-1 flex items-center gap-1.5 px-2.5 text-caption weight-semibold text-muted-foreground"
       >
         <span className="truncate">{name}</span>
         <span className="tabular-nums">{pending}</span>
@@ -168,7 +163,7 @@ export function DraftGroupView({
       {pending > 0 ? (
         children
       ) : (
-        <p className="px-2.5 py-1 text-xs text-muted-foreground">
+        <p className="px-2.5 py-1 text-caption text-muted-foreground">
           Every draft here has been launched.
         </p>
       )}
@@ -245,34 +240,44 @@ export function NewDraftButtonView({
   projectOptions?: ReactNode;
   onCreate(): void;
 }) {
-  const trigger = (props: { onClick?(): void }): ReactElement =>
-    compact ? (
-      <Button variant="ghost" size="icon-sm" aria-label="New draft" disabled={disabled} {...props}>
-        <IconAdd aria-hidden="true" />
-      </Button>
+  if (!projectOptions)
+    return compact ? (
+      <WithTooltip label="New draft">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="New draft"
+          disabled={disabled}
+          onClick={onCreate}
+        >
+          <IconAdd aria-hidden="true" />
+        </Button>
+      </WithTooltip>
     ) : (
-      <Button size="sm" disabled={disabled} {...props}>
+      <Button size="sm" disabled={disabled} onClick={onCreate}>
         <IconAdd aria-hidden="true" />
         New draft
       </Button>
     );
 
-  if (!projectOptions) {
-    const button = trigger({ onClick: onCreate });
-
-    return compact ? (
-      <Tooltip>
-        <TooltipTrigger render={button} />
-        <TooltipContent>New draft</TooltipContent>
-      </Tooltip>
-    ) : (
-      button
-    );
-  }
-
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={trigger({})} />
+      {compact ? (
+        <WithTooltip label="New draft">
+          <DropdownMenuTrigger
+            render={
+              <Button variant="ghost" size="icon-sm" aria-label="New draft" disabled={disabled} />
+            }
+          >
+            <IconAdd aria-hidden="true" />
+          </DropdownMenuTrigger>
+        </WithTooltip>
+      ) : (
+        <DropdownMenuTrigger render={<Button size="sm" disabled={disabled} />}>
+          <IconAdd aria-hidden="true" />
+          New draft
+        </DropdownMenuTrigger>
+      )}
       <DropdownMenuContent align={compact ? "end" : "center"} className="w-56">
         <DropdownMenuGroup>
           <DropdownMenuLabel>New draft in</DropdownMenuLabel>
@@ -285,7 +290,7 @@ export function NewDraftButtonView({
 
 export function DraftsNoteView({ query }: { query?: string }) {
   return (
-    <p className="px-2.5 py-1 text-sm text-pretty text-muted-foreground">
+    <p className="px-2.5 py-1 text-body text-pretty text-muted-foreground">
       {query === undefined ? "No drafts yet." : `Nothing matches “${query}”.`}
     </p>
   );
@@ -327,7 +332,7 @@ export function DraftsListView({
       className={`min-h-0 w-full shrink-0 flex-col border-border/60 lg:flex lg:w-72 lg:border-e xl:w-80 ${open ? "hidden" : "flex"}`}
     >
       <header className="flex h-12 shrink-0 items-center justify-between gap-2 ps-4 pe-2">
-        <h1 id="drafts-title" className="text-sm font-semibold">
+        <h1 id="drafts-title" className="text-subtitle weight-semibold">
           Drafts
         </h1>
         {newDraft}
@@ -360,7 +365,7 @@ export function DraftsListView({
         </InputGroup>
       </div>
       {error && (
-        <p role="alert" className="px-4 pb-2 text-xs text-destructive">
+        <p role="alert" className="px-4 pb-2 text-caption text-destructive">
           {`Couldn’t create the draft. ${error}`}
         </p>
       )}

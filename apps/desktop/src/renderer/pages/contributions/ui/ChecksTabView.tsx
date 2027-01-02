@@ -3,7 +3,6 @@ import { Alert, AlertDescription } from "@chef/ui/components/alert";
 import { Button } from "@chef/ui/components/button";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Skeleton } from "@chef/ui/components/skeleton";
-import { Spinner } from "@chef/ui/components/spinner";
 import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
 import { IconForward } from "@pixilui/icons/react/forward";
 import { IconRegenerate } from "@pixilui/icons/react/regenerate";
@@ -38,7 +37,7 @@ export function CheckLogView({
     return (
       <p
         role={error === undefined ? undefined : "alert"}
-        className="bg-muted/60 px-10 py-4 text-xs text-muted-foreground"
+        className="bg-muted/60 px-10 py-4 text-caption text-muted-foreground"
       >
         {error ?? "There’s no log to show here."}
       </p>
@@ -51,7 +50,7 @@ export function CheckLogView({
         focusRing="inset"
         viewportProps={{ tabIndex: 0, role: "region", "aria-label": `Log of ${name}` }}
       >
-        <pre className="px-10 py-4 font-mono text-xs leading-relaxed wrap-break-word whitespace-pre-wrap">
+        <pre className="px-10 py-4 font-mono text-caption leading-relaxed wrap-break-word whitespace-pre-wrap">
           {text.replace(terminalCodes, "")}
         </pre>
       </ScrollArea>
@@ -79,7 +78,7 @@ export function CheckRowView({
   const id = useId();
   const [open, setOpen] = useState(initiallyOpen);
   const meta = (
-    <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+    <span className="shrink-0 text-caption text-muted-foreground tabular-nums">
       {seconds === undefined ? checkStateLabels[state] : formatDuration(seconds)}
     </span>
   );
@@ -87,7 +86,7 @@ export function CheckRowView({
   const title = (
     <>
       <CheckStateIcon state={state} />
-      <span className="min-w-0 truncate text-sm font-medium">{name}</span>
+      <span className="min-w-0 truncate text-body weight-semibold">{name}</span>
       <span className="sr-only">{checkStateLabels[state]}</span>
     </>
   );
@@ -117,7 +116,7 @@ export function CheckRowView({
         type="button"
         aria-expanded={open}
         aria-controls={id}
-        className="flex w-full min-w-0 cursor-pointer items-center gap-2.5 px-4 py-2.5 text-start outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        className="flex w-full min-w-0 cursor-pointer items-center gap-2.5 px-4 py-2.5 text-start focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
         onClick={() => setOpen((value) => !value)}
       >
         <span className="flex min-w-0 flex-1 items-center gap-2.5">{title}</span>
@@ -157,14 +156,15 @@ export function StageView({
   title: string;
   children: ReactNode;
 }) {
+  const heading = stage.charAt(0).toUpperCase() + stage.slice(1);
+
   return (
     <div className="flex flex-col gap-2">
-      {stage && (
-        <h3 className="text-xs font-medium text-muted-foreground first-letter:uppercase">
-          {stage}
-        </h3>
-      )}
-      <ul aria-label={stage || title} className="divide-y overflow-hidden rounded-xl border">
+      {heading && <h3 className="text-caption weight-semibold text-muted-foreground">{heading}</h3>}
+      <ul
+        aria-label={heading || title}
+        className="divide-y overflow-hidden rounded-container border"
+      >
         {children}
       </ul>
     </div>
@@ -203,8 +203,8 @@ export function ChecksTabView({
   return (
     <section aria-label={title} className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="flex min-w-0 flex-wrap items-center gap-x-2 text-sm">
-          <span className="font-semibold">
+        <h2 className="flex min-w-0 flex-wrap items-center gap-x-2 text-body">
+          <span className="weight-semibold">
             {url ? (
               <a
                 href={url}
@@ -220,17 +220,15 @@ export function ChecksTabView({
           </span>
           <span className="text-muted-foreground">
             {"on "}
-            <code className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-xs">{commit}</code>
+            <code className="rounded-control bg-muted px-1.5 py-0.5 font-mono text-caption">
+              {commit}
+            </code>
             {` · ${checkStateLabels[state].toLowerCase()}`}
           </span>
         </h2>
         {failed > 0 && onRetry && (
-          <Button variant="outline" size="sm" disabled={retrying} onClick={onRetry}>
-            {retrying ? (
-              <Spinner data-icon="inline-start" aria-hidden />
-            ) : (
-              <IconRegenerate aria-hidden="true" data-icon="inline-start" />
-            )}
+          <Button variant="outline" size="sm" loading={retrying} onClick={onRetry}>
+            <IconRegenerate aria-hidden="true" data-icon="inline-start" />
             Run failed jobs again
           </Button>
         )}

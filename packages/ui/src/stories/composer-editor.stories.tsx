@@ -8,7 +8,7 @@ const meta = {
   args: { "aria-label": "Message", placeholder: "Write a message…", onSubmit: fn() },
   decorators: [
     (Story) => (
-      <div className="w-96 rounded-xl border">
+      <div className="w-96 rounded-container border">
         <Story />
       </div>
     ),

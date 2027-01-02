@@ -63,7 +63,10 @@ test("The composer suggests the next prompt after a reply, Tab fills it in, and 
     await message.fill("One more");
     await message.press("Enter");
 
-    await expect(window.getByRole("article", { name: "Pi message", exact: true })).toHaveCount(3);
+    await expect(window.getByRole("article", { name: "Agent message", exact: true })).toHaveCount(
+      3,
+    );
+
     await expect(
       window.getByRole("status").filter({ hasText: /^Response complete$/ }),
     ).toBeVisible();

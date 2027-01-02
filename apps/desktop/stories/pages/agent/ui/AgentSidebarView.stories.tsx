@@ -58,7 +58,7 @@ const meta = {
         </MissionGroupView>
       </AgentMissionsView>
     ),
-    activity: <p className="p-4 text-sm">No prompts this week.</p>,
+    activity: <p className="p-4 text-body">No prompts this week.</p>,
     details: (
       <AgentDetailsView
         agentId="reviewer"

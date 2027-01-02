@@ -2,11 +2,14 @@ import { useEffect, useRef } from "react";
 import { useSonner } from "sonner";
 
 import {
+  playKeystroke,
   playSound,
   playTick,
   prepareSounds,
+  resolveKeystroke,
   resolveSoundSlot,
   sliderTickPosition,
+  watchEditorKey,
 } from "../shared/lib/sound";
 import { useSoundSettings } from "../shared/model";
 
@@ -19,7 +22,7 @@ function ToastSounds() {
     const seen = (heard.current ??= new Set());
 
     for (const { id, type } of toasts) {
-      if (type !== "success" && type !== "error") continue;
+      if (type !== "success" && type !== "warning" && type !== "error") continue;
       const key = `${id}:${type}`;
 
       if (seen.has(key)) continue;
@@ -80,6 +83,32 @@ export function SoundEffects() {
       document.removeEventListener("keydown", key, true);
     };
   }, [silent]);
+
+  useEffect(() => {
+    if (silent || !settings.typing) return;
+
+    let held = false;
+
+    const key = (event: KeyboardEvent) => {
+      held = event.repeat;
+
+      if (!event.isComposing) watchEditorKey(event, playKeystroke);
+    };
+
+    const input = (event: InputEvent) => {
+      const keystroke = resolveKeystroke(event);
+
+      if (keystroke && (!held || keystroke === "delete")) playKeystroke(keystroke);
+    };
+
+    document.addEventListener("keydown", key, true);
+    document.addEventListener("beforeinput", input, true);
+
+    return () => {
+      document.removeEventListener("keydown", key, true);
+      document.removeEventListener("beforeinput", input, true);
+    };
+  }, [silent, settings.typing]);
 
   return silent ? null : <ToastSounds />;
 }

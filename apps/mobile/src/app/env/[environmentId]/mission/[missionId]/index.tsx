@@ -1,11 +1,7 @@
 import { missionOwner } from "@chef/client-runtime/mission-owner";
 import { formatFullDate } from "@chef/client-runtime/relative-time";
 import { missionRunSettings } from "@chef/client-runtime/run-settings";
-import {
-  defaultAgentName,
-  missionWatchesPullRequests,
-  threadWatchPullRequests,
-} from "@chef/domain";
+import { missionWatchesPullRequests, threadWatchPullRequests } from "@chef/domain";
 import * as Clipboard from "expo-clipboard";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
@@ -220,7 +216,7 @@ export default function MissionScreen() {
           <MissionDetailsView
             open={details}
             title={mission.name}
-            owner={owner?.name ?? defaultAgentName}
+            owner={owner?.name}
             model={[modelLabel(catalog, settings.model), effortText(settings.effort)]
               .filter(Boolean)
               .join(", ")}

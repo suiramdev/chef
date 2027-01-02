@@ -47,7 +47,7 @@ export function WorkspaceRowView({
       />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-center gap-2">
-          <span className="truncate font-medium">{repository}</span>
+          <span className="truncate weight-semibold">{repository}</span>
           {pullRequest ??
             (branch && <span className="shrink-0 text-muted-foreground">no PR yet</span>)}
         </span>
@@ -63,7 +63,7 @@ export function WorkspaceRowView({
       href={url}
       target="_blank"
       rel="noreferrer"
-      className="flex items-start gap-2 rounded-md px-1.5 py-1 outline-none hover:bg-hover focus-visible:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
+      className="flex items-start gap-2 rounded-control px-1.5 py-1 outline-none hover:bg-hover focus-visible:bg-hover focus-visible:ring-2 focus-visible:ring-ring"
     >
       {details}
       <IconArrowUpRight
@@ -100,29 +100,29 @@ export function MissionHoverCardView({
 }) {
   const tone =
     state === "attention"
-      ? "min-w-0 truncate font-medium text-diff-modified-foreground"
+      ? "min-w-0 truncate weight-semibold text-diff-modified-foreground"
       : state === "unread"
-        ? "min-w-0 truncate font-medium text-foreground"
+        ? "min-w-0 truncate weight-semibold text-foreground"
         : "min-w-0 truncate";
 
   return (
     <div className="flex flex-col gap-2">
-      <p className="flex items-center gap-2 text-xs text-muted-foreground">
+      <p className="flex items-center gap-2 text-caption text-muted-foreground">
         <Speck state={state} />
         <span className={tone}>{statusWords[state]}</span>
         <span className="ml-auto shrink-0 tabular-nums">
           {elapsed === "now" ? "now" : `${elapsed} ago`}
         </span>
       </p>
-      <p className="line-clamp-2 font-medium">{name}</p>
+      <p className="line-clamp-2 weight-semibold">{name}</p>
       {badges}
       {children && (
-        <ul aria-label="Repositories" className="-mx-1.5 flex flex-col text-xs">
+        <ul aria-label="Repositories" className="-mx-1.5 flex flex-col text-caption">
           {children}
         </ul>
       )}
       {ownerAvatar && (
-        <p className="flex items-center gap-1.5 text-xs">
+        <p className="flex items-center gap-1.5 text-caption">
           <AgentAvatarBadge avatar={ownerAvatar} className="size-4" />
           {ownerName}
         </p>

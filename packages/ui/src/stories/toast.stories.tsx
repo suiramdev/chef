@@ -63,7 +63,7 @@ function ArchiveActions() {
       >
         Archive message
       </Button>
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-body text-muted-foreground">
         Archived messages: {archived}
       </p>
     </div>

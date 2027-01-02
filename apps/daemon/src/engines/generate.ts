@@ -48,6 +48,7 @@ const step = (
       "session.checkpoint": () => Effect.succeed(generated),
       "turn.started": () => Effect.succeed(generated),
       "message.delta": () => Effect.succeed(generated),
+      "message.drafted": () => Effect.succeed(generated),
       "message.sent": () => Effect.succeed(generated),
       "reasoning.delta": () => Effect.succeed(generated),
       "tool.updated": () => Effect.succeed(generated),

@@ -1,5 +1,6 @@
 import { Button } from "@chef/ui/components/button";
 import { ContextMenuItem, ContextMenuSeparator } from "@chef/ui/components/context-menu";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconMore } from "@pixilui/icons/react/more";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, screen, userEvent } from "storybook/test";
@@ -189,16 +190,18 @@ export const WithPlugins: Story = {
         disabled={false}
         restoring={false}
         selectable
-        badges={<span className="text-xs text-diff-added-foreground">Review: Approved</span>}
+        badges={<span className="text-caption text-diff-added-foreground">Review: Approved</span>}
         moreActions={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label="More actions for Fix the login redirect"
-          >
-            <IconMore aria-hidden="true" />
-          </Button>
+          <WithTooltip label="More actions for Fix the login redirect">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="More actions for Fix the login redirect"
+            >
+              <IconMore aria-hidden="true" />
+            </Button>
+          </WithTooltip>
         }
         menuItems={menuItems}
         onSelectedChange={fn()}

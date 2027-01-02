@@ -64,7 +64,9 @@ export function ArchivedMissionsView({
         <ScrollArea className="flex min-h-0 flex-col">
           <div className="px-2 pt-0.5 pb-2">
             {count === 0 ? (
-              <p className="px-2 py-1 text-xs text-sidebar-foreground/60">No archived missions</p>
+              <p className="px-2 py-1 text-caption text-sidebar-foreground/60">
+                No archived missions
+              </p>
             ) : (
               <SidebarMenu aria-label="Archived missions">{children}</SidebarMenu>
             )}

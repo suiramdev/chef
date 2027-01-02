@@ -1,6 +1,9 @@
+import type { AiReview } from "@chef/domain";
 import { useState } from "react";
 
 import { useReviewDraftStore, type DraftComment } from "../model/review-drafts";
+import type { ReviewFinding } from "../model/use-review-findings";
+import { LineFinding } from "./Finding";
 import { useItem } from "./item-context";
 import { DraftCommentView, LineCommentsView, LineWriteBoxView } from "./LineCommentsView";
 import { ThreadConversation, type ThreadEntry } from "./ReviewThread";
@@ -9,6 +12,7 @@ import { WriteBox } from "./WriteBox";
 export type LineNote = {
   threads: ReadonlyArray<ThreadEntry>;
   drafts: ReadonlyArray<DraftComment>;
+  findings: ReadonlyArray<ReviewFinding>;
   writing: boolean;
 };
 
@@ -24,7 +28,6 @@ function Draft({ draft }: { draft: DraftComment }) {
           placeholder="Comment on this line"
           initialBody={draft.body}
           sendLabel="Save"
-          busyLabel="Saving…"
           failure="Your comment wasn’t saved."
           autoFocus
           onCancel={() => setEditing(false)}
@@ -47,11 +50,13 @@ function Draft({ draft }: { draft: DraftComment }) {
 }
 
 export function LineComments({
+  review,
   note,
   line,
   onDraft,
   onCancel,
 }: {
+  review: AiReview | undefined;
   note: LineNote;
   line: number;
   onDraft(body: string): void;
@@ -65,13 +70,16 @@ export function LineComments({
       {note.drafts.map((draft) => (
         <Draft key={draft.id} draft={draft} />
       ))}
+      {review &&
+        note.findings.map(({ finding, standing }) => (
+          <LineFinding key={finding.id} review={review} finding={finding} standing={standing} />
+        ))}
       {note.writing && (
         <LineWriteBoxView>
           <WriteBox
             label={`Comment on line ${line}`}
             placeholder="Comment on this line"
             sendLabel="Add to review"
-            busyLabel="Adding…"
             failure="Your comment wasn’t added."
             autoFocus
             onSend={onDraft}

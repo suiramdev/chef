@@ -1,6 +1,5 @@
 import {
   type Bot,
-  defaultAgentName,
   type FileReference,
   type ForgeItem,
   type McpServer,
@@ -168,18 +167,16 @@ export function connectorMention(connector: Pick<McpServer, "name" | "descriptio
   };
 }
 
-export function agentMention(agent: Pick<Bot, "id" | "name" | "title"> | null): MentionData {
-  const name = agent?.name ?? defaultAgentName;
-
+export function agentMention(agent: Pick<Bot, "id" | "name" | "title">): MentionData {
   return {
-    key: `agent:${agent?.id ?? "pi"}`,
+    key: `agent:${agent.id}`,
     kind: "agent",
-    text: `@${name}`,
-    label: name,
-    title: name,
-    description: agent?.title,
+    text: `@${agent.name}`,
+    label: agent.name,
+    title: agent.name,
+    description: agent.title,
     payload: {
-      target: agent ? { type: "bot", botId: agent.id } : { type: "pi" },
+      target: { type: "bot", botId: agent.id },
       projectScoped: false,
     } satisfies MentionPayload,
   };
@@ -250,6 +247,8 @@ export function attachmentMention(
   };
 }
 
+export const unnamedAgent = "Agent";
+
 export const withoutAtSign = (text: string) => text.replace(/^@/, "");
 
 export function sentMention(
@@ -289,13 +288,20 @@ export function sentMention(
   if (target.type === "message")
     return messageMention(target, target.role === "user" ? "you" : "the agent");
 
-  if (target.type === "pi") return agentMention(null);
+  if (target.type === "pi")
+    return {
+      key: "agent:pi",
+      kind: "agent",
+      text,
+      label: unnamedAgent,
+      payload: { target, projectScoped: false } satisfies MentionPayload,
+    };
 
   if (target.type === "bot")
     return {
       ...agentMention({
         id: target.botId,
-        name: withoutAtSign(text) || "Agent",
+        name: withoutAtSign(text) || unnamedAgent,
         title: "Agent",
       }),
       description: undefined,

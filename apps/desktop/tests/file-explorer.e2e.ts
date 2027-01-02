@@ -73,7 +73,7 @@ test("the file explorer browses a workspace, opens text in Monaco and shows imag
     await window.keyboard.type("look at the files fixture:files");
     await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
-    await expect(window.getByRole("article", { name: "Pi message", exact: true })).toContainText(
+    await expect(window.getByRole("article", { name: "Agent message", exact: true })).toContainText(
       "Files ready.",
       { timeout: 30_000 },
     );

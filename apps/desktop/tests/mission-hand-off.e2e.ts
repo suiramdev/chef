@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import { missionTitle } from "./mission-sidebar";
 import { choosePi, createTeam, withPiDesktop } from "./pi-fixture";
 import { lastUserText, messageText, type PiModelRequest } from "./pi-model-server";
+import { openAgentWork } from "./thinking";
 
 const systemOf = (request: PiModelRequest) =>
   request.messages
@@ -64,7 +65,7 @@ test("the composers never pick an agent, so a mission from the home composer has
     await window.keyboard.type("stock the larder fixture:hand-off");
     await window.getByRole("button", { name: "Start mission", exact: true }).click();
 
-    await expect(window.getByRole("article", { name: "Pi message", exact: true })).toContainText(
+    await expect(window.getByRole("article", { name: "Agent message", exact: true })).toContainText(
       "Pi stocked the larder.",
       { timeout: 30_000 },
     );
@@ -93,7 +94,12 @@ test("the composers never pick an agent, so a mission from the home composer has
     await expect(window.getByText("No agent")).toHaveCount(0);
 
     await window.waitForFunction(() =>
-      document.getAnimations().every((animation) => animation.playState !== "running"),
+      document
+        .getAnimations()
+        .every(
+          (animation) =>
+            !(animation.timeline instanceof DocumentTimeline) || animation.playState !== "running",
+        ),
     );
 
     await desktop.screenshot(test.info().outputPath("hand-off-menu.png"));
@@ -108,6 +114,10 @@ test("the composers never pick an agent, so a mission from the home composer has
     await expect(window.getByRole("link", { name: "Owner: Reviewer", exact: true })).toBeVisible();
 
     await window.keyboard.press("Escape");
+
+    await expect(window.getByRole("note")).toHaveCount(0);
+
+    await openAgentWork(window);
 
     await expect(
       window.getByRole("note").filter({ hasText: "You handed this mission to Reviewer" }),
@@ -127,11 +137,16 @@ test("the composers never pick an agent, so a mission from the home composer has
 
     await expect(reply).toContainText("The cellar is dry.", { timeout: 30_000 });
     await expect(
-      window.getByRole("region", { name: "Reviewer activity", exact: true }),
+      window.getByRole("region", { name: "Agent activity", exact: true }).last(),
     ).toBeVisible();
 
     await window.waitForFunction(() =>
-      document.getAnimations().every((animation) => animation.playState !== "running"),
+      document
+        .getAnimations()
+        .every(
+          (animation) =>
+            !(animation.timeline instanceof DocumentTimeline) || animation.playState !== "running",
+        ),
     );
 
     await desktop.screenshot(test.info().outputPath("hand-off-thread.png"));
@@ -142,6 +157,8 @@ test("the composers never pick an agent, so a mission from the home composer has
     await expect(
       window.getByRole("heading", { level: 1, name: "Reviewer", exact: true }),
     ).toBeVisible();
+
+    await openAgentWork(window);
 
     await expect(
       window.getByRole("note").filter({ hasText: /^You handed .+ to Reviewer$/ }),
@@ -161,8 +178,11 @@ test("the composers never pick an agent, so a mission from the home composer has
 
     await expect(row).not.toHaveAccessibleName(/owned by/);
     await expect(window.getByText("No agent")).toHaveCount(0);
+
+    await openAgentWork(window);
+
     await expect(
-      window.getByRole("note").filter({ hasText: "You handed this mission to Pi" }),
+      window.getByRole("note").filter({ hasText: "You took back this mission from Reviewer" }),
     ).toBeVisible();
 
     await message.click();
@@ -170,7 +190,7 @@ test("the composers never pick an agent, so a mission from the home composer has
     await window.keyboard.press("Enter");
 
     await expect(
-      window.getByRole("article", { name: "Pi message", exact: true }).last(),
+      window.getByRole("article", { name: "Agent message", exact: true }).last(),
     ).toContainText("Pi is back.", { timeout: 30_000 });
 
     expect(

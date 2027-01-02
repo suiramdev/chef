@@ -53,7 +53,7 @@ async function open(pi: PiFixture, prompt: string, settings: ThreadSettings = {}
     meter: composer.getByRole("meter"),
     indicator: window.getByText("Compacting the conversation…", { exact: true }),
     stop: composer.getByRole("button", { name: "Stop agent", exact: true }),
-    replies: window.getByRole("article", { name: "Pi message", exact: true }),
+    replies: window.getByRole("article", { name: "Agent message", exact: true }),
   };
 }
 

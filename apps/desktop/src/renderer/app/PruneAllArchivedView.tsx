@@ -10,7 +10,6 @@ import {
   AlertDialogTitle,
 } from "@chef/ui/components/alert-dialog";
 import { Button } from "@chef/ui/components/button";
-import { Spinner } from "@chef/ui/components/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
 import { IconBroom } from "@pixilui/icons/react/broom";
 import type { ReactNode } from "react";
@@ -93,10 +92,10 @@ export function PruneAllConfirmationView({
         <Button
           type="button"
           variant="destructive"
-          disabled={deletable === 0 || pending}
+          loading={pending}
+          disabled={deletable === 0}
           onClick={onPrune}
         >
-          {pending && <Spinner aria-hidden />}
           Prune all
         </Button>
       </AlertDialogFooter>

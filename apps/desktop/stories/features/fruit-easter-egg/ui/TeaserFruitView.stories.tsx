@@ -9,7 +9,7 @@ const meta = {
   component: TeaserFruitView,
   decorators: [
     (Story) => (
-      <div className="relative mt-20 h-16 w-80 rounded-lg border">
+      <div className="relative mt-20 h-16 w-80 rounded-control border">
         <Story />
       </div>
     ),

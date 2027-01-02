@@ -3,6 +3,7 @@ import { Input } from "@chef/ui/components/input";
 import { Label } from "@chef/ui/components/label";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@chef/ui/components/popover";
 import { RadioGroup, RadioGroupItem } from "@chef/ui/components/radio-group";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconCommentAdd } from "@pixilui/icons/react/comment-add";
 import { useId, useState } from "react";
 
@@ -39,18 +40,15 @@ export function LinePicker({
         setMissing(false);
       }}
     >
-      <PopoverTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Comment on a line of ${path}`}
-            title="Comment on a line"
-          />
-        }
-      >
-        <IconCommentAdd aria-hidden="true" />
-      </PopoverTrigger>
+      <WithTooltip label="Comment on a line">
+        <PopoverTrigger
+          render={
+            <Button variant="ghost" size="icon-sm" aria-label={`Comment on a line of ${path}`} />
+          }
+        >
+          <IconCommentAdd aria-hidden="true" />
+        </PopoverTrigger>
+      </WithTooltip>
       <PopoverContent align="end" className="w-64">
         <PopoverTitle>Comment on a line</PopoverTitle>
         <form
@@ -79,7 +77,7 @@ export function LinePicker({
               }}
             />
             {missing && (
-              <p id={`${id}-missing`} role="alert" className="text-xs text-destructive">
+              <p id={`${id}-missing`} role="alert" className="text-caption text-destructive">
                 That line isn’t part of this change.
               </p>
             )}

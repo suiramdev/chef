@@ -1158,10 +1158,11 @@
       "enabled": true,
       "model": null,
       "effort": null,
+      "automatic": false,
       "includeImages": true,
       "instructions": ""
     },
-    "encoded": "{\"enabled\":true,\"model\":null,\"effort\":null,\"includeImages\":true,\"instructions\":\"\"}"
+    "encoded": "{\"enabled\":true,\"model\":null,\"effort\":null,\"automatic\":false,\"includeImages\":true,\"instructions\":\"\"}"
   },
   {
     "name": "custom rephrase settings",
@@ -1170,10 +1171,11 @@
       "enabled": false,
       "model": "claude-haiku-4-5",
       "effort": "low",
+      "automatic": false,
       "includeImages": false,
       "instructions": "Keep it short.\nNo emoji."
     },
-    "encoded": "{\"enabled\":false,\"model\":\"claude-haiku-4-5\",\"effort\":\"low\",\"includeImages\":false,\"instructions\":\"Keep it short.\\nNo emoji.\"}"
+    "encoded": "{\"enabled\":false,\"model\":\"claude-haiku-4-5\",\"effort\":\"low\",\"automatic\":false,\"includeImages\":false,\"instructions\":\"Keep it short.\\nNo emoji.\"}"
   },
   {
     "name": "rephrase settings with unknown effort",

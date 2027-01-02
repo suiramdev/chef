@@ -23,7 +23,7 @@ const meta = {
     ),
   ],
   args: {
-    transcript: <p className="py-4 text-sm">The sidebar keeps its place now.</p>,
+    transcript: <p className="py-4 text-body">The sidebar keeps its place now.</p>,
     following: true,
     children: (
       <ThreadComposerView>

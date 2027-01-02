@@ -1,6 +1,6 @@
-import { cn } from "cn";
 import type { ReactNode } from "react";
 
+import { cn } from "../../../../fluid/lib/utils";
 import { TextShimmer } from "../../motion/text-shimmer";
 
 export interface ThinkingShimmerProps {

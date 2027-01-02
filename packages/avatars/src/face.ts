@@ -1,143 +1,72 @@
-import type { AvatarEyes } from "@chef/domain";
-
-import { lookOf } from "./cast";
 import type { Moment } from "./figure";
-import { detail, type Layout } from "./layout";
 import { type Eyes, type Sign, wave } from "./moves";
 
-type Mark = readonly [width: number, height: number, tilt: number];
+export const detail = { small: 24, medium: 60 } as const;
 
-export const gazes: Readonly<Record<AvatarEyes, readonly [left: Mark, right: Mark]>> = {
-  lean: [
-    [6.5, 14, 11],
-    [6.5, 14, 11],
-  ],
-  wink: [
-    [7, 13, 7],
-    [12, 5, 6],
-  ],
-  angry: [
-    [6, 13, -28],
-    [6, 13, 28],
-  ],
-  round: [
-    [11, 12, 0],
-    [11, 12, 0],
-  ],
-  odd: [
-    [7.5, 14, -3],
-    [7, 7, 0],
-  ],
-  sly: [
-    [11, 5, 17],
-    [11, 5, -17],
-  ],
-  wide: [
-    [9, 18, 9],
-    [9, 18, 9],
-  ],
-  sleepy: [
-    [11, 5, 5],
-    [11, 5, 5],
-  ],
-};
-
-export const cotton = { puff: "#f3f1ec", cuff: "#dcd8cf" } as const;
-
-const inks = { dark: "#1c1917", light: "#f6eee1" } as const;
-const readableContrast = 2.5;
 const badge = "#1f8fee";
-const eyeGap = { small: 10.5, large: 9.5 } as const;
 
-function brightness(color: string): number {
-  const [red = 0, green = 0, blue = 0] = [1, 3, 5].map((from) => {
-    const level = Number.parseInt(color.slice(from, from + 2), 16) / 255;
-
-    return level <= 0.04045 ? level / 12.92 : ((level + 0.055) / 1.055) ** 2.4;
-  });
-
-  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-}
-
-export const inkOn = (color: string): string =>
-  (brightness(color) + 0.05) / (brightness(inks.dark) + 0.05) < readableContrast
-    ? inks.light
-    : inks.dark;
-
-function pill(context: CanvasRenderingContext2D, width: number, height: number) {
+function drawCurve(context: CanvasRenderingContext2D, bend: number) {
   context.beginPath();
-  context.roundRect(-width / 2, -height / 2, width, height, Math.min(width, height) / 2);
-  context.fill();
-}
-
-function drawEye(
-  context: CanvasRenderingContext2D,
-  eyes: Eyes,
-  [width, height, tilt]: Mark,
-  scale: number,
-  open: number,
-) {
-  if (eyes === "own" || eyes === "big" || eyes === "tight") {
-    context.rotate((tilt * Math.PI) / 180);
-    pill(context, width * scale, Math.max(3.2 * scale, height * scale * open));
-
-    return;
-  }
-
-  context.scale(scale, scale);
-  context.beginPath();
-
-  if (eyes === "crossed") {
-    context.moveTo(-4.2, -4.2);
-    context.lineTo(4.2, 4.2);
-    context.moveTo(-4.2, 4.2);
-    context.lineTo(4.2, -4.2);
-  } else {
-    const bend = eyes === "happy" ? -3 : 3;
-
-    context.moveTo(-5.6, -bend);
-    context.bezierCurveTo(-2.7, bend, 2.7, bend, 5.6, -bend);
-  }
-
+  context.moveTo(-5, -bend);
+  context.bezierCurveTo(-2.5, bend, 2.5, bend, 5, -bend);
   context.stroke();
 }
 
-const markOf = (eyes: Eyes, gaze: AvatarEyes, eye: 0 | 1): Mark => {
-  if (eyes === "own") return gazes[gaze][eye];
-  if (eyes === "tight") return [6, 13, eye === 0 ? -32 : 32];
+function drawCross(context: CanvasRenderingContext2D) {
+  context.beginPath();
+  context.moveTo(-4, -4);
+  context.lineTo(4, 4);
+  context.moveTo(-4, 4);
+  context.lineTo(4, -4);
+  context.stroke();
+}
 
-  return [10, 15, 0];
-};
+function drawOval(
+  context: CanvasRenderingContext2D,
+  eyes: "own" | "big" | "tight" | "narrow",
+  side: -1 | 1,
+  open: number,
+) {
+  const tilts = { own: 0.17, big: 0.17, tight: side * 0.45, narrow: 0 };
+  const size = eyes === "big" ? 1.14 : 1;
+  const width = eyes === "narrow" ? 5.3 : 4.1 * size;
+  const height = eyes === "narrow" ? 3 : 7.8 * size;
+
+  context.rotate(tilts[eyes]);
+  context.beginPath();
+  context.ellipse(0, 0, width, Math.max(1.5, height * open), 0, 0, Math.PI * 2);
+  context.fill();
+}
+
+function drawEye(context: CanvasRenderingContext2D, eyes: Eyes, side: -1 | 1, open: number) {
+  if (eyes === "happy") drawCurve(context, -3);
+  else if (eyes === "closed") drawCurve(context, 3);
+  else if (eyes === "crossed") drawCross(context);
+  else drawOval(context, eyes, side, open);
+}
 
 export function drawFace(
   context: CanvasRenderingContext2D,
-  { avatar, pose, eyes }: Moment,
-  { head, headPlace, headScale }: Layout,
+  { pose, eyes }: Moment,
+  ink: string,
   size: number,
 ) {
-  const look = lookOf(avatar);
-  const ink = inkOn(look.color);
   const small = size <= detail.small;
-  const scale = small ? 1.36 : size <= detail.medium ? 1.09 : 0.95;
-  const gap = small ? eyeGap.small : eyeGap.large;
+  const scale = small ? 1.3 : 1;
+  const gap = small ? 9.5 : 8.5;
 
-  context.save();
-  context.translate(headPlace.x, headPlace.y);
-  context.rotate(headPlace.turn);
-  context.scale(...headScale);
   context.fillStyle = ink;
   context.strokeStyle = ink;
-  context.lineWidth = 5;
+  context.lineWidth = 4.6;
   context.lineCap = "round";
 
-  for (const eye of [0, 1] as const) {
+  for (const side of [-1, 1] as const) {
     context.save();
-    context.translate((eye === 0 ? -gap : gap) + pose.gazeX, -head.eyeHeight - pose.gazeY);
-    drawEye(context, eyes, markOf(eyes, look.eyes, eye), scale, 1 - pose.blink * 0.85);
+    context.translate(51 + side * gap + pose.gazeX, 57 - pose.gazeY);
+    context.scale(scale, scale);
+    drawEye(context, eyes, side, 1 - pose.blink * 0.85);
     context.restore();
   }
-
-  context.restore();
 }
 
 function drawBadge(context: CanvasRenderingContext2D, time: number, small: boolean) {
@@ -192,13 +121,15 @@ const drawers: Readonly<
 
 export function drawSign(
   context: CanvasRenderingContext2D,
-  { avatar, sign, time }: Moment,
+  { sign, time }: Moment,
+  color: string,
   size: number,
 ) {
   if (!sign) return;
   context.save();
-  context.fillStyle = lookOf(avatar).color;
-  context.strokeStyle = lookOf(avatar).color;
+  context.translate(5, -3);
+  context.fillStyle = color;
+  context.strokeStyle = color;
   drawers[sign](context, time, size <= detail.small);
   context.restore();
 }

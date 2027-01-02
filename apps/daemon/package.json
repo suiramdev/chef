@@ -25,6 +25,7 @@
     "@earendil-works/pi-coding-agent": "1.10.0",
     "@earendil-works/pi-mcp": "1.10.0",
     "@gotgenes/pi-anthropic-auth": "^3.9.0",
+    "@huggingface/transformers": "4.4.0",
     "@napi-rs/keyring": "^2.1.2",
     "@openuidev/lang-core": "1.1.1",
     "@usechef/plugin-sdk": "workspace:*",
@@ -32,7 +33,9 @@
     "effect": "4.0.5",
     "evlog": "^2.29.0",
     "node-pty": "^1.1.0",
+    "onnxruntime-web": "1.31.1",
     "semver": "^7.8.5",
+    "sherpa-onnx-node": "2.0.4",
     "ws": "^8.18.3"
   },
   "devDependencies": {

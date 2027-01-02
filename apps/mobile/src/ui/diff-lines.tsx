@@ -1,4 +1,4 @@
-import type { PatchLine } from "@chef/client-runtime/patch-lines";
+import type { PatchLine } from "@chef/domain/patch-lines";
 import { useState } from "react";
 
 import { DiffGroupView, DiffLinesView, DiffLineView } from "./diff-lines-view";

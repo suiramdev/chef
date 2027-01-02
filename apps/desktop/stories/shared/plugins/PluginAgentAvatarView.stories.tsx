@@ -5,7 +5,7 @@ import { PluginAgentAvatarView } from "../../../src/renderer/shared/plugins/Plug
 const meta = {
   title: "Plug-ins/Agent avatar",
   component: PluginAgentAvatarView,
-  args: { avatar: "chef", className: "inline-block size-6 shrink-0" },
+  args: { avatar: "triangle-ff8a00-round", className: "inline-block size-6 shrink-0" },
 } satisfies Meta<typeof PluginAgentAvatarView>;
 
 export default meta;

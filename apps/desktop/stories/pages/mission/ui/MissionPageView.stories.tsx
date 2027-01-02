@@ -29,11 +29,13 @@ const meta = {
     ),
   ],
   args: {
-    header: <header className="border-b p-3 text-sm font-medium">Fix the sidebar scroll</header>,
+    header: (
+      <header className="border-b p-3 text-body weight-semibold">Fix the sidebar scroll</header>
+    ),
     children: (
       <MissionContentView covered={false}>
         <RunStatusView status="running" />
-        <p className="p-4 text-sm">The sidebar keeps its place now.</p>
+        <p className="p-4 text-body">The sidebar keeps its place now.</p>
       </MissionContentView>
     ),
   },
@@ -50,7 +52,7 @@ export const Conversation: Story = {
 };
 
 export const WithSidebar: Story = {
-  args: { sidebar: <aside className="w-80 border-l p-4 text-sm">Activity</aside> },
+  args: { sidebar: <aside className="w-80 border-l p-4 text-body">Activity</aside> },
 };
 
 export const FileOpen: Story = {
@@ -58,7 +60,9 @@ export const FileOpen: Story = {
     children: (
       <MissionContentView
         covered
-        file={<div className="absolute inset-0 bg-background p-4 font-mono text-sm">README.md</div>}
+        file={
+          <div className="absolute inset-0 bg-background p-4 font-mono text-body">README.md</div>
+        }
       >
         <button type="button">Reply</button>
       </MissionContentView>

@@ -8,7 +8,6 @@ import {
   AlertDialogTitle,
 } from "@chef/ui/components/alert-dialog";
 import { Button } from "@chef/ui/components/button";
-import { Spinner } from "@chef/ui/components/spinner";
 import { useState } from "react";
 
 import { userMessage } from "../../../shared/api";
@@ -68,10 +67,9 @@ export function ConfirmDialog({
           <Button
             type="button"
             variant={destructive ? "destructive" : "default"}
-            disabled={pending}
+            loading={pending}
             onClick={() => void run()}
           >
-            {pending && <Spinner data-icon="inline-start" aria-hidden />}
             {action}
           </Button>
         </AlertDialogFooter>

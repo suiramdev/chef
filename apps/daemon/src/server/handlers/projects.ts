@@ -5,6 +5,7 @@ import { Effect } from "effect";
 
 import { repositoryBranches } from "../../missions/branches";
 import { busyMissionIds } from "../../missions/deletion";
+import { refusedFile } from "../../missions/worktree-setup";
 import { withRepositories } from "../../projects/clone";
 import { followRename, inspectRepository, RepositoryError } from "../../projects/repositories";
 import { attempt } from "../../shared/errors";
@@ -24,6 +25,7 @@ const types = [
   "attach-repositories",
   "relocate-repository",
   "set-repository-base-branch",
+  "set-repository-worktree-setup",
   "set-project-image",
   "set-project-archived",
   "delete-project",
@@ -162,6 +164,26 @@ export const projectCommand: Handler<CommandOf<(typeof types)[number]>> = (
         return yield* Effect.fail(
           new RepositoryError("This repository is no longer in the project."),
         );
+    } else if (command.type === "set-repository-worktree-setup") {
+      const missing = new RepositoryError("This repository is no longer in the project.");
+      const repository = (yield* attempt(() => store.snapshot())).projects
+        .find((item) => item.id === command.projectId)
+        ?.repositories.find((item) => item.id === command.repositoryId);
+
+      if (!repository) return yield* Effect.fail(missing);
+
+      for (const file of command.setup?.files ?? []) {
+        const problem = yield* attempt(() => refusedFile(repository.repositoryPath, file));
+
+        if (problem) return yield* Effect.fail(new RepositoryError(problem));
+      }
+
+      if (
+        !(yield* attempt(() =>
+          store.setRepositoryWorktreeSetup(command.projectId, command.repositoryId, command.setup),
+        ))
+      )
+        return yield* Effect.fail(missing);
     } else if (command.type === "set-project-image") {
       if (!(yield* attempt(() => store.setProjectImage(command.projectId, command.image))))
         return yield* Effect.fail(new RepositoryError("This project no longer exists."));

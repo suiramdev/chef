@@ -18,7 +18,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
-import { Spinner } from "@chef/ui/components/spinner";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconDisclosure } from "@pixilui/icons/react/disclosure";
 import { IconGitMerge } from "@pixilui/icons/react/git-merge";
 import { useId, type ReactNode } from "react";
@@ -47,8 +47,8 @@ export function MergeLineView({
     <li className="flex min-w-0 items-start gap-2.5">
       <CheckStateIcon state={state} className="mt-0.5 size-4" />
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="text-sm font-medium wrap-break-word">{title}</span>
-        {note && <span className="text-xs wrap-break-word text-muted-foreground">{note}</span>}
+        <span className="text-body weight-semibold wrap-break-word">{title}</span>
+        {note && <span className="text-caption wrap-break-word text-muted-foreground">{note}</span>}
       </span>
       {children}
     </li>
@@ -113,18 +113,20 @@ export function MergeButtonView({
         </Button>
         {methods.length > 1 && (
           <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  variant={variant}
-                  size="icon"
-                  aria-label="Choose how to merge"
-                  disabled={disabled}
-                />
-              }
-            >
-              <IconDisclosure aria-hidden="true" />
-            </DropdownMenuTrigger>
+            <WithTooltip label="Choose how to merge">
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant={variant}
+                    size="icon"
+                    aria-label="Choose how to merge"
+                    disabled={disabled}
+                  />
+                }
+              >
+                <IconDisclosure aria-hidden="true" />
+              </DropdownMenuTrigger>
+            </WithTooltip>
             <DropdownMenuContent align="end" className="w-64">
               <DropdownMenuRadioGroup
                 value={method}
@@ -134,7 +136,7 @@ export function MergeButtonView({
                   <DropdownMenuRadioItem key={item} value={item} closeOnClick className="h-auto">
                     <span className="flex min-w-0 flex-col py-1.5 whitespace-normal">
                       <span>{mergeMethods[item].action}</span>
-                      <span className="text-xs text-muted-foreground">
+                      <span className="text-caption text-muted-foreground">
                         {mergeMethods[item].description(baseBranch)}
                       </span>
                     </span>
@@ -146,7 +148,7 @@ export function MergeButtonView({
         )}
       </ButtonGroup>
       {reason && (
-        <p id={`${id}-reason`} className="text-xs text-pretty text-muted-foreground">
+        <p id={`${id}-reason`} className="text-caption text-pretty text-muted-foreground">
           {reason}
         </p>
       )}
@@ -165,15 +167,14 @@ export function MergeButtonView({
             </AlertDialogDescription>
           </AlertDialogHeader>
           {error && (
-            <p role="alert" className="text-sm text-destructive">
+            <p role="alert" className="text-body text-destructive">
               {error}
             </p>
           )}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={merging}>Cancel</AlertDialogCancel>
-            <Button disabled={!method || merging} onClick={onMerge}>
-              {merging && <Spinner data-icon="inline-start" aria-hidden />}
-              {merging ? "Merging…" : method ? mergeMethods[method].action : "Merge"}
+            <Button disabled={!method} loading={merging} onClick={onMerge}>
+              {method ? mergeMethods[method].action : "Merge"}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -193,13 +194,12 @@ export function ReadyButtonView({
 }) {
   return (
     <div className="flex flex-col gap-2">
-      <Button disabled={busy} onClick={onClick}>
-        {busy && <Spinner data-icon="inline-start" aria-hidden />}
+      <Button loading={busy} onClick={onClick}>
         Ready for review
       </Button>
       <p
         role={error ? "alert" : undefined}
-        className={`text-xs text-pretty ${error ? "text-destructive" : "text-muted-foreground"}`}
+        className={`text-caption text-pretty ${error ? "text-destructive" : "text-muted-foreground"}`}
       >
         {error ?? "This is a draft. Mark it as ready before merging."}
       </p>
@@ -219,12 +219,12 @@ export function SettledView({
   return (
     <section
       aria-label="Merge"
-      className="flex min-w-0 items-start gap-2.5 rounded-xl border p-4 text-sm"
+      className="flex min-w-0 items-start gap-2.5 rounded-container border p-4 text-body"
     >
       <ItemStateIcon kind={kind} state={state} draft={false} className="mt-0.5 size-4" />
       <span className="flex min-w-0 flex-col">
-        <span className="font-medium">{state === "merged" ? "Merged" : "Closed"}</span>
-        {note !== undefined && <span className="text-xs text-muted-foreground">{note}</span>}
+        <span className="weight-semibold">{state === "merged" ? "Merged" : "Closed"}</span>
+        {note !== undefined && <span className="text-caption text-muted-foreground">{note}</span>}
       </span>
     </section>
   );
@@ -232,7 +232,10 @@ export function SettledView({
 
 export function MergeCardView({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
-    <section aria-label="Merge" className="flex min-w-0 flex-col gap-4 rounded-xl border p-4">
+    <section
+      aria-label="Merge"
+      className="flex min-w-0 flex-col gap-4 rounded-container border p-4"
+    >
       <ul className="flex flex-col gap-3">{children}</ul>
       {action}
     </section>

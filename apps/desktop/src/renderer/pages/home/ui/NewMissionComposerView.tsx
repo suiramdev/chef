@@ -44,7 +44,7 @@ export function ProjectSelectView({
 }) {
   return (
     <Select
-      items={[{ value, label: value === null ? "No project" : name }]}
+      items={[{ value, label: value === null ? "without a project" : name }]}
       value={value}
       disabled={disabled}
       onValueChange={(next) => {
@@ -58,7 +58,7 @@ export function ProjectSelectView({
         aria-invalid={errorId !== undefined}
         aria-describedby={errorId}
       >
-        <SelectValue placeholder="outside a Project" />
+        <SelectValue placeholder="without a project" />
       </InlineSelectTrigger>
       <SelectContent align="center" alignItemWithTrigger={false} sideOffset={8}>
         <SelectItem value={null}>No project</SelectItem>
@@ -79,7 +79,7 @@ export function ProjectSelectView({
 
 export function StartingMission() {
   return (
-    <span role="status" className="text-xs">
+    <span role="status" className="text-caption">
       <LoadingText>Starting mission…</LoadingText>
     </span>
   );
@@ -87,7 +87,7 @@ export function StartingMission() {
 
 export function WorkspaceTray({ children }: { children: ReactNode }) {
   return (
-    <div className="mx-6 rounded-b-2xl border border-t-0 border-border/80 bg-muted/40 px-2 py-1 dark:border-border dark:bg-input/10">
+    <div className="mx-6 rounded-b-container border border-t-0 border-border bg-muted px-2 py-1">
       {children}
     </div>
   );
@@ -103,7 +103,7 @@ export function ProjectProblem({ id, message }: { id: string; message: string })
 }
 
 export function NewMissionNote({ children }: { children: string }) {
-  return <p className="text-sm text-muted-foreground">{children}</p>;
+  return <p className="text-body text-muted-foreground">{children}</p>;
 }
 
 export function ProviderProblem({
@@ -112,13 +112,28 @@ export function ProviderProblem({
   refreshing,
   local,
   onRefresh,
+  onConnect,
 }: {
   id: string;
   message: string;
   refreshing: boolean;
   local: boolean;
   onRefresh(): void;
+  onConnect?(): void;
 }) {
+  if (onConnect)
+    return (
+      <Alert id={id} variant="warning">
+        <AlertTitle>Connect a provider to start</AlertTitle>
+        <AlertDescription>
+          <p>Your first mission needs a model. What you wrote stays here while you connect one.</p>
+          <Button type="button" size="sm" variant="outline" onClick={onConnect}>
+            Connect a provider
+          </Button>
+        </AlertDescription>
+      </Alert>
+    );
+
   return (
     <Alert id={id}>
       <AlertTitle>Provider needs attention</AlertTitle>
@@ -164,14 +179,14 @@ export function NewMissionComposerView({
 }) {
   return (
     <section aria-label="New mission" className="relative mx-auto w-full max-w-3xl px-6 pt-52 pb-6">
-      <h1 className="mb-6 text-center text-3xl font-semibold tracking-tight text-balance text-shadow-sm text-shadow-background">
+      <h1 className="mb-6 text-center text-display weight-bold text-balance text-shadow-sm text-shadow-background">
         {headline} {server && <>on {server} </>}
         {inProject ? "in " : ""}
-        {project} ?
+        {project}?
       </h1>
       {composer}
       {children}
-      <div className="mt-3 space-y-3">{notes}</div>
+      <div className="mt-3 flex flex-col gap-3">{notes}</div>
     </section>
   );
 }

@@ -122,9 +122,9 @@ function Thread({
                 data-slot="message"
                 data-from={index % 2 === 0 ? "user" : "assistant"}
                 aria-label={`Message ${index + 1}`}
-                className="min-w-0 space-y-3 wrap-anywhere"
+                className="min-w-0 flex flex-col gap-3 wrap-anywhere"
               >
-                <p className="text-sm font-medium">{index % 2 === 0 ? "You" : "Assistant"}</p>
+                <p className="text-body weight-semibold">{index % 2 === 0 ? "You" : "Assistant"}</p>
                 <p data-slot="message-content">{text}</p>
                 {index === messages.length - 1
                   ? Array.from({ length: chunks }, (_, chunk) => (

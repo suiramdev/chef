@@ -12,7 +12,6 @@ import type {
   Author,
   Bot,
   ThreadEvent,
-  ThreadStatus,
   MessageContext,
   Project,
   Mission,
@@ -33,7 +32,7 @@ import type { ResolvedAgentAccount } from "../agents/accounts";
 import { botManager } from "../agents/agent-manager";
 import { Bots } from "../agents/bots";
 import type { CredentialAnswer, CredentialVault } from "../agents/credentials";
-import { agentRules } from "../agents/learning";
+import { agentRuleProposals, agentRules } from "../agents/learning";
 import { LiveSessions } from "../agents/live-sessions";
 import {
   type AgentHandOffRequest,
@@ -75,11 +74,15 @@ export type MissionStarter =
   | { readonly type: "mission"; readonly mission: Mission }
   | { readonly type: "agent-chat"; readonly botId: string };
 
+export type OwnerChanged = { readonly text: string; readonly here: boolean };
+
 export type OwnerCaller = { readonly botId: string | null; readonly missionId: string | null };
 
 export type OwnerRequest =
   | ({ readonly type: "hand-off" } & AgentHandOffRequest)
   | ({ readonly type: "take-over" } & AgentTakeOverRequest);
+
+export type SettledRun = Pick<LiveRun, "threadId" | "status" | "id" | "continues">;
 
 export interface RunServiceDependencies {
   readonly database: Database;
@@ -92,13 +95,13 @@ export interface RunServiceDependencies {
   readonly sessions?: LiveSessions;
   readonly credentials?: CredentialVault;
   readonly coalescing?: Coalescing;
-  readonly settled?: (threadId: string, status: ThreadStatus, runId: string) => void;
+  readonly settled?: (run: SettledRun) => void;
   readonly waiting?: {
     readonly after: number;
     report(run: LiveRun, approvalId: string, ask: ApprovalAsk): void;
   };
   readonly startMission: (from: MissionStarter, request: AgentMissionRequest) => Promise<Mission>;
-  readonly changeOwner: (caller: OwnerCaller, request: OwnerRequest) => Promise<string>;
+  readonly changeOwner: (caller: OwnerCaller, request: OwnerRequest) => Promise<OwnerChanged>;
   readonly deliverable?: (threadId: string) => void;
   readonly agentMessages?: AgentMessageDelivery;
 }
@@ -124,7 +127,7 @@ export class RunService {
   private readonly sessions: LiveSessions;
   private readonly credentials?: CredentialVault;
   private readonly coalescing?: Coalescing;
-  private readonly settled?: (threadId: string, status: ThreadStatus, runId: string) => void;
+  private readonly settled?: (run: SettledRun) => void;
   private readonly startMission: RunServiceDependencies["startMission"];
   private readonly changeOwner: RunServiceDependencies["changeOwner"];
   private readonly deliverable?: (threadId: string) => void;
@@ -214,6 +217,19 @@ export class RunService {
           undone: () => this.database.undoneAgentChanges(botId),
           record: (input) => this.learn(run, input),
         }),
+      ruleProposals: (run, botId) =>
+        agentRuleProposals({
+          bot: () => this.database.bot(botId),
+          declined: () => this.database.declinedRules(botId),
+          waiting: () => this.database.waitingRules(botId),
+          hold: (rule) => {
+            if (run.proposedRule !== undefined) return false;
+            run.proposedRule = rule;
+
+            return true;
+          },
+        }),
+      recordRuleProposal: (run) => this.recordRuleProposal(run),
       learn: (run, input) => this.learn(run, input),
       closing: () => this.stopping,
       emit: (run, events) => this.emit(run, events),
@@ -254,7 +270,7 @@ export class RunService {
       const status = this.activityOf(run);
 
       return status && run.mission
-        ? [{ missionId: run.mission.id, threadId: run.threadId, status }]
+        ? [{ missionId: run.mission.id, threadId: run.threadId, status, startedAt: run.startedAt }]
         : [];
     });
   }
@@ -268,7 +284,9 @@ export class RunService {
       const status = this.activityOf(run);
       const botId = run.agent?.botId;
 
-      return status && !run.mission && botId ? [{ botId, threadId: run.threadId, status }] : [];
+      return status && !run.mission && botId
+        ? [{ botId, threadId: run.threadId, status, startedAt: run.startedAt }]
+        : [];
     });
   }
 
@@ -400,17 +418,18 @@ export class RunService {
       run.mission ?? { id: run.threadId, workspaces: [] },
       project,
       prompt,
-      { mentions: requested.mentions, attachments },
+      messageContext(requested, attachments),
       skills,
     );
 
     const heading = await this.heading(author, releases);
 
-    return runPromise(
+    const accepted = await runPromise(
       steering.projector.interject((previous) =>
         steer({
           prompt: `${heading === userHeading ? "" : `${heading}\n`}${prompt}${attached.section}`,
           userPrompt: prompt,
+          spoken: requested.spoken !== undefined,
           images: attached.images,
         }).pipe(
           Effect.as(true),
@@ -425,6 +444,10 @@ export class RunService {
         ),
       ),
     );
+
+    if (accepted && (author === undefined || author.type === "person")) run.silent = false;
+
+    return accepted;
   }
 
   private async recordSteer(
@@ -487,6 +510,7 @@ export class RunService {
       children: new Map(),
       ended: false,
       status: "preparing",
+      startedAt: new Date().toISOString(),
       threadId,
       agent: owner ? botReference(owner) : undefined,
       agentName: owner?.name,
@@ -522,6 +546,7 @@ export class RunService {
     requested: ThreadRunContext,
     author?: Author,
     releases?: string,
+    outcomes?: string,
   ): Promise<void> {
     const { threadId, bot } = chat;
 
@@ -540,9 +565,11 @@ export class RunService {
       children: new Map(),
       ended: false,
       status: "preparing",
+      startedAt: new Date().toISOString(),
       threadId,
       agentName: bot.name,
       agent: botReference(bot),
+      silent: await this.startsSilent(threadId, author, releases),
     };
 
     const located = await this.validate(null, null, prompt, requested);
@@ -557,7 +584,31 @@ export class RunService {
     const heading = await this.heading(author, releases);
 
     this.launch(run, recorded, requested, reservation, (context) =>
-      executeChatRun(this.execution, run, chat, surroundings, prompt, context, located, heading),
+      executeChatRun(
+        this.execution,
+        run,
+        chat,
+        surroundings,
+        prompt,
+        context,
+        located,
+        heading,
+        outcomes,
+      ),
+    );
+  }
+
+  private async startsSilent(
+    threadId: string,
+    author: Author | undefined,
+    releases: string | undefined,
+  ): Promise<boolean> {
+    if (author?.type !== "bot" || releases === undefined) return author?.type === "chef";
+    const message = await this.database.agentMessage(releases);
+
+    return (
+      message?.kind === "answer" &&
+      (await this.database.exchangeStarter(threadId, message.exchangeId)) === "chef"
     );
   }
 
@@ -588,7 +639,7 @@ export class RunService {
           if (this.runs.get(threadId) === run) this.runs.delete(threadId);
         })
           .catch((cause: unknown) => this.callbacks.reportError(cause))
-          .finally(() => this.settled?.(threadId, run.status, run.id)),
+          .finally(() => this.settled?.(run)),
       );
 
     this.settling.add(settling);
@@ -662,7 +713,11 @@ export class RunService {
 
     return changed instanceof ThreadError
       ? refuse(changed.message)
-      : { text: changed, isError: false };
+      : {
+          text: changed.text,
+          isError: false,
+          endsTurn: request.type === "hand-off" && changed.here && !run.parent,
+        };
   }
 
   private async heading(author: Author | undefined, releases: string | undefined) {
@@ -831,6 +886,25 @@ export class RunService {
     });
   }
 
+  private async recordRuleProposal(run: MissionRun): Promise<void> {
+    const rule = run.proposedRule;
+    const botId = run.agent?.botId;
+
+    if (rule === undefined || !botId) return;
+
+    await this.serialize(run, async () => {
+      const event = await this.database.proposeRule({
+        id: randomUUID(),
+        botId,
+        missionId: run.mission.id,
+        runId: run.id,
+        rule,
+      });
+
+      this.callbacks.publish(event, run.threadId);
+    }).catch((cause: unknown) => this.callbacks.reportError(cause));
+  }
+
   private emit(run: LiveRun, events: readonly EventBody[]): Promise<void> {
     return this.serialize(run, async () => {
       const committed: ThreadEvent[] = [];
@@ -844,9 +918,19 @@ export class RunService {
           }),
         );
 
+      const status = committed.findLast((event) => event.type === "run-status");
+
+      if (status?.type === "run-status" && status.status === "completed" && !run.parent)
+        run.continues =
+          run.mission !== null &&
+          (await this.database.missionContinues(run.mission.id).catch((cause: unknown) => {
+            this.callbacks.reportError(cause);
+
+            return false;
+          }));
+
       for (const event of committed) this.callbacks.publish(event, run.threadId);
 
-      const status = committed.findLast((event) => event.type === "run-status");
       const changed =
         status?.type === "run-status"
           ? await this.track(run, () => {

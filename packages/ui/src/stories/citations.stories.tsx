@@ -64,7 +64,7 @@ export const List: Story = {
 
 export const InText: Story = {
   render: () => (
-    <p className="text-sm">
+    <p className="text-body">
       Every release has a thumbnail
       <Citation citationId="checklist" index={1} idPrefix="release" /> and notes.
     </p>

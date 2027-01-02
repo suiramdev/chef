@@ -6,6 +6,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import type { Database } from "@chef/database";
 import {
   npmPageSource,
+  PluginManifest,
   type PiExtensionCatalog,
   type PiExtensionEntry,
   type PiPackage,
@@ -97,12 +98,14 @@ const PackageManifest = Schema.fromJsonString(
     name: Schema.optional(Schema.String),
     version: Schema.optional(Schema.String),
     pi: Schema.optional(Schema.Unknown),
+    chef: Schema.optional(Schema.Unknown),
   }),
 );
 
 const decodeManifest = Schema.decodeUnknownOption(PackageManifest);
+const decodePlugin = Schema.decodeUnknownOption(PluginManifest);
 
-const readManifest = (root: string): { name?: string; version?: string; pi?: unknown } => {
+const readManifest = (root: string): typeof PackageManifest.Type => {
   const path = join(root, "package.json");
 
   return existsSync(path)
@@ -526,7 +529,8 @@ export class PiExtensions {
 
         return {
           name: fromPackage
-            ? this.packageEntryName(path, entry.metadata)
+            ? (this.pluginEntryName(path, entry.metadata, resolved) ??
+              this.packageEntryName(path, entry.metadata))
             : this.folderEntryName(path),
           path,
           enabled: stored.get(path) ?? true,
@@ -540,6 +544,24 @@ export class PiExtensions {
     const [top = path] = relative(this.directory, path).split(sep);
 
     return top.replace(/\.(ts|js|mjs|cjs)$/i, "");
+  }
+
+  private pluginEntryName(
+    path: string,
+    { source, packageRoot, baseDir }: PiSdk.PathMetadata,
+    { extensions }: PiSdk.ResolvedPaths,
+  ): string | undefined {
+    const root = packageRoot ?? baseDir;
+
+    if (root === undefined) return undefined;
+
+    const plugin = Option.getOrUndefined(decodePlugin(readManifest(root).chef));
+
+    if (plugin === undefined) return undefined;
+
+    const alone = extensions.filter((entry) => entry.metadata.source === source).length === 1;
+
+    return `${plugin.name ?? plugin.id} (${alone ? "Pi extension" : relative(root, path).split(sep).join("/")})`;
   }
 
   private packageEntryName(path: string, metadata: PiSdk.PathMetadata): string {

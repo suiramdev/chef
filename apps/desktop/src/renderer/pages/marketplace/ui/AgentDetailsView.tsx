@@ -25,8 +25,10 @@ export function LongText({ text }: { text: string }) {
   const long = text.length > shortText;
 
   return (
-    <div className="rounded-lg border px-5 py-4">
-      <p className={`text-sm whitespace-pre-wrap ${long && !open ? "line-clamp-8" : ""}`}>{text}</p>
+    <div className="rounded-control border px-5 py-4">
+      <p className={`text-body whitespace-pre-wrap ${long && !open ? "line-clamp-8" : ""}`}>
+        {text}
+      </p>
       {long && (
         <Button
           type="button"
@@ -51,9 +53,9 @@ export function InstallAgentButton({
   onInstall(): void;
 }) {
   return (
-    <Button type="button" disabled={installing} onClick={onInstall}>
+    <Button type="button" loading={installing} onClick={onInstall}>
       <IconAdd data-icon="inline-start" aria-hidden="true" />
-      {installing ? "Installing…" : "Install"}
+      Install
     </Button>
   );
 }
@@ -114,7 +116,7 @@ export function AgentSkillRow({
       )}
     >
       {installed && (
-        <span className="flex items-center gap-1 text-xs text-muted-foreground">
+        <span className="flex items-center gap-1 text-caption text-muted-foreground">
           <IconCheck aria-hidden="true" className="size-4 text-gain" />
           Installed
         </span>
@@ -181,7 +183,7 @@ export function AgentDetailsView({
       }
     >
       <DetailSection title="What it does">
-        <p className="text-sm">{description}</p>
+        <p className="text-body">{description}</p>
       </DetailSection>
       <DetailSection title={ownInstructions ? "Your instructions" : "Instructions"}>
         <LongText text={instructions} />

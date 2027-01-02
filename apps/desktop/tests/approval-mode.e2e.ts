@@ -8,6 +8,7 @@ import type { Page } from "playwright";
 
 import { choosePi, withPiDesktop } from "./pi-fixture";
 import { lastToolResult } from "./pi-model-server";
+import { openAgentWork } from "./thinking";
 
 async function request(window: Page, command: Command): Promise<Reply> {
   return window.evaluate((value) => globalThis.window.chef.request(value), command);
@@ -86,7 +87,7 @@ test("the approval setting defaults to auto, runs commands without approval card
     const locate = (page: typeof window) => ({
       approval: page.getByRole("region", { name: "Agent approval", exact: true }),
       activity: page.getByRole("region", { name: "Agent activity", exact: true }),
-      messages: page.getByRole("article", { name: "Pi message", exact: true }),
+      messages: page.getByRole("article", { name: "Agent message", exact: true }),
     });
 
     let { approval, activity, messages } = locate(window);
@@ -99,6 +100,7 @@ test("the approval setting defaults to auto, runs commands without approval card
 
     const autoSummary = activity.getByRole("button", { name: /^Thought for / });
 
+    await openAgentWork(window);
     await autoSummary.click();
 
     await expect(activity.getByRole("listitem")).toContainText("Ran a command");
@@ -159,7 +161,12 @@ test("the approval setting defaults to auto, runs commands without approval card
 
     await expect(approval).toBeVisible({ timeout: 20_000 });
     await expect(approval.locator("pre")).toHaveText("printf approval-check");
-    await expect(activity.last().getByRole("status")).toHaveText("Waiting for your approval");
+
+    await openAgentWork(window);
+
+    await expect(
+      activity.last().getByRole("button", { name: "Waiting for your approval", exact: true }),
+    ).toBeVisible();
 
     const navigation = window.getByRole("navigation", { name: "Main", exact: true });
 

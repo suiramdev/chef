@@ -13,6 +13,7 @@ import { Kbd } from "@chef/ui/components/kbd";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { Skeleton } from "@chef/ui/components/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@chef/ui/components/tabs";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import NumberFlow from "@number-flow/react";
 import { IconAdd } from "@pixilui/icons/react/add";
 import { IconDone } from "@pixilui/icons/react/done";
@@ -297,27 +298,29 @@ export function ContributionsPageView({
       aria-busy={loading}
       className="min-h-0 min-w-0 flex-1"
     >
-      <div className="relative mx-auto flex w-full max-w-5xl flex-col gap-5 px-6 pt-9 pb-16">
+      <div className="relative mx-auto flex w-full max-w-5xl flex-col gap-5 px-6 pt-10 pb-16">
         <header className="flex flex-wrap items-center justify-between gap-3">
-          <h1 id="contributions-title" className="text-xl font-semibold tracking-tight">
+          <h1 id="contributions-title" className="text-display weight-bold">
             Contributions
           </h1>
           <div className="flex items-center gap-2">
             {updated !== undefined && (
-              <span className="text-xs text-muted-foreground tabular-nums">
+              <span className="text-caption text-muted-foreground tabular-nums">
                 {`Updated ${updated}`}
               </span>
             )}
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Refresh contributions"
-              aria-busy={loading}
-              disabled={loading}
-              onClick={onRefresh}
-            >
-              <IconRegenerate aria-hidden="true" />
-            </Button>
+            <WithTooltip label="Refresh contributions">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Refresh contributions"
+                aria-busy={loading}
+                disabled={loading}
+                onClick={onRefresh}
+              >
+                <IconRegenerate aria-hidden="true" />
+              </Button>
+            </WithTooltip>
             {newRequest}
           </div>
         </header>

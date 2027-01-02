@@ -1,12 +1,13 @@
-import { avatarOf, colorName, lookOf, palette, shapeName } from "@chef/avatars";
 import {
-  type AgentAvatarId,
-  avatarEyes,
-  avatarPresetIds,
-  avatarShapes,
-  type Bot,
-  botAvatar,
-} from "@chef/domain";
+  accessoryName,
+  avatarOf,
+  colorName,
+  lookOf,
+  palette,
+  randomAvatar,
+  toneOf,
+} from "@chef/avatars";
+import { type AgentAvatarId, avatarAccessories, type Bot, botAvatar } from "@chef/domain";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 
@@ -40,12 +41,7 @@ type Draft = Pick<
   | "mcpServers"
 > & { readonly avatar: AgentAvatarId };
 
-const any = <Item,>(items: ReadonlyArray<Item>, fallback: Item): Item =>
-  items[Math.floor(Math.random() * items.length)] ?? fallback;
-
-const randomAvatar = (): AgentAvatarId => any(avatarPresetIds, "fox");
-
-const blank = (): Draft => ({
+const blank = (taken: ReadonlyArray<AgentAvatarId>): Draft => ({
   name: "",
   title: "",
   description: "",
@@ -56,17 +52,19 @@ const blank = (): Draft => ({
   availability: { type: "everywhere" },
   skills: { type: "all" },
   mcpServers: [],
-  avatar: randomAvatar(),
+  avatar: randomAvatar(taken),
 });
 
 function AvatarSheet({
   open,
   avatar,
+  taken,
   onClose,
   onChange,
 }: {
   readonly open: boolean;
   readonly avatar: AgentAvatarId;
+  readonly taken: ReadonlyArray<AgentAvatarId>;
   readonly onClose: () => void;
   readonly onChange: (avatar: AgentAvatarId) => void;
 }) {
@@ -76,43 +74,25 @@ function AvatarSheet({
     <AvatarSheetView
       open={open}
       avatar={<AvatarImage avatar={avatar} size={120} />}
-      onRandom={() =>
-        onChange(
-          avatarOf({
-            shape: any(avatarShapes, "circle"),
-            color: any(palette, { name: "", color: look.color }).color,
-            eyes: any(avatarEyes, "round"),
-          }),
-        )
-      }
+      onRandom={() => onChange(randomAvatar(taken, avatar))}
       onClose={onClose}
-      shapes={avatarShapes.map((shape) => (
-        <AvatarOptionView
-          key={shape}
-          label={shapeName(shape)}
-          chosen={look.shape === shape}
-          onPick={() => onChange(avatarOf({ ...look, shape }))}
-        >
-          <AvatarImage avatar={avatarOf({ ...look, shape })} size={46} />
-        </AvatarOptionView>
-      ))}
       colors={palette.map(({ color }) => (
         <ColorOptionView
           key={color}
           label={colorName(color)}
-          color={color}
+          color={toneOf(color).middle}
           chosen={look.color === color}
           onPick={() => onChange(avatarOf({ ...look, color }))}
         />
       ))}
-      eyes={avatarEyes.map((eyes) => (
+      accessories={avatarAccessories.map((accessory) => (
         <AvatarOptionView
-          key={eyes}
-          label={eyes}
-          chosen={look.eyes === eyes}
-          onPick={() => onChange(avatarOf({ ...look, eyes }))}
+          key={accessory}
+          label={accessoryName(accessory)}
+          chosen={look.accessory === accessory}
+          onPick={() => onChange(avatarOf({ ...look, accessory }))}
         >
-          <AvatarImage avatar={avatarOf({ ...look, eyes })} size={46} />
+          <AvatarImage avatar={avatarOf({ ...look, accessory })} size={46} />
         </AvatarOptionView>
       ))}
     />
@@ -125,8 +105,12 @@ export default function EditAgentScreen() {
   const snapshot = environment?.snapshot ?? null;
   const creating = params.botId === "new";
   const bot = snapshot?.bots.find((entry) => entry.id === params.botId);
+  const taken = (snapshot?.bots ?? []).flatMap((entry) =>
+    entry.id === params.botId || entry.archivedAt !== null ? [] : [botAvatar(entry)],
+  );
+
   const [draft, setDraft] = useState<Draft>(() =>
-    bot ? { ...bot, avatar: botAvatar(bot) } : blank(),
+    bot ? { ...bot, avatar: botAvatar(bot) } : blank(taken),
   );
 
   const [sheet, setSheet] = useState<
@@ -238,6 +222,7 @@ export default function EditAgentScreen() {
       <AvatarSheet
         open={sheet === "avatar"}
         avatar={draft.avatar}
+        taken={taken}
         onClose={() => setSheet(null)}
         onChange={(avatar) => change({ avatar })}
       />

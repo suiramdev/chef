@@ -1,6 +1,7 @@
 import { Button } from "@chef/ui/components/button";
 import { ContextMenuItem } from "@chef/ui/components/context-menu";
 import { SidebarProvider } from "@chef/ui/components/sidebar";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconCheck } from "@pixilui/icons/react/check";
 import { IconMore } from "@pixilui/icons/react/more";
 import type { Meta, StoryObj } from "@storybook/react-vite";
@@ -142,15 +143,17 @@ export const PluginParts: Story = {
         badgesId="badges"
         contextMenu={<ContextMenuItem>Delete permanently</ContextMenuItem>}
         renderMoreActions={(onOpenChange) => (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label="More actions for Fix the sidebar scroll"
-            onClick={() => onOpenChange(true)}
-          >
-            <IconMore aria-hidden="true" />
-          </Button>
+          <WithTooltip label="More actions">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label="More actions for Fix the sidebar scroll"
+              onClick={() => onOpenChange(true)}
+            >
+              <IconMore aria-hidden="true" />
+            </Button>
+          </WithTooltip>
         )}
         onOpen={fn()}
         onUnarchive={fn()}

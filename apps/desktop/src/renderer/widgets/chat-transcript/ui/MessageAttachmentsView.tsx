@@ -67,8 +67,17 @@ export function SentImageView({
       <MessageAttachmentChip
         name={name}
         meta={inline ? undefined : size}
-        media={<img src={src} alt="" decoding="async" draggable={false} onError={onError} />}
-        preview={<img src={src} alt="" decoding="async" draggable={false} />}
+        media={
+          <img
+            src={src}
+            alt=""
+            className="size-full"
+            decoding="async"
+            draggable={false}
+            onError={onError}
+          />
+        }
+        preview={<img src={src} alt="" className="h-48" decoding="async" draggable={false} />}
         render={
           <DialogTrigger render={<button type="button" aria-label={`Open image ${name}`} />} />
         }
@@ -104,7 +113,7 @@ export function ResponsePlayerView({
       playsInline
       aria-label={label}
       onError={onError}
-      className="my-3 block aspect-video w-full max-w-lg rounded-lg border border-border bg-muted object-contain"
+      className="my-3 block aspect-video w-full max-w-lg rounded-control border border-border bg-muted object-contain"
     />
   ) : (
     <audio src={url} controls aria-label={label} onError={onError} className={className} />
@@ -174,7 +183,7 @@ export function ResponseImageView({
           <button
             type="button"
             aria-label={`Open image ${label}`}
-            className="my-3 block max-w-full cursor-zoom-in rounded-lg focus-visible:outline-2 focus-visible:outline-ring"
+            className="my-3 block w-full max-w-lg cursor-zoom-in rounded-control focus-visible:outline-2 focus-visible:outline-ring"
           />
         }
       >
@@ -184,7 +193,7 @@ export function ResponseImageView({
           decoding="async"
           draggable={false}
           onError={onError}
-          className="max-h-96 max-w-full rounded-lg border border-border object-contain"
+          className="aspect-video w-full rounded-control border border-border bg-muted object-scale-down"
         />
       </DialogTrigger>
       <ImageDialogContent title={label} description={`${name} · ${size}`} src={src} />

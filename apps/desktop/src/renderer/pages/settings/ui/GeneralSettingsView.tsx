@@ -1,6 +1,5 @@
 import { Button } from "@chef/ui/components/button";
 import { Input } from "@chef/ui/components/input";
-import { Spinner } from "@chef/ui/components/spinner";
 import { IconMonitor } from "@pixilui/icons/react/monitor";
 import type { ReactNode, Ref } from "react";
 
@@ -25,13 +24,13 @@ export function MachineNameForm({
 }) {
   return (
     <form
-      className="space-y-3 px-4 py-3"
+      className="flex flex-col gap-3 px-4 py-3"
       onSubmit={(event) => {
         event.preventDefault();
         onSave();
       }}
     >
-      <label htmlFor="machine-name" className="block text-sm font-medium">
+      <label htmlFor="machine-name" className="block text-body weight-semibold">
         Name for this computer
       </label>
       <Input
@@ -51,13 +50,13 @@ export function MachineNameForm({
         }}
       />
       {error && (
-        <p id="machine-name-error" role="alert" className="text-sm text-destructive">
+        <p id="machine-name-error" role="alert" className="text-body text-destructive">
           {error}
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={pending}>
-          {pending && <Spinner />}Save name
+        <Button type="submit" loading={pending}>
+          Save name
         </Button>
         <Button type="button" variant="outline" disabled={pending} onClick={onCancel}>
           Cancel rename
@@ -99,11 +98,13 @@ export function MachineNameRow({
 export function GeneralSettingsView({
   machineId,
   announcement,
+  menuBar,
   updates,
   children,
 }: {
   machineId: string;
   announcement: string;
+  menuBar?: ReactNode;
   updates?: ReactNode;
   children: ReactNode;
 }) {
@@ -126,7 +127,7 @@ export function GeneralSettingsView({
           >
             <code
               data-testid="machine-id"
-              className="min-w-0 rounded-md bg-muted px-2 py-1 font-mono text-xs break-all text-muted-foreground"
+              className="min-w-0 rounded-control bg-muted px-2 py-1 font-mono text-caption break-all text-muted-foreground"
             >
               {machineId}
             </code>
@@ -136,6 +137,7 @@ export function GeneralSettingsView({
           {announcement}
         </p>
       </SettingsSection>
+      {menuBar}
       {updates}
     </SettingsPage>
   );

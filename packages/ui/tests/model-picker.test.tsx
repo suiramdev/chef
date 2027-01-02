@@ -109,7 +109,7 @@ function ModelPickerDemo({
 
   return (
     <div className="flex w-full max-w-2xl flex-col gap-3 pt-96">
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-body text-muted-foreground">
         {value
           ? `Selected: ${value.providerId} / ${value.modelId ?? "default"}`
           : "Nothing selected"}

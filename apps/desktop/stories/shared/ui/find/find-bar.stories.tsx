@@ -8,7 +8,7 @@ const meta = {
   component: FindBar,
   decorators: [
     (Story) => (
-      <div className="w-96 space-y-3 text-sm">
+      <div className="w-96 flex flex-col gap-3 text-body">
         <Story />
         <p id="message">The sidebar loses its place. Keep the sidebar where it was.</p>
       </div>

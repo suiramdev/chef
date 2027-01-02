@@ -40,7 +40,7 @@ export function AddAgentButton(props: ComponentProps<typeof Button>) {
 
 export function NoAgents({ addAgent }: { addAgent: ReactNode }) {
   return (
-    <div className="rounded-lg border border-dashed">
+    <div className="rounded-control border border-dashed">
       <Empty>
         <EmptyHeader>
           <EmptyMedia variant="icon">

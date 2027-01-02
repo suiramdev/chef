@@ -212,7 +212,7 @@ export const Offline: Story = {
     ),
   },
   render: (args) => (
-    <div className="space-y-8">
+    <div className="flex flex-col gap-8">
       <ConnectorsOutOfDate />
       <EntrySection title="Your connectors" layout="list">
         <ConnectorRowView {...args} />

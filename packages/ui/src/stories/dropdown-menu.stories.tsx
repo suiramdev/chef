@@ -102,13 +102,16 @@ function DocumentMenu({ side, align }: ContentProps) {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <ul aria-label="Document settings" className="space-y-1 text-sm text-muted-foreground">
+      <ul
+        aria-label="Document settings"
+        className="flex flex-col gap-1 text-body text-muted-foreground"
+      >
         <li>Ruler: {showRuler ? "Visible" : "Hidden"}</li>
         <li>Comments: {showComments ? "Visible" : "Hidden"}</li>
         <li>Layout: {layout}</li>
         <li>Menu: {settled}</li>
       </ul>
-      <p role="status" className="text-sm">
+      <p role="status" className="text-body">
         Last action: {lastAction}
       </p>
     </div>
@@ -135,7 +138,7 @@ function ControlledMenu() {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <p role="status" className="text-sm">
+      <p role="status" className="text-body">
         Closes: {closes}
       </p>
     </div>

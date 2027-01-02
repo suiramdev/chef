@@ -19,7 +19,7 @@
 @utility offscreen-entry {
   content-visibility: auto;
   contain-intrinsic-size: auto 10rem;
-  overflow-clip-margin: --spacing(2);
+  overflow-clip-margin: 2rem;
 }
 
 @utility offscreen-block {

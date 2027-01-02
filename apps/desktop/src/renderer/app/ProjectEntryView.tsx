@@ -132,7 +132,7 @@ export function ProjectEntryView({
             {icon}
             <span className="min-w-0 truncate">{name}</span>
             {serverName !== undefined && (
-              <span className="min-w-0 shrink truncate text-xs text-sidebar-foreground/60 group-data-[collapsible=icon]:hidden">
+              <span className="min-w-0 shrink truncate text-caption text-sidebar-foreground/60 group-data-[collapsible=icon]:hidden">
                 {serverName}
               </span>
             )}
@@ -210,7 +210,7 @@ export function ProjectEntryView({
       </div>
       <CollapsibleContent className="group-data-[collapsible=icon]:hidden">
         {missions === 0 ? (
-          <p className="py-1 pr-2 pl-2 text-xs text-sidebar-foreground/60">{emptyLabel}</p>
+          <p className="py-1 pr-2 pl-2 text-caption text-sidebar-foreground/60">{emptyLabel}</p>
         ) : (
           <SidebarMenu className="mt-1">{children}</SidebarMenu>
         )}

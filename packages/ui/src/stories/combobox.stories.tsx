@@ -54,7 +54,7 @@ function FrameworkPicker({
           </ComboboxList>
         </ComboboxContent>
       </Combobox>
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-body text-muted-foreground">
         {value ? `Selected: ${value}` : "No framework selected"}
       </p>
     </div>
@@ -97,7 +97,7 @@ function FrameworkChips() {
           </ComboboxList>
         </ComboboxContent>
       </Combobox>
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-body text-muted-foreground">
         {value.length > 0 ? `Selected: ${value.join(", ")}` : "No framework selected"}
       </p>
     </div>

@@ -6,8 +6,7 @@ import {
   type MarkdownDocumentHandle,
 } from "@chef/ui/components/markdown-document";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
-import { Spinner } from "@chef/ui/components/spinner";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger, WithTooltip } from "@chef/ui/components/tooltip";
 import { IconAi } from "@pixilui/icons/react/ai";
 import { IconArrowLeft } from "@pixilui/icons/react/arrow-left";
 import { IconArrowUp } from "@pixilui/icons/react/arrow-up";
@@ -47,18 +46,20 @@ export function DraftEditorHeaderView({
 }) {
   return (
     <header className="flex h-12 shrink-0 items-center gap-1 border-b border-border/60 px-3">
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        className="lg:hidden"
-        aria-label="Back to drafts"
-        onClick={onClose}
-      >
-        <IconArrowLeft aria-hidden="true" />
-      </Button>
+      <WithTooltip label="Back to drafts">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="lg:hidden"
+          aria-label="Back to drafts"
+          onClick={onClose}
+        >
+          <IconArrowLeft aria-hidden="true" />
+        </Button>
+      </WithTooltip>
       <nav
         aria-label="Breadcrumb"
-        className="flex min-w-0 flex-1 items-center gap-1 px-1 text-sm text-muted-foreground"
+        className="flex min-w-0 flex-1 items-center gap-1 px-1 text-body text-muted-foreground"
       >
         <IconKnowledge aria-hidden="true" className="size-4 shrink-0" />
         <span className="max-w-40 truncate">{projectName}</span>
@@ -67,7 +68,7 @@ export function DraftEditorHeaderView({
           {title}
         </span>
       </nav>
-      <span role="status" className="px-2 text-xs text-muted-foreground tabular-nums">
+      <span role="status" className="px-2 text-caption text-muted-foreground tabular-nums">
         {save === "saving" ? "Saving…" : save === "saved" ? "Saved" : ""}
       </span>
       <Tooltip>
@@ -90,8 +91,8 @@ export function DraftEditorHeaderView({
           Rewrite the selection or the whole draft <Kbd>{askShortcut}</Kbd>
         </TooltipContent>
       </Tooltip>
-      <Button size="sm" disabled={!launchable} onClick={onLaunch}>
-        {launching ? <Spinner /> : <IconArrowUp aria-hidden="true" />}
+      <Button size="sm" disabled={!launchable} loading={launching} onClick={onLaunch}>
+        <IconArrowUp aria-hidden="true" />
         Launch
       </Button>
       <Tooltip>
@@ -125,7 +126,7 @@ export function DraftHistoryView({
   missionName?: string;
 }) {
   return (
-    <p className="mt-3 mb-8 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+    <p className="mt-3 mb-8 flex flex-wrap items-center gap-x-2 gap-y-1 text-body text-muted-foreground">
       <span>{`Edited ${edited}`}</span>
       {launched !== undefined && (
         <>
@@ -203,14 +204,14 @@ export function DraftEditorView({
 
       <ScrollArea className="min-h-0 flex-1">
         <div className="flex min-h-full flex-col">
-          <article className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-14 pt-14 pb-12">
+          <article className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-12 pt-12 pb-12">
             <h2 ref={headingRef} tabIndex={-1} className="sr-only">
               {heading}
             </h2>
             <div
               data-slot="assist-field"
               data-assist={titleAssist === "idle" ? undefined : titleAssist}
-              className="relative -mx-4 -my-2 rounded-2xl px-4 py-2"
+              className="relative -mx-4 -my-2 rounded-container px-4 py-2"
             >
               <input
                 data-slot="assist-field-input"
@@ -228,14 +229,14 @@ export function DraftEditorView({
                   event.preventDefault();
                   onFocusBody();
                 }}
-                className="w-full bg-transparent text-4xl leading-tight font-semibold tracking-tight text-foreground outline-none placeholder:text-muted-foreground/40"
+                className="w-full bg-transparent text-display weight-bold text-foreground outline-none placeholder:text-muted-foreground"
               />
               <ComposerWave state={titleAssist} />
             </div>
             {history}
 
             {error !== undefined && (
-              <p role="alert" className="mb-4 text-sm text-destructive">
+              <p role="alert" className="mb-4 text-body text-destructive">
                 {error}
               </p>
             )}

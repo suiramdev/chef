@@ -25,6 +25,7 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@chef/ui/components/message-scroller";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconPdf } from "@pixilui/icons/react/pdf";
 import { IconSendTo } from "@pixilui/icons/react/send-to";
 import type { Meta, StoryObj } from "@storybook/react-vite";
@@ -157,7 +158,7 @@ function Thread({ autoScroll, defaultScrollPosition }: ProviderProps) {
 
   return (
     <MessageScrollerProvider autoScroll={autoScroll} defaultScrollPosition={defaultScrollPosition}>
-      <div className="flex h-120 w-lg flex-col gap-3 rounded-xl border bg-card p-3">
+      <div className="flex h-120 w-lg flex-col gap-3 rounded-container border bg-card p-3">
         <MessageScroller className="min-h-0 flex-1">
           <MessageScrollerViewport aria-label="Thread">
             <MessageScrollerContent className="mx-2">
@@ -189,9 +190,11 @@ function Thread({ autoScroll, defaultScrollPosition }: ProviderProps) {
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
           />
-          <Button type="submit" size="icon" aria-label="Send">
-            <IconSendTo />
-          </Button>
+          <WithTooltip label="Send">
+            <Button type="submit" size="icon" aria-label="Send">
+              <IconSendTo />
+            </Button>
+          </WithTooltip>
         </form>
       </div>
     </MessageScrollerProvider>

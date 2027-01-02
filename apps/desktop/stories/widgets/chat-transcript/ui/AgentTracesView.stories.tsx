@@ -14,7 +14,7 @@ import {
   NarrationView,
   SecondsView,
   StepGroupView,
-  ThinkingBubbleView,
+  LoggedThinkingView,
   ThinkingLabelView,
   ThoughtView,
   ToolDetailsView,
@@ -24,7 +24,7 @@ import {
 
 const meta = {
   title: "Chat transcript/Thinking",
-  component: ThinkingBubbleView,
+  component: LoggedThinkingView,
   decorators: [
     (Story) => (
       <div className="w-xl">
@@ -33,12 +33,9 @@ const meta = {
     ),
   ],
   args: {
-    open: false,
-    onOpenChange: fn(),
-    label: "Agent activity",
     outcome: "working",
     title: <ThinkingLabelView seconds={<SecondsView time="12s" />} />,
-    steps: (
+    children: (
       <>
         <EarlierStepsView label="3 earlier steps" onShow={fn()} />
         <ThoughtView text="The sidebar loses its place when a mission opens." />
@@ -58,29 +55,18 @@ const meta = {
         </StepGroupView>
       </>
     ),
-    hasSteps: true,
-    working: "Chef is working: Run command",
   },
-} satisfies Meta<typeof ThinkingBubbleView>;
+} satisfies Meta<typeof LoggedThinkingView>;
 
 export default meta;
 
 type Story = StoryObj<typeof meta>;
 
 export const Working: Story = {
-  play: async ({ args, canvas }) => {
+  play: async ({ canvas }) => {
     const activity = canvas.getByRole("region", { name: "Agent activity" });
 
     await expect(activity).toHaveAttribute("aria-busy", "true");
-    await expect(canvas.getByRole("status")).toHaveTextContent("Chef is working: Run command");
-    await userEvent.click(canvas.getByRole("button", { name: /Thinking/ }));
-    await expect(args.onOpenChange).toHaveBeenCalled();
-  },
-};
-
-export const WorkingOpen: Story = {
-  args: { open: true },
-  play: async ({ canvas }) => {
     await waitFor(async () =>
       expect(await canvas.findByRole("button", { name: "3 earlier steps" })).toBeVisible(),
     );
@@ -97,10 +83,11 @@ export const Answered: Story = {
   args: {
     outcome: "completed",
     title: <FinishedLabelView outcome="completed" took="1m 4s" />,
-    children: <p className="text-sm">The sidebar keeps its scroll position now.</p>,
   },
   play: async ({ canvas }) => {
-    await expect(canvas.getByRole("button", { name: "Thought for 1m 4s" })).toBeVisible();
+    await expect(canvas.queryByText(/The sidebar loses its place/)).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole("button", { name: "Thought for 1m 4s" }));
+    await expect(await canvas.findByText(/The sidebar loses its place/)).toBeInTheDocument();
   },
 };
 
@@ -118,10 +105,9 @@ export const Stopped: Story = {
 
 export const EveryStep: Story = {
   args: {
-    open: true,
     outcome: "completed",
     title: <FinishedLabelView outcome="completed" took="1m 4s" />,
-    steps: (
+    children: (
       <AgentTraceSteps>
         <TraceStepView kind="thought" status="complete" title="Thought">
           <ThoughtView text="The sidebar loses its place." />
@@ -140,7 +126,7 @@ export const EveryStep: Story = {
           <MessageDetailsView
             recipient={
               <MessageRecipientView ask>
-                <AgentNameView name="Scout" avatar="triangle-ff8a00-round" />
+                <AgentNameView name="Scout" avatar="toque-fba634-crown" />
               </MessageRecipientView>
             }
             message="Where is the store?"
@@ -163,6 +149,7 @@ export const EveryStep: Story = {
     ),
   },
   play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Thought for 1m 4s" }));
     await userEvent.click(await canvas.findByRole("button", { name: /Messaged Scout/ }));
     await waitFor(async () =>
       expect(await canvas.findByText("Asked for an answer.")).toBeVisible(),

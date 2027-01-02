@@ -1,5 +1,7 @@
 import { useId, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 
+import { playSound } from "../lib/sound";
+
 type Drag = { scope: string; id: string; token: string; slot: number | null };
 
 export function useTabReorder(
@@ -76,7 +78,10 @@ export function useTabReorder(
             change(null);
 
             if (toIndex === undefined) setAnnouncement("Tab move cancelled.");
-            else place(previous.id, toIndex);
+            else {
+              place(previous.id, toIndex);
+              playSound("select");
+            }
           },
         },
         item(id: string) {

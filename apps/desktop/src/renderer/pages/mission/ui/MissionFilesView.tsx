@@ -1,4 +1,3 @@
-import { ThinkingShimmer } from "@chef/ui/agentui/thinking-shimmer";
 import { Button } from "@chef/ui/components/button";
 import {
   Empty,
@@ -15,7 +14,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@chef/ui/components/select";
-import { Spinner } from "@chef/ui/components/spinner";
+import { Skeleton } from "@chef/ui/components/skeleton";
+import { Speck } from "@chef/ui/components/speck";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconFile } from "@pixilui/icons/react/file";
 import { IconFolderOpen } from "@pixilui/icons/react/folder-open";
 import { IconForward } from "@pixilui/icons/react/forward";
@@ -49,16 +50,17 @@ export function MissionFilesView({
     <section aria-label="File explorer" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="flex min-h-10 shrink-0 items-center justify-between gap-2 px-3">
         {workspace}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Refresh files"
-          title="Refresh files"
-          onClick={onRefresh}
-        >
-          <IconRegenerate aria-hidden="true" />
-        </Button>
+        <WithTooltip label="Refresh files">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Refresh files"
+            onClick={onRefresh}
+          >
+            <IconRegenerate aria-hidden="true" />
+          </Button>
+        </WithTooltip>
       </header>
       {children}
     </section>
@@ -66,7 +68,7 @@ export function MissionFilesView({
 }
 
 export function WorkspaceNameView({ name }: { name: string }) {
-  return <h2 className="truncate text-sm font-medium">{name}</h2>;
+  return <h2 className="truncate text-subtitle weight-semibold">{name}</h2>;
 }
 
 export function WorkspacePickerView({
@@ -101,9 +103,19 @@ export function WorkspaceOptionView({ value, name }: { value: string; name: stri
 
 export function FilesLoadingView() {
   return (
-    <p role="status" className="px-3 py-2 text-sm">
-      <ThinkingShimmer>Loading files…</ThinkingShimmer>
-    </p>
+    <div className="px-3">
+      <p role="status" className="sr-only">
+        Loading files…
+      </p>
+      <div aria-hidden="true" className="flex flex-col">
+        {["w-24", "w-32", "w-20", "w-28", "w-36"].map((width) => (
+          <div key={width} className="flex h-7 items-center gap-1.5">
+            <Skeleton className="size-4 shrink-0" />
+            <Skeleton className={`h-3 ${width}`} />
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -124,7 +136,7 @@ export function FilesErrorView({ message, onRetry }: { message: string; onRetry(
 }
 
 export function NoFilesView() {
-  return <p className="px-3 py-2 text-sm text-muted-foreground">This workspace is empty.</p>;
+  return <p className="px-3 py-2 text-body text-muted-foreground">This workspace is empty.</p>;
 }
 
 export function FileTreeView({
@@ -180,42 +192,42 @@ export function FileTreeRowView({
 }) {
   return (
     <>
-      <div
-        ref={ref}
-        role="treeitem"
-        aria-label={unsaved ? `${name}, unsaved changes` : name}
-        aria-level={level}
-        aria-posinset={position}
-        aria-setsize={siblings}
-        aria-expanded={kind === "folder" ? expanded : undefined}
-        aria-selected={selected}
-        aria-busy={loading}
-        tabIndex={tabStop ? 0 : -1}
-        title={path}
-        onClick={onActivate}
-        onFocus={onFocus}
-        className="flex h-7 min-w-0 cursor-default items-center gap-1.5 rounded-md px-1.5 text-sm outline-none select-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-selected:bg-active"
-      >
-        <Indent level={level} />
-        <span className="flex size-3.5 shrink-0 items-center justify-center text-muted-foreground">
-          {loading ? (
-            <Spinner aria-hidden="true" />
-          ) : kind === "folder" ? (
-            <IconForward aria-hidden="true" className="size-3.5" />
-          ) : null}
-        </span>
-        <RowIcon kind={kind} expanded={expanded} />
-        <span className="min-w-0 truncate">{name}</span>
-        {unsaved && (
-          <span
-            aria-hidden="true"
-            title="Unsaved changes"
-            className="mr-1 ml-auto size-1.5 shrink-0 rounded-full bg-foreground"
-          />
-        )}
-      </div>
+      <WithTooltip side="left" label={unsaved ? `${path} · Unsaved changes` : path}>
+        <div
+          ref={ref}
+          role="treeitem"
+          aria-label={unsaved ? `${name}, unsaved changes` : name}
+          aria-level={level}
+          aria-posinset={position}
+          aria-setsize={siblings}
+          aria-expanded={kind === "folder" ? expanded : undefined}
+          aria-selected={selected}
+          aria-busy={loading}
+          tabIndex={tabStop ? 0 : -1}
+          onClick={onActivate}
+          onFocus={onFocus}
+          className="flex h-7 min-w-0 cursor-default items-center gap-1.5 rounded-control px-1.5 text-body outline-none select-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-selected:bg-active"
+        >
+          <Indent level={level} />
+          <span className="flex size-3.5 shrink-0 items-center justify-center text-muted-foreground">
+            {loading ? (
+              <Speck state="busy" />
+            ) : kind === "folder" ? (
+              <IconForward aria-hidden="true" className="size-3.5" />
+            ) : null}
+          </span>
+          <RowIcon kind={kind} expanded={expanded} />
+          <span className="min-w-0 truncate">{name}</span>
+          {unsaved && (
+            <span
+              aria-hidden="true"
+              className="mr-1 ml-auto size-1.5 shrink-0 rounded-full bg-foreground"
+            />
+          )}
+        </div>
+      </WithTooltip>
       {note !== undefined && (
-        <p className="flex min-h-7 min-w-0 items-center gap-1.5 px-1.5 text-xs text-muted-foreground">
+        <p className="flex min-h-7 min-w-0 items-center gap-1.5 px-1.5 text-caption text-muted-foreground">
           <Indent level={level + 1} />
           <span className="size-3.5 shrink-0" />
           <span className="min-w-0">{note}</span>

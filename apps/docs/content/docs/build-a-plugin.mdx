@@ -26,23 +26,10 @@ You need Node.js 22.15 or later.
 <Steps>
 <Step>
 
-### Get the command
-
-`chef-plugin` creates, builds and checks plug-ins. It comes with Chef, in the `plugin-sdk` folder of the app. On macOS:
-
-```bash
-alias chef-plugin='node /Applications/Chef.app/Contents/Resources/plugin-sdk/bin/chef-plugin.js'
-```
-
-On Windows and Linux, run `node` with `resources/plugin-sdk/bin/chef-plugin.js` in Chef's folder. In the steps below, use that instead of `chef-plugin`.
-
-</Step>
-<Step>
-
 ### Create the plug-in
 
 ```bash
-chef-plugin new hello
+npx @usechef/plugin-sdk new hello
 cd hello
 npm install
 npm run dev
@@ -105,7 +92,7 @@ A plug-in has one or more of these parts:
 | [Daemon](./plugin-daemon.mdx)       | Rules, background work and saved data                                  | `src/daemon.ts` |
 | [Pi extension](./plugin-agents.mdx) | Tools, commands, models and skills for agents                          | `src/pi.ts`     |
 
-The daemon is the background program that runs your missions. `chef-plugin new hello --part app --part daemon` creates the first two parts.
+The daemon is the background program that runs your missions. `npx @usechef/plugin-sdk new hello --part app --part daemon` creates the first two parts.
 
 The `chef` section of `package.json` describes the plug-in:
 

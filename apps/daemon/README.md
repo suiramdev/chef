@@ -52,6 +52,8 @@ chef-daemon serve
 
 `serve` is the default command. It runs the daemon in the foreground, logs to stdout, and prints the directories and the listen address it uses. Stop it with Ctrl-C.
 
+On macOS, the daemon shows a Chef icon in the menu bar while it runs, whether the desktop app, a terminal or the service started it. The icon gets a dot when an agent waits for you. Its menu says how many agents are running, and lets you open Chef and restart or quit the daemon. Restarting and quitting stop the agents and terminals that are running, so the menu asks first when there are any. To hide the icon, turn off **Settings > General > Show Chef in the menu bar** in the desktop app that runs this daemon.
+
 | Command                         | What it does                                                                                                                                 |
 | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `chef-daemon serve`             | Runs the daemon in the foreground.                                                                                                           |

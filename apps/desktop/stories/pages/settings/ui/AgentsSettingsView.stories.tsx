@@ -33,9 +33,7 @@ const meta = {
           title="Software developer"
           skills="All skills"
           alwaysAsks={false}
-          avatar={
-            <AgentAvatarBadge avatar="triangle-ff8a00-round" mood="idle" className="size-6" />
-          }
+          avatar={<AgentAvatarBadge avatar="toque-fba634-crown" mood="idle" className="size-6" />}
           onDelete={remove}
         />
         <AgentRow

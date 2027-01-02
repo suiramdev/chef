@@ -1,5 +1,5 @@
 import type { AgentTaskStatus } from "@chef/domain";
-import { Spinner } from "@chef/ui/components/spinner";
+import { Speck } from "@chef/ui/components/speck";
 import { IconChecklist } from "@pixilui/icons/react/checklist";
 import { IconDone } from "@pixilui/icons/react/done";
 import { IconProgress } from "@pixilui/icons/react/progress";
@@ -14,7 +14,7 @@ const statuses: Record<AgentTaskStatus, { label: string; tone: string; icon: Rea
   "in-progress": {
     label: "In progress",
     tone: "",
-    icon: <Spinner aria-hidden="true" role={undefined} className="size-3.5" />,
+    icon: <Speck state="busy" />,
   },
   pending: {
     label: "Pending",
@@ -25,7 +25,7 @@ const statuses: Record<AgentTaskStatus, { label: string; tone: string; icon: Rea
 
 const titleTone: Record<AgentTaskStatus, string> = {
   done: "",
-  "in-progress": "font-medium",
+  "in-progress": "weight-semibold",
   pending: "text-muted-foreground",
 };
 
@@ -67,8 +67,8 @@ export function TaskListView({
   const heading = useId();
 
   return (
-    <section aria-labelledby={heading} data-slot="task-list" className="min-w-0 text-sm">
-      <p id={heading} className="mb-0.5 flex items-center gap-1 text-xs text-muted-foreground">
+    <section aria-labelledby={heading} data-slot="task-list" className="min-w-0 text-body">
+      <p id={heading} className="mb-0.5 flex items-center gap-1 text-caption text-muted-foreground">
         <IconChecklist aria-hidden="true" className="size-3 shrink-0" />
         Tasks · {done} of {total}
       </p>

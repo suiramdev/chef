@@ -12,8 +12,8 @@ const instructionsPreviewLength = 480;
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="text-sm break-words">{children}</dd>
+      <dt className="text-caption text-muted-foreground">{label}</dt>
+      <dd className="text-body break-words">{children}</dd>
     </div>
   );
 }
@@ -22,11 +22,11 @@ function Instructions({ text }: { text: string }) {
   const [expanded, setExpanded] = useState(false);
   const long = text.length > instructionsPreviewLength;
 
-  if (!text) return <p className="text-sm text-muted-foreground">No instructions yet.</p>;
+  if (!text) return <p className="text-body text-muted-foreground">No instructions yet.</p>;
 
   return (
     <div className="flex flex-col items-start gap-2">
-      <p id="agent-instructions-text" className="text-sm break-words whitespace-pre-wrap">
+      <p id="agent-instructions-text" className="text-body break-words whitespace-pre-wrap">
         {long && !expanded ? `${text.slice(0, instructionsPreviewLength).trimEnd()}…` : text}
       </p>
       {long && (
@@ -75,13 +75,13 @@ export function AgentDetailsView({
       <ScrollArea className="flex min-h-0 flex-1 flex-col">
         <div className="flex flex-col gap-6 p-4">
           <div className="flex flex-col gap-2">
-            <h3 className="text-xs text-muted-foreground">Description</h3>
-            <p className={`text-sm break-words ${description ? "" : "text-muted-foreground"}`}>
+            <h3 className="text-caption text-muted-foreground">Description</h3>
+            <p className={`text-body break-words ${description ? "" : "text-muted-foreground"}`}>
               {description || "No description yet."}
             </p>
           </div>
           <div className="flex flex-col gap-2">
-            <h3 className="text-xs text-muted-foreground">Instructions</h3>
+            <h3 className="text-caption text-muted-foreground">Instructions</h3>
             <Instructions text={instructions} />
           </div>
           <dl className="flex flex-col gap-5">

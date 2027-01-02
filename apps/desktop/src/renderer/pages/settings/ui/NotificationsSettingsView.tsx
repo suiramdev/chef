@@ -7,10 +7,12 @@ import { SettingsPage, SettingsRow, SettingsSection, SettingsCard } from "./Sett
 export function NotificationsSettingsView({
   enabled,
   onEnabledChange,
+  capsLight,
   sounds,
 }: {
   enabled: boolean;
   onEnabledChange(enabled: boolean): void;
+  capsLight?: ReactNode;
   sounds: ReactNode;
 }) {
   return (
@@ -35,6 +37,7 @@ export function NotificationsSettingsView({
               onCheckedChange={onEnabledChange}
             />
           </SettingsRow>
+          {capsLight}
         </SettingsCard>
       </SettingsSection>
       <SettingsSection title="Sounds" description="Short cues for agent activity and updates.">

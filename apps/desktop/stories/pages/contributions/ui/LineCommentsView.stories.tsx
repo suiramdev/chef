@@ -53,7 +53,6 @@ export const Writing: Story = {
           placeholder="Write a comment"
           body=""
           sendLabel="Add to review"
-          busyLabel="Adding…"
           autoFocus
           onBodyChange={fn()}
           onSend={fn()}

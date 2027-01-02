@@ -20,6 +20,7 @@ function Rephrase({ environment, snapshot, editable }: ServerPage) {
   return (
     <RephraseView
       enabled={settings.enabled}
+      automatic={settings.automatic}
       images={settings.includeImages}
       model={[
         modelLabel(catalog, settings.model),
@@ -32,6 +33,7 @@ function Rephrase({ environment, snapshot, editable }: ServerPage) {
       changed={instructions !== settings.instructions}
       saving={busy}
       onEnabled={(enabled) => change({ enabled })}
+      onAutomatic={(automatic) => change({ automatic })}
       onImages={(includeImages) => change({ includeImages })}
       onModel={() => setChoosing(true)}
       onInstructions={setText}

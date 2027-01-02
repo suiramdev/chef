@@ -120,7 +120,7 @@ export function ShortcutRecorder({
           <ShortcutKeys modifiers={recording ? held : shortcut} />
         )}
       </Button>
-      <p id={hintId} aria-live="polite" className="text-xs text-muted-foreground">
+      <p id={hintId} aria-live="polite" className="text-caption text-muted-foreground">
         {recording ? hint : ""}
       </p>
     </div>

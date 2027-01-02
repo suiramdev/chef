@@ -105,6 +105,10 @@ export function HandOffView({
   );
 }
 
+export function NoAgentMediaView() {
+  return <View style={{ width: 32, height: 32 }} />;
+}
+
 export function DeleteMissionsView({
   open,
   name,

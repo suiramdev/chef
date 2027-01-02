@@ -20,7 +20,7 @@ const meta = {
   args: {
     sender: "Dev",
     verb: "messaging",
-    target: <AgentLinkView name="Scout" agentId="scout" avatar="triangle-ff8a00-round" />,
+    target: <AgentLinkView name="Scout" agentId="scout" avatar="toque-fba634-crown" />,
     reason: "they sent each other too many messages",
   },
 } satisfies Meta<typeof AgentMessageRowView>;
@@ -36,7 +36,7 @@ export const ToAgent: Story = {
 };
 
 export const ToDeletedAgent: Story = {
-  args: { target: <AgentLinkView name="Scout" avatar="triangle-ff8a00-round" /> },
+  args: { target: <AgentLinkView name="Scout" avatar="toque-fba634-crown" /> },
 };
 
 export const ToDefaultAgent: Story = { args: { target: <AgentLinkView name="Chef" /> } };

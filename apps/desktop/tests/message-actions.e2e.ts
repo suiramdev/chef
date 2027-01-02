@@ -34,7 +34,7 @@ test("message actions copy, quote, time and rewind prompts and responses", async
     await composer.fill("And the sugar?");
     await window.getByRole("button", { name: "Send message", exact: true }).click();
     const prompts = window.getByRole("article", { name: "You message", exact: true });
-    const responses = window.getByRole("article", { name: "Pi message", exact: true });
+    const responses = window.getByRole("article", { name: "Agent message", exact: true });
 
     await expect(responses).toHaveCount(2);
     await expect(complete).toBeVisible();
@@ -45,9 +45,10 @@ test("message actions copy, quote, time and rewind prompts and responses", async
     await expect(sent).toHaveAttribute("datetime", /^\d{4}-\d{2}-\d{2}T/);
     await expect(sent).toHaveText(/\d{2}:\d{2}/);
 
-    await responses.first().hover();
+    await responses.first().locator('[data-slot="message-bubble"]').hover();
     await desktop.screenshot(test.info().outputPath("message-actions.png"), responses.first());
 
+    await prompts.first().locator('[data-slot="message-bubble"]').hover();
     await prompts.first().getByRole("button", { name: "Copy message", exact: true }).click();
 
     await expect(
@@ -56,6 +57,7 @@ test("message actions copy, quote, time and rewind prompts and responses", async
 
     expect(await window.evaluate(() => navigator.clipboard.readText())).toBe("Where is the flour?");
 
+    await responses.first().locator('[data-slot="message-bubble"]').hover();
     await firstResponse.getByRole("button", { name: "Reply", exact: true }).click();
 
     const chips = composer.locator('[data-slot="composer-mention"]');
@@ -74,8 +76,10 @@ test("message actions copy, quote, time and rewind prompts and responses", async
 
     await expect(chips).toHaveCount(0);
 
-    const more = (message: typeof responses) =>
-      message.getByRole("button", { name: "More actions", exact: true }).click();
+    const more = async (message: typeof responses) => {
+      await message.locator('[data-slot="message-bubble"]').hover();
+      await message.getByRole("button", { name: "More actions", exact: true }).click();
+    };
 
     const rewindItem = window.getByRole("menuitem", { name: /^Rewind to here/ });
 
@@ -134,7 +138,7 @@ test("message actions copy, quote, time and rewind prompts and responses", async
       });
 
     const replyTo = async (message: typeof responses) => {
-      await message.hover();
+      await message.locator('[data-slot="message-bubble"]').hover();
       await message
         .getByRole("toolbar", { name: "Message actions" })
         .getByRole("button", { name: "Reply", exact: true })

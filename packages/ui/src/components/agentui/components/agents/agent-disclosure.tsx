@@ -1,9 +1,9 @@
 "use client";
 
-import { cn } from "cn";
 import { motion, type HTMLMotionProps, useReducedMotion } from "motion/react";
 import type { CSSProperties } from "react";
 
+import { cn } from "../../../fluid/lib/utils";
 import { EASE_OUT } from "../../lib/ease";
 
 export interface AgentDisclosureProps extends Omit<HTMLMotionProps<"div">, "animate" | "initial"> {

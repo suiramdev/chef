@@ -34,7 +34,7 @@ export function NewProjectButton(props: ComponentProps<typeof Button>) {
 
 export function NoProjects({ newProject }: { newProject: ReactNode }) {
   return (
-    <div className="rounded-lg border border-dashed">
+    <div className="rounded-control border border-dashed">
       <Empty>
         <EmptyHeader>
           <EmptyMedia variant="icon">
@@ -79,7 +79,7 @@ export function FoundProjects({
   children?: ReactNode;
 }) {
   return (
-    <div className="space-y-3">
+    <div className="flex flex-col gap-3">
       {searchable && (
         <Input
           type="search"
@@ -91,7 +91,7 @@ export function FoundProjects({
         />
       )}
       {children || (
-        <p role="status" className="px-1 py-4 text-sm text-muted-foreground">
+        <p role="status" className="px-1 py-4 text-body text-muted-foreground">
           No projects match “{query.trim()}”.
         </p>
       )}

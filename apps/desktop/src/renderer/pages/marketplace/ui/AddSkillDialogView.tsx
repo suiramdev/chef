@@ -15,7 +15,6 @@ import {
   FieldLabel,
 } from "@chef/ui/components/field";
 import { Input } from "@chef/ui/components/input";
-import { Spinner } from "@chef/ui/components/spinner";
 import { useEffect, useId, useRef } from "react";
 
 import { CommandError } from "../../../shared/ui/command-error";
@@ -132,9 +131,8 @@ export function AddSkillDialogView({
             <Button type="button" variant="outline" disabled={pending} onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={pending} aria-busy={pending || undefined}>
-              {pending && <Spinner data-icon="inline-start" aria-hidden />}
-              {pending ? "Installing…" : "Install"}
+            <Button type="submit" loading={pending}>
+              Install
             </Button>
           </DialogFooter>
         </form>

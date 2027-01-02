@@ -142,7 +142,7 @@ export const PipelineStages: Story = {
     ),
   },
   play: async ({ canvas }) => {
-    await expect(canvas.getByRole("list", { name: "test" })).toBeVisible();
+    await expect(canvas.getByRole("list", { name: "Test" })).toBeVisible();
   },
 };
 

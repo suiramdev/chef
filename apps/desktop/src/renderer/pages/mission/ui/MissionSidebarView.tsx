@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from "@chef/ui/components/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@chef/ui/components/tabs";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconAgentTeam } from "@pixilui/icons/react/agent-team";
 import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
 import { IconBack } from "@pixilui/icons/react/back";
@@ -106,7 +107,9 @@ export function CountedTabView({
   return (
     <TabsTrigger value={value} aria-label={count ? `${title}, ${count}` : title}>
       {title}
-      {count ? <span className="text-xs text-muted-foreground tabular-nums">{count}</span> : null}
+      {count ? (
+        <span className="text-caption text-muted-foreground tabular-nums">{count}</span>
+      ) : null}
     </TabsTrigger>
   );
 }
@@ -171,15 +174,17 @@ function DetailHeader({
 }) {
   return (
     <header className="flex min-h-10 min-w-0 shrink-0 items-center gap-2 border-b px-2">
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        aria-label={`Back to ${back}`}
-        onClick={onBack}
-      >
-        <IconBack aria-hidden="true" />
-      </Button>
+      <WithTooltip label={`Back to ${back}`}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`Back to ${back}`}
+          onClick={onBack}
+        >
+          <IconBack aria-hidden="true" />
+        </Button>
+      </WithTooltip>
       {children}
     </header>
   );
@@ -205,9 +210,9 @@ export function DelegationDetailView({
     >
       <DetailHeader back="Activity" onBack={onBack}>
         <IconAgentTeam aria-hidden="true" className="size-5 shrink-0" />
-        <h2 className="min-w-0 truncate text-sm font-medium" title={mission}>
-          {mission}
-        </h2>
+        <WithTooltip label={mission} side="bottom">
+          <h2 className="min-w-0 truncate text-subtitle weight-semibold">{mission}</h2>
+        </WithTooltip>
         {status}
       </DetailHeader>
       <ScrollArea className="min-h-0 flex-1">
@@ -233,7 +238,7 @@ export function NoActivityView() {
 export function ActivityListView({ children }: { children: ReactNode }) {
   return (
     <ScrollArea className="min-h-0 flex-1">
-      <div className="space-y-5 p-3">{children}</div>
+      <div className="flex flex-col gap-5 p-3">{children}</div>
     </ScrollArea>
   );
 }
@@ -250,8 +255,8 @@ export function ActivitySectionView({
   children: ReactNode;
 }) {
   return (
-    <section aria-label={title} className="space-y-2">
-      <h3 className="flex items-center gap-1.5 text-xs text-muted-foreground">
+    <section aria-label={title} className="flex flex-col gap-2">
+      <h3 className="flex items-center gap-1.5 text-caption text-muted-foreground">
         <Icon aria-hidden className="size-3.5" />
         {title}
         <span className="tabular-nums">{count}</span>
@@ -279,8 +284,8 @@ export function StartedMissionItemView({
       <Item size="sm" render={<Link to="/missions/$missionId" params={{ missionId }} />}>
         {avatar ?? <IconProgress aria-hidden="true" className="size-4 shrink-0" />}
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium">{name}</span>
-          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <span className="block truncate text-body weight-semibold">{name}</span>
+          <span className="flex items-center gap-1.5 text-caption text-muted-foreground">
             <MissionStatusIcon status={status} />
             {status}
           </span>
@@ -308,8 +313,8 @@ export function DelegationItemView({
       <Item size="sm" className="text-start" render={<button type="button" onClick={onOpen} />}>
         <IconAgentTeam aria-hidden="true" className="size-5 shrink-0" />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium">{noun}</span>
-          <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+          <span className="block truncate text-body weight-semibold">{noun}</span>
+          <span className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
             <span className="min-w-0 truncate">“{mission}”</span>
             {status}
           </span>
@@ -332,7 +337,7 @@ export function PullRequestDetailView({
   return (
     <section aria-label={request} className="flex min-h-0 min-w-0 flex-1 flex-col">
       <DetailHeader back="Changes" onBack={onBack}>
-        <h2 className="text-sm font-medium">{request}</h2>
+        <h2 className="text-subtitle weight-semibold">{request}</h2>
       </DetailHeader>
       {children}
     </section>
@@ -405,7 +410,7 @@ export function TerminalWorkspaceSelectView({
 
 export function NoTerminalView({ prepared }: { prepared: boolean }) {
   return (
-    <p className="p-3 text-sm text-muted-foreground">
+    <p className="p-3 text-body text-muted-foreground">
       {prepared
         ? "Choose a workspace before opening a terminal."
         : "This mission has no prepared workspace. A terminal needs a Repository workspace."}

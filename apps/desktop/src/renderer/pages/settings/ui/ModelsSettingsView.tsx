@@ -45,12 +45,12 @@ export function ModelsSettingsView({
 }
 
 export function ModelsUnavailable() {
-  return <p className="text-sm text-muted-foreground">Models aren't available on this server.</p>;
+  return <p className="text-body text-muted-foreground">Models aren't available on this server.</p>;
 }
 
 export function AccountsLoading() {
   return (
-    <p role="status" className="text-sm">
+    <p role="status" className="text-body">
       <LoadingText>Loading your accounts…</LoadingText>
     </p>
   );
@@ -66,7 +66,7 @@ export function AccountsError({
   onRetry(): void;
 }) {
   return (
-    <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+    <div role="alert" className="flex flex-wrap items-center gap-2 text-body">
       <span className="min-w-0 flex-1">Unable to load your accounts. {message}</span>
       <Button type="button" variant="outline" size="sm" disabled={loading} onClick={onRetry}>
         Try again

@@ -1,4 +1,4 @@
-import { botAvailableIn, defaultAgentName, isMissionUnread, piAvatar } from "@chef/domain";
+import { botAvailableIn, isMissionUnread } from "@chef/domain";
 import { useState } from "react";
 
 import type { EnvironmentView } from "../model/environments";
@@ -11,13 +11,14 @@ import {
   setArchived,
   setRead,
 } from "../model/use-mission-actions";
-import { AvatarImage, BotAvatar } from "./avatar";
+import { BotAvatar } from "./avatar";
 import { Row } from "./list";
 import {
   DeleteMissionsView,
   HandOffView,
   MissionMenuView,
   RenameMissionView,
+  NoAgentMediaView,
 } from "./mission-sheets-view";
 
 export type MissionSheet = "menu" | "rename" | "hand-off" | "delete";
@@ -97,9 +98,8 @@ export function MissionSheets({
       />
       <HandOffView open={sheet === "hand-off"} onClose={close}>
         <Row
-          media={<AvatarImage avatar={piAvatar} size={32} />}
-          title={defaultAgentName}
-          detail="No specialist"
+          media={<NoAgentMediaView />}
+          title="No agent"
           trail={only && only.mission.ownerBotId === null ? "check" : undefined}
           onPress={() => void run(handOff(targets, null), "other")}
         />

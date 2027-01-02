@@ -32,7 +32,7 @@ export function PluginOrderDialogView({
             they add to Chef follows this order too.
           </DialogDescription>
         </DialogHeader>
-        <div className="rounded-lg border bg-background">
+        <div className="rounded-control border bg-background">
           <SortableList
             ids={ids}
             itemLabel={nameOf}
@@ -42,7 +42,7 @@ export function PluginOrderDialogView({
             {(id, handle) => (
               <div className="flex min-h-10 items-center gap-2 px-2">
                 {handle}
-                <span className="min-w-0 truncate text-sm">{nameOf(id)}</span>
+                <span className="min-w-0 truncate text-body">{nameOf(id)}</span>
               </div>
             )}
           </SortableList>

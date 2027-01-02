@@ -10,6 +10,7 @@ import {
 } from "@chef/ui/components/empty";
 import { ScrollArea } from "@chef/ui/components/scroll-area";
 import { LoadingText } from "@chef/ui/components/spinner";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconArrowUpRight } from "@pixilui/icons/react/arrow-up-right";
 import { IconDone } from "@pixilui/icons/react/done";
 import { IconGitBranch } from "@pixilui/icons/react/git-branch";
@@ -51,7 +52,7 @@ export function MergeStatusView({
             : `${forge} can't merge this branch until they're resolved. Merge ${base} into ${head}, resolve them, then push.`}
         </AlertDescription>
         {action && (
-          <div className="col-start-2 mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
+          <div className="col-start-2 mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-caption text-muted-foreground">
             {action}
             {reason}
           </div>
@@ -87,18 +88,19 @@ export function RefreshPullRequestView({
   onRefresh(): void;
 }) {
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon-sm"
-      aria-label={`Refresh ${request}`}
-      title={`Refresh from ${forge}`}
-      aria-busy={loading}
-      disabled={loading}
-      onClick={onRefresh}
-    >
-      <IconRegenerate aria-hidden="true" />
-    </Button>
+    <WithTooltip label={`Refresh ${request} from ${forge}`}>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label={`Refresh ${request}`}
+        aria-busy={loading}
+        disabled={loading}
+        onClick={onRefresh}
+      >
+        <IconRegenerate aria-hidden="true" />
+      </Button>
+    </WithTooltip>
   );
 }
 
@@ -148,11 +150,11 @@ export function PullRequestDetailsView({
   checks?: ReactNode;
 }) {
   return (
-    <article aria-label={`${subject} ${reference}`} className="min-w-0 space-y-6">
-      <header className="space-y-3">
+    <article aria-label={`${subject} ${reference}`} className="min-w-0 flex flex-col gap-6">
+      <header className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
           {badge}
-          <span className="text-sm tabular-nums text-muted-foreground">{reference}</span>
+          <span className="text-body tabular-nums text-muted-foreground">{reference}</span>
           <Badge variant={state === "closed" ? "outline" : "secondary"}>
             <PullRequestStateIcon state={state} />
             {stateLabels[state]}
@@ -173,8 +175,8 @@ export function PullRequestDetailsView({
         <p role="status" className="sr-only">
           {announcement}
         </p>
-        <h2 className="text-xl leading-tight font-semibold text-balance break-words">{title}</h2>
-        <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+        <h2 className="text-title weight-semibold text-balance break-words">{title}</h2>
+        <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-caption text-muted-foreground">
           {repository !== undefined && <span>{repository}</span>}
           <span className="inline-flex min-w-0 items-center gap-1 font-mono">
             <IconGitBranch aria-hidden="true" className="size-3 shrink-0" />
@@ -196,25 +198,25 @@ export function PullRequestDetailsView({
         </p>
       </header>
       {merge && (
-        <section aria-label="Merge" className="space-y-3">
+        <section aria-label="Merge" className="flex flex-col gap-3">
           {merge}
         </section>
       )}
-      <section aria-label="Checks" className="space-y-2">
+      <section aria-label="Checks" className="flex flex-col gap-2">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-sm font-medium">Checks</h3>
-          <span className="text-xs text-muted-foreground">{checksSummary}</span>
+          <h3 className="text-subtitle weight-semibold">Checks</h3>
+          <span className="text-caption text-muted-foreground">{checksSummary}</span>
         </div>
         {checks}
       </section>
-      <section aria-label="Description" className="space-y-2">
-        <h3 className="text-sm font-medium">Description</h3>
+      <section aria-label="Description" className="flex flex-col gap-2">
+        <h3 className="text-subtitle weight-semibold">Description</h3>
         {body.trim() ? (
-          <div className="min-w-0 text-sm">
+          <div className="min-w-0 text-body">
             <ResponseMarkdown text={body} />
           </div>
         ) : (
-          <p className="text-sm text-muted-foreground">No description provided.</p>
+          <p className="text-body text-muted-foreground">No description provided.</p>
         )}
       </section>
     </article>
@@ -239,12 +241,12 @@ export function MissingPullRequestView({
   onCreate(): void;
 }) {
   return (
-    <article aria-label={`${name} ${request}`} className="min-w-0 space-y-3">
+    <article aria-label={`${name} ${request}`} className="min-w-0 flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="inline-flex min-w-0 items-center gap-2 text-sm font-medium">
+        <h2 className="inline-flex min-w-0 items-center gap-2 text-subtitle weight-semibold">
           <span className="truncate">{name}</span>
           {branch && (
-            <span className="inline-flex min-w-0 items-center gap-1 font-mono text-xs font-normal text-muted-foreground">
+            <span className="inline-flex min-w-0 items-center gap-1 font-mono text-caption font-normal text-muted-foreground">
               <IconGitBranch aria-hidden="true" className="size-3 shrink-0" />
               <span className="truncate">{branch}</span>
             </span>
@@ -335,7 +337,7 @@ export function PullRequestsErrorView({
 
 export function PullRequestsLoadingView({ forge }: { forge: string }) {
   return (
-    <div className="flex items-center justify-center py-16 text-sm">
+    <div className="flex items-center justify-center py-16 text-body">
       <LoadingText>{`Checking ${forge}…`}</LoadingText>
     </div>
   );

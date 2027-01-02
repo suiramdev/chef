@@ -96,6 +96,7 @@ export function MessageMenuView({
   busy = false,
   rewindBlocked,
   forkBlocked,
+  reactions,
   onCopy,
   onReply,
   onRewind,
@@ -110,6 +111,7 @@ export function MessageMenuView({
   readonly busy?: boolean;
   readonly rewindBlocked?: string | null;
   readonly forkBlocked?: string | null;
+  readonly reactions?: ReactNode;
   readonly onCopy: () => void;
   readonly onReply: () => void;
   readonly onRewind: () => void;
@@ -118,6 +120,7 @@ export function MessageMenuView({
 }) {
   return (
     <Sheet open={open} onClose={onClose}>
+      {reactions}
       <Group>
         <Row icon="clipboard" title="Copy" onPress={onCopy} />
         {archived || !operates ? null : <Row icon="reply" title="Reply" onPress={onReply} />}

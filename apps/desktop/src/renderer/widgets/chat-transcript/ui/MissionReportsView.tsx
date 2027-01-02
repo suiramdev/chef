@@ -46,7 +46,7 @@ export function MissionReportView({
         </Link>
       )}
       <span
-        className={`inline-flex shrink-0 items-center gap-1.5 text-xs ${kind === "failed" ? "text-destructive" : "text-muted-foreground"}`}
+        className={`inline-flex shrink-0 items-center gap-1.5 text-caption ${kind === "failed" ? "text-destructive" : "text-muted-foreground"}`}
       >
         <Icon aria-hidden="true" className="size-3.5" />
         {label}
@@ -57,12 +57,12 @@ export function MissionReportView({
 
 export function MissionReportsView({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section aria-label={title} data-slot="mission-reports" className="min-w-0 text-sm">
-      <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+    <section aria-label={title} data-slot="mission-reports" className="min-w-0 text-body">
+      <p className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
         <IconGitFork aria-hidden="true" className="size-3.5 shrink-0" />
         <span className="truncate">{title}</span>
       </p>
-      <ul className="mt-2 space-y-1">{children}</ul>
+      <ul className="mt-2 flex flex-col gap-1">{children}</ul>
     </section>
   );
 }

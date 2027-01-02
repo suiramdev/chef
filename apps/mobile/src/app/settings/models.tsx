@@ -13,7 +13,9 @@ import {
   type AgentAccountSettings,
   defaultAutoEffortCeiling,
   effortLevelOrder,
+  limitStatus,
   modelFallbackLimit,
+  type ProviderUsage,
 } from "@chef/domain";
 import type { AgentAccountProvidersCommand } from "@chef/protocol";
 import { router } from "expo-router";
@@ -65,6 +67,28 @@ const moved = <Item,>(items: ReadonlyArray<Item>, from: number, to: number) => {
 
   return next;
 };
+
+const highestUse = (usage: ProviderUsage | null | undefined): number | undefined => {
+  const used = usage?.windows.flatMap(({ usedPercent }) => usedPercent ?? []) ?? [];
+
+  return used.length > 0 ? Math.max(...used) : undefined;
+};
+
+function Usage({ usage, now }: { readonly usage: ProviderUsage; readonly now: number }) {
+  return (
+    <UsageView>
+      {usage.windows.map((window) => (
+        <UsageWindowView
+          key={window.label}
+          label={window.label}
+          used={window.usedPercent}
+          status={limitStatus(window)}
+          resets={window.resetsAt ? clockTime(window.resetsAt, now) : null}
+        />
+      ))}
+    </UsageView>
+  );
+}
 
 function Models({
   environment,
@@ -145,8 +169,6 @@ function Models({
     return done !== null;
   };
 
-  const usage = account?.usage?.windows ?? [];
-
   const changeAccount = (
     patch: { readonly name: string } | { readonly paused: boolean },
     tag: string,
@@ -205,11 +227,7 @@ function Models({
                 name={known.name}
                 state={known.state}
                 detail={`${entry.name} · ${describeAccount(known)}`}
-                used={
-                  known.usage?.windows[0]
-                    ? Math.max(...known.usage.windows.map((window) => window.usedPercent))
-                    : undefined
-                }
+                used={highestUse(known.usage)}
                 onPress={() => {
                   setOpenAccount({ provider: entry.id, account: known.id });
                   setName(known.name);
@@ -223,6 +241,9 @@ function Models({
                 name={entry.name}
                 detail={`${entry.source ?? "Set outside Chef"}. An account you add here is used instead.`}
               />,
+              ...(entry.usage && entry.usage.windows.length > 0
+                ? [<Usage key={`${entry.id}-usage`} usage={entry.usage} now={now} />]
+                : []),
             ],
       )}
       onAddAccount={() => setLogin({ kind: "add" })}
@@ -316,18 +337,9 @@ function Models({
             count={accounts.length}
             renaming={pending === "rename"}
             usage={
-              usage.length === 0 ? null : (
-                <UsageView>
-                  {usage.map((window) => (
-                    <UsageWindowView
-                      key={window.label}
-                      label={window.label}
-                      used={window.usedPercent}
-                      resets={window.resetsAt ? clockTime(window.resetsAt, now) : null}
-                    />
-                  ))}
-                </UsageView>
-              )
+              account?.usage && account.usage.windows.length > 0 ? (
+                <Usage usage={account.usage} now={now} />
+              ) : null
             }
             onName={setName}
             onClose={() => setOpenAccount(null)}

@@ -38,7 +38,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@chef/ui/components/select";
-import { Spinner } from "@chef/ui/components/spinner";
 import { IconAgent } from "@pixilui/icons/react/agent";
 import { IconHide } from "@pixilui/icons/react/hide";
 import { IconReveal } from "@pixilui/icons/react/reveal";
@@ -70,6 +69,10 @@ export function EveryAgentIcon() {
       <IconAgent aria-hidden="true" className="size-4" />
     </span>
   );
+}
+
+export function NoAgentIcon() {
+  return <span aria-hidden="true" className="size-5 shrink-0" />;
 }
 
 export function CredentialForm({
@@ -206,6 +209,7 @@ export function CredentialForm({
             <InputGroupInput
               id={`${id}-value`}
               ref={valueRef}
+              data-sound="off"
               type={shown ? "text" : "password"}
               autoComplete="off"
               autoCapitalize="none"
@@ -323,8 +327,7 @@ export function CredentialForm({
         <DialogClose render={<Button type="button" variant="outline" disabled={pending} />}>
           Cancel
         </DialogClose>
-        <Button type="submit" disabled={pending}>
-          {pending && <Spinner data-icon="inline-start" aria-hidden />}
+        <Button type="submit" loading={pending}>
           {editing ? "Save" : replacedLabel !== null ? "Replace" : "Add"}
         </Button>
       </DialogFooter>

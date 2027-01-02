@@ -23,7 +23,7 @@ export function ImageDialogContent({
       <img
         src={src}
         alt={title}
-        className="mx-auto max-h-160 max-w-full rounded-lg object-contain"
+        className="aspect-video w-full rounded-control object-scale-down"
       />
     </DialogContent>
   );

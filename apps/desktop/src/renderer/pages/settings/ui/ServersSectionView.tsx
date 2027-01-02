@@ -1,15 +1,17 @@
 import { Button } from "@chef/ui/components/button";
-import { Spinner } from "@chef/ui/components/spinner";
 import { IconAdd } from "@pixilui/icons/react/add";
 import type { ReactNode } from "react";
 
-import { SettingsCard, SettingsSection } from "./SettingsLayout";
+import { SettingsCard, SettingsRowSkeleton, SettingsSection } from "./SettingsLayout";
 
 export function ServersLoading() {
   return (
-    <div className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-      <Spinner aria-hidden />
-      Loading servers…
+    <div role="status">
+      <span className="sr-only">Loading servers…</span>
+      <SettingsCard aria-hidden="true">
+        <SettingsRowSkeleton />
+        <SettingsRowSkeleton />
+      </SettingsCard>
     </div>
   );
 }

@@ -8,7 +8,6 @@ import {
   AlertDialogTitle,
 } from "@chef/ui/components/alert-dialog";
 import { Button } from "@chef/ui/components/button";
-import { Spinner } from "@chef/ui/components/spinner";
 import { useState, type ReactNode } from "react";
 
 import { pluginIcon } from "../config/icons";
@@ -54,11 +53,10 @@ export function PluginOfferView({
           variant="outline"
           size="sm"
           aria-label={`Install ${name} on this computer`}
-          disabled={installing}
+          loading={installing}
           onClick={() => setAsking(true)}
         >
-          {installing && <Spinner data-icon="inline-start" aria-hidden />}
-          {installing ? "Installing…" : "Install…"}
+          Install…
         </Button>
       </EntryRow>
       <AlertDialog open={asking} onOpenChange={setAsking}>

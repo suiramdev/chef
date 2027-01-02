@@ -2,7 +2,7 @@
 // Styles (`.dmx-*` classes and keyframes) live in src/styles/globals.css.
 import type { ComponentProps, CSSProperties } from "react";
 import { useMemo } from "react";
-import { cn } from "cn";
+import { cn } from "../fluid/lib/utils";
 
 import { useCyclePhase, useDotMatrixPhases, usePrefersReducedMotion } from "./dotmatrix-hooks";
 

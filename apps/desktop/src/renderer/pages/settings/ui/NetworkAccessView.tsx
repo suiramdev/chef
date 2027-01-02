@@ -8,7 +8,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@chef/ui/components/select";
-import { Spinner } from "@chef/ui/components/spinner";
+import { Speck } from "@chef/ui/components/speck";
 import { Switch } from "@chef/ui/components/switch";
 import { type ReactNode, useId, useState } from "react";
 
@@ -18,7 +18,7 @@ import { SettingsCard } from "./SettingsLayout";
 
 function Problem({ id, children }: { id: string; children: string }) {
   return (
-    <p id={id} role="alert" className="mt-0.5 text-xs text-destructive">
+    <p id={id} role="alert" className="mt-0.5 text-caption text-destructive">
       {children}
     </p>
   );
@@ -104,13 +104,13 @@ export function NetworkAccessView({
   const portRow = (
     <div className={row}>
       <div className="min-w-0 flex-1">
-        <label htmlFor={`${id}-port`} className="text-sm font-medium">
+        <label htmlFor={`${id}-port`} className="text-body weight-semibold">
           Port
         </label>
         {portProblem !== null ? (
           <Problem id={`${id}-port-help`}>{portProblem}</Problem>
         ) : (
-          <p id={`${id}-port-help`} className="mt-0.5 text-xs text-muted-foreground">
+          <p id={`${id}-port-help`} className="mt-0.5 text-caption text-muted-foreground">
             Change it if another app uses this one.
           </p>
         )}
@@ -138,7 +138,7 @@ export function NetworkAccessView({
       <SettingsCard data-testid="network-access">
         <div className={row}>
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
+            <div className="flex flex-wrap items-center gap-2 text-body weight-semibold">
               <span id={`${id}-listen`}>Let paired devices connect</span>
               {fromEnvironment && (
                 <Badge variant="outline" size="sm">
@@ -148,7 +148,7 @@ export function NetworkAccessView({
             </div>
             <p
               id={`${id}-listen-status`}
-              className="mt-0.5 text-xs break-words text-muted-foreground"
+              className="mt-0.5 text-caption break-words text-muted-foreground"
               data-testid="listener-status"
             >
               {portProblem !== null && !on ? `Off. Port ${portText} isn't available.` : summary}
@@ -157,12 +157,12 @@ export function NetworkAccessView({
               <Problem id={`${id}-listener-error`}>{listenerProblem}</Problem>
             )}
             {fromEnvironment && (
-              <p className="mt-0.5 text-xs text-muted-foreground">
+              <p className="mt-0.5 text-caption text-muted-foreground">
                 To choose the address here, unset CHEF_DAEMON_TCP and restart Chef.
               </p>
             )}
           </div>
-          {pending && <Spinner aria-hidden />}
+          {pending && <Speck state="busy" />}
           <Switch
             checked={on}
             disabled={pending || fromEnvironment || !supported}
@@ -185,8 +185,11 @@ export function NetworkAccessView({
             <div className="divide-y">
               <div className={row}>
                 <div className="min-w-0 flex-1">
-                  <div className="text-sm font-medium">Network</div>
-                  <p id={`${id}-network-help`} className="mt-0.5 text-xs text-muted-foreground">
+                  <div className="text-body weight-semibold">Network</div>
+                  <p
+                    id={`${id}-network-help`}
+                    className="mt-0.5 text-caption text-muted-foreground"
+                  >
                     {networkReach}
                   </p>
                 </div>
@@ -215,7 +218,7 @@ export function NetworkAccessView({
                     onEnable();
                   }}
                 >
-                  <label htmlFor={`${id}-url`} className="text-sm font-medium">
+                  <label htmlFor={`${id}-url`} className="text-body weight-semibold">
                     Https address
                   </label>
                   <div className="mt-1.5 flex gap-2">
@@ -238,7 +241,7 @@ export function NetworkAccessView({
                   {publicUrlProblem !== null ? (
                     <Problem id={`${id}-url-help`}>{publicUrlProblem}</Problem>
                   ) : (
-                    <p id={`${id}-url-help`} className="mt-1.5 text-xs text-muted-foreground">
+                    <p id={`${id}-url-help`} className="mt-1.5 text-caption text-muted-foreground">
                       The address other devices open. It must forward to 127.0.0.1:{port}.
                     </p>
                   )}

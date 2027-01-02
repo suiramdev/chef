@@ -20,7 +20,7 @@ function PageLink({ href, title, children }: { href: string; title: string; chil
     <li>
       <NavigationMenuLink href={href}>
         <span className="flex flex-col gap-0.5">
-          <span className="font-medium">{title}</span>
+          <span className="weight-semibold">{title}</span>
           <span className="text-muted-foreground">{children}</span>
         </span>
       </NavigationMenuLink>

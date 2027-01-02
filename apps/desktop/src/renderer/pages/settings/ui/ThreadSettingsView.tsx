@@ -5,9 +5,11 @@ import { IconBackgroundRun } from "@pixilui/icons/react/background-run";
 import { IconBlocked } from "@pixilui/icons/react/blocked";
 import { IconBolt } from "@pixilui/icons/react/bolt";
 import { IconChart } from "@pixilui/icons/react/chart";
+import { IconCoffee } from "@pixilui/icons/react/coffee";
 import { IconCompactContext } from "@pixilui/icons/react/compact-context";
 import { IconEnhance } from "@pixilui/icons/react/enhance";
 import { IconGuardrail } from "@pixilui/icons/react/guardrail";
+import { IconPlug } from "@pixilui/icons/react/plug";
 import { IconPullRequest } from "@pixilui/icons/react/pull-request";
 import { IconQuestion } from "@pixilui/icons/react/question";
 import { IconRaiseHand } from "@pixilui/icons/react/raise-hand";
@@ -80,6 +82,9 @@ export function ThreadSettingsView({
   backgroundCompaction,
   watchPullRequests,
   suggestPrompts,
+  keepAwake,
+  keepAwakeOnBattery,
+  keepAwakeUnavailable,
   error,
   announcement,
   onApprovalModeChange,
@@ -88,6 +93,8 @@ export function ThreadSettingsView({
   onBackgroundCompactionChange,
   onWatchPullRequestsChange,
   onSuggestPromptsChange,
+  onKeepAwakeChange,
+  onKeepAwakeOnBatteryChange,
 }: {
   approvalMode: ApprovalMode;
   interfaceMode: GenerativeUiMode;
@@ -95,6 +102,9 @@ export function ThreadSettingsView({
   backgroundCompaction: boolean;
   watchPullRequests: boolean;
   suggestPrompts: boolean;
+  keepAwake: boolean;
+  keepAwakeOnBattery: boolean;
+  keepAwakeUnavailable: string | undefined;
   error: string | undefined;
   announcement: string;
   onApprovalModeChange(mode: ApprovalMode): void;
@@ -103,6 +113,8 @@ export function ThreadSettingsView({
   onBackgroundCompactionChange(on: boolean): void;
   onWatchPullRequestsChange(on: boolean): void;
   onSuggestPromptsChange(on: boolean): void;
+  onKeepAwakeChange(on: boolean): void;
+  onKeepAwakeOnBatteryChange(on: boolean): void;
 }) {
   return (
     <>
@@ -207,8 +219,43 @@ export function ThreadSettingsView({
           </SettingsRow>
         </SettingsCard>
       </SettingsSection>
+      <SettingsSection
+        title="Power"
+        description="Whether the computer that runs this server can sleep while agents work."
+      >
+        <SettingsCard>
+          <SettingsRow
+            icon={<IconCoffee />}
+            title="Keep the computer awake while agents work"
+            description={
+              keepAwakeUnavailable ??
+              "The computer doesn't sleep from inactivity until every agent is done or waits for you. The screen can still turn off, and closing the lid can still put the computer to sleep."
+            }
+          >
+            <Switch
+              aria-label="Keep the computer awake while agents work"
+              checked={keepAwake}
+              disabled={keepAwakeUnavailable !== undefined}
+              onCheckedChange={onKeepAwakeChange}
+            />
+          </SettingsRow>
+          {keepAwake && (
+            <SettingsRow
+              icon={<IconPlug />}
+              title="Only when plugged in"
+              description="On battery, the computer sleeps as usual, even while agents work."
+            >
+              <Switch
+                aria-label="Only when plugged in"
+                checked={!keepAwakeOnBattery}
+                onCheckedChange={(pluggedInOnly) => onKeepAwakeOnBatteryChange(!pluggedInOnly)}
+              />
+            </SettingsRow>
+          )}
+        </SettingsCard>
+      </SettingsSection>
       {error && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-body text-destructive">
           {error}
         </p>
       )}

@@ -7,8 +7,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
-import { Spinner } from "@chef/ui/components/spinner";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@chef/ui/components/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger, WithTooltip } from "@chef/ui/components/tooltip";
 import { IconAdd } from "@pixilui/icons/react/add";
 import { IconAi } from "@pixilui/icons/react/ai";
 import { IconArrowUpCircle } from "@pixilui/icons/react/arrow-up-circle";
@@ -43,7 +42,7 @@ export function AddPluginButtons({ onAdd, onCreate }: { onAdd(): void; onCreate(
 
 export function OtherPluginsHint() {
   return (
-    <p className="text-sm text-muted-foreground">
+    <p className="text-body text-muted-foreground">
       Looking for something else? Add any Chef plug-in or Pi package from npm, Git or a folder with
       Add plug-in.
     </p>
@@ -65,9 +64,8 @@ export function PluginUpdatesNotice({
     <UpdateNotice
       title={`Updates for ${names}`}
       action={
-        <Button type="button" variant="outline" size="sm" disabled={updating} onClick={onUpdate}>
-          {updating && <Spinner data-icon="inline-start" aria-hidden />}
-          {updating ? "Updating…" : several ? "Update all" : "Update"}
+        <Button type="button" variant="outline" size="sm" loading={updating} onClick={onUpdate}>
+          {several ? "Update all" : "Update"}
         </Button>
       }
     >
@@ -105,13 +103,8 @@ export function PluginListActions({
   return (
     <>
       {checkable && (
-        <Button type="button" variant="ghost" size="sm" disabled={checking} onClick={onCheck}>
-          {checking && <Spinner data-icon="inline-start" aria-hidden />}
-          {checking
-            ? "Checking…"
-            : checked === undefined
-              ? "Check for updates"
-              : `Checked ${checked} · Check now`}
+        <Button type="button" variant="ghost" size="sm" loading={checking} onClick={onCheck}>
+          {checked === undefined ? "Check for updates" : `Checked ${checked} · Check now`}
         </Button>
       )}
       <Button type="button" variant="ghost" size="sm" onClick={onRefresh}>
@@ -220,13 +213,20 @@ export function FoldersMenuView({
 }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button type="button" variant="ghost" size="icon-sm" aria-label="More plug-in actions" />
-        }
-      >
-        <IconMore aria-hidden="true" />
-      </DropdownMenuTrigger>
+      <WithTooltip label="More plug-in actions">
+        <DropdownMenuTrigger
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="More plug-in actions"
+            />
+          }
+        >
+          <IconMore aria-hidden="true" />
+        </DropdownMenuTrigger>
+      </WithTooltip>
       <DropdownMenuContent align="end" className="w-64">
         <DropdownMenuItem onClick={onInspect}>
           <IconInspect aria-hidden="true" />
@@ -277,18 +277,20 @@ export function PluginMenuView({
 }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`More actions for ${name}`}
-          />
-        }
-      >
-        <IconMore aria-hidden="true" />
-      </DropdownMenuTrigger>
+      <WithTooltip label={`More actions for ${name}`}>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`More actions for ${name}`}
+            />
+          }
+        >
+          <IconMore aria-hidden="true" />
+        </DropdownMenuTrigger>
+      </WithTooltip>
       <DropdownMenuContent align="end" className="w-56">
         {onUpdate && (
           <>
@@ -318,7 +320,7 @@ export function PluginMenuView({
           </DropdownMenuItem>
         )}
         {onCopySource && (
-          <DropdownMenuItem onClick={onCopySource}>
+          <DropdownMenuItem data-sound="off" onClick={onCopySource}>
             <IconClipboard aria-hidden="true" />
             Copy source
           </DropdownMenuItem>

@@ -20,7 +20,7 @@ const meta = {
     missionId: "sidebar-scroll",
     name: "Fix the sidebar scroll",
     status: "In progress",
-    ownerAvatar: "triangle-ff8a00-round",
+    ownerAvatar: "toque-fba634-crown",
     ownerLabel: "Dev owns this mission",
   },
 } satisfies Meta<typeof StartedMissionRowView>;

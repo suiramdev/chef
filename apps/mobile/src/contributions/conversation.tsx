@@ -1,6 +1,6 @@
-import { findPatchLine, patchLines } from "@chef/client-runtime/patch-lines";
 import { formatCompactRelativeTime } from "@chef/client-runtime/relative-time";
 import type { ForgeItemDetail, ForgeReviewVerdict, ForgeTimelineEntry } from "@chef/domain";
+import { findPatchLine, patchLines } from "@chef/domain/patch-lines";
 import { useState } from "react";
 
 import type { Colors } from "../lib/theme";

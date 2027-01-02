@@ -16,7 +16,7 @@ const meta = {
   subcomponents: { SingleWorkspaceView, FoldedWorkspaceView, WorkspacePathView },
   decorators: [
     (Story) => (
-      <div className="w-80 text-sm">
+      <div className="w-80 text-body">
         <Story />
       </div>
     ),

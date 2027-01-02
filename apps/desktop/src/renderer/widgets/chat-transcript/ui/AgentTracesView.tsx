@@ -6,14 +6,12 @@ import {
   AgentTraceDetails,
   AgentTraceField,
   AgentTraceGroup,
-  AgentTraceInset,
   AgentTraceOutcome,
   AgentTraceOutput,
   AgentTraceStep,
   AgentTraceSwap,
   AgentTraceThought,
   AgentTraceTrigger,
-  AgentTraceTyping,
 } from "@chef/ui/components/agent-trace";
 import { Button } from "@chef/ui/components/button";
 import { IconAgentTeam } from "@pixilui/icons/react/agent-team";
@@ -44,7 +42,6 @@ import type { ReactNode } from "react";
 
 import { AgentAvatar } from "../../../shared/ui/agent-avatar";
 import { ResponseMarkdown } from "../../../shared/ui/markdown";
-import { MessageBubble } from "./thread-transcript";
 
 type Outcome = AgentTraceView["outcome"];
 
@@ -90,7 +87,9 @@ export function MessageRecipientView({ ask, children }: { ask: boolean; children
   return (
     <span className="inline-flex flex-wrap items-baseline gap-x-2">
       {children}
-      {ask ? <span className="text-xs text-muted-foreground">Asked for an answer.</span> : null}
+      {ask ? (
+        <span className="text-caption text-muted-foreground">Asked for an answer.</span>
+      ) : null}
     </span>
   );
 }
@@ -103,9 +102,15 @@ export function DelegationDetailsView({
   children: ReactNode;
 }) {
   return (
-    <div className="space-y-2">
+    <div className="flex flex-col gap-2">
       {children}
-      <Button type="button" variant="link" size="xs" onClick={onOpenActivity}>
+      <Button
+        type="button"
+        variant="link"
+        size="xs"
+        className="self-start"
+        onClick={onOpenActivity}
+      >
         Open in Activity
         <IconArrowRight aria-hidden="true" data-icon="inline-end" />
       </Button>
@@ -194,7 +199,7 @@ export function ToolDetailsView({
   return (
     <AgentTraceDetails>
       <AgentTraceField label="Tool">
-        <span className="font-mono text-xs">{toolName}</span>
+        <span className="font-mono text-caption">{toolName}</span>
       </AgentTraceField>
       <AgentTraceField label="Input">
         <AgentTraceOutput>{input}</AgentTraceOutput>
@@ -212,6 +217,7 @@ export function TraceStepView({
   title,
   summary,
   meta,
+  defaultOpen,
   children,
 }: {
   kind: TraceKind;
@@ -219,10 +225,12 @@ export function TraceStepView({
   title: string;
   summary?: string;
   meta?: string;
+  defaultOpen?: boolean;
   children: ReactNode;
 }) {
   return (
     <AgentTraceStep
+      defaultOpen={defaultOpen}
       icon={<StepIconView kind={kind} waiting={status === "waiting"} />}
       status={status}
       title={title}
@@ -323,68 +331,34 @@ export function EarlierStepsView({ label, onShow }: { label: string; onShow(): v
   );
 }
 
-export function ThinkingBubbleView({
-  open,
-  onOpenChange,
-  label,
+export function LoggedThinkingView({
   outcome,
   title,
   cards,
-  steps,
-  hasSteps,
-  working,
   children,
 }: {
-  open: boolean;
-  onOpenChange(open: boolean): void;
-  label: string;
   outcome: Outcome;
   title: ReactNode;
   cards?: ReactNode;
-  steps: ReactNode;
-  hasSteps: boolean;
-  working: string;
-  children?: ReactNode;
+  children: ReactNode;
 }) {
   const active = outcome === "working" || outcome === "waiting";
 
   return (
     <AgentTrace
-      open={open}
-      onOpenChange={onOpenChange}
+      defaultOpen={active}
       render={<section />}
       data-slot="run-trace"
-      aria-label={label}
+      aria-label="Agent activity"
       aria-busy={active}
     >
-      <div className="ps-3.5">
-        <AgentTraceTrigger>
-          <AgentTraceSwap value={outcome}>{title}</AgentTraceSwap>
-        </AgentTraceTrigger>
-      </div>
+      <AgentTraceTrigger>
+        <AgentTraceSwap value={outcome}>{title}</AgentTraceSwap>
+      </AgentTraceTrigger>
       {cards}
-      {active || children ? (
-        <MessageBubble from="assistant" wide={open}>
-          {hasSteps && <AgentTraceInset divided={Boolean(children)}>{steps}</AgentTraceInset>}
-          {children ? (
-            <div data-slot="message-content" className="min-w-0 space-y-2">
-              {children}
-            </div>
-          ) : (
-            <AgentTraceTyping still={outcome === "waiting"}>
-              {outcome === "waiting" ? "Waiting for your approval" : working}
-            </AgentTraceTyping>
-          )}
-        </MessageBubble>
-      ) : (
-        <AgentTraceContent>
-          <div className="-mt-2.5">
-            <MessageBubble from="assistant" wide>
-              <div className="flex min-w-0 flex-col gap-2.5">{steps}</div>
-            </MessageBubble>
-          </div>
-        </AgentTraceContent>
-      )}
+      <AgentTraceContent>
+        <div className="flex min-w-0 flex-col gap-2.5">{children}</div>
+      </AgentTraceContent>
     </AgentTrace>
   );
 }

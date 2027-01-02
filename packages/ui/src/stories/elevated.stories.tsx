@@ -21,10 +21,10 @@ type Story = StoryObj<typeof meta>;
 
 export const Nested: Story = {
   render: ({ offset }) => (
-    <Elevated offset={offset} className="w-80 rounded-2xl p-4">
-      <p className="mb-4 text-sm">Card, 2 levels above the page</p>
-      <Elevated offset={offset} className="rounded-xl p-4">
-        <p className="mb-4 text-sm">Panel, 2 levels above the card</p>
+    <Elevated offset={offset} className="w-80 rounded-container p-4">
+      <p className="mb-4 text-body">Card, 2 levels above the page</p>
+      <Elevated offset={offset} className="rounded-container p-4">
+        <p className="mb-4 text-body">Panel, 2 levels above the card</p>
         <Select defaultValue="week">
           <SelectTrigger aria-label="Period">
             <SelectValue />
@@ -44,11 +44,11 @@ export const AsList: Story = {
     <Elevated
       offset={offset}
       shadowLevel={2}
-      className="w-80 divide-y rounded-xl"
+      className="w-80 divide-y rounded-container"
       render={<ul aria-label="Servers" />}
     >
-      <li className="px-4 py-3 text-sm">This computer</li>
-      <li className="px-4 py-3 text-sm">Studio</li>
+      <li className="px-4 py-3 text-body">This computer</li>
+      <li className="px-4 py-3 text-body">Studio</li>
     </Elevated>
   ),
   play: async ({ canvas }) => {

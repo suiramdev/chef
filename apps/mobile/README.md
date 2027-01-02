@@ -37,13 +37,13 @@ the app asks you to confirm that the address is yours on NetBird. It refuses htt
 
 ## Where things are
 
-| Path             | What                                                                                      |
-| ---------------- | ----------------------------------------------------------------------------------------- |
-| `src/app`        | One file per screen (Expo Router)                                                         |
-| `src/ui`         | The design system on native views                                                         |
-| `src/model`      | Connections, remote reads, preferences, notifications                                     |
-| `src/mission`, … | Parts of one area: `mission`, `contributions`, `marketplace`, `settings`                  |
-| `*.dom.tsx`      | Web views: the prompt editor, agent interfaces, the terminal and drawing the felt avatars |
+| Path             | What                                                                                 |
+| ---------------- | ------------------------------------------------------------------------------------ |
+| `src/app`        | One file per screen (Expo Router)                                                    |
+| `src/ui`         | The design system on native views                                                    |
+| `src/model`      | Connections, remote reads, preferences, notifications                                |
+| `src/mission`, … | Parts of one area: `mission`, `contributions`, `marketplace`, `settings`             |
+| `*.dom.tsx`      | Web views: the prompt editor, agent interfaces, the terminal and drawing the avatars |
 
 Colors come from `packages/ui` and icons from PixilUI. After changing a token or using a new icon,
 run `bun run theme` or `bun run icons`; a test fails when they are out of date.

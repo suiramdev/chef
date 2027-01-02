@@ -43,11 +43,11 @@ const meta = {
     onDiscard: fn(),
     children: (
       <IdentityStepView
-        avatar="triangle-ff8a00-round"
+        avatar="toque-fba634-crown"
         randomize={
-          <RandomAvatarButton value="triangle-ff8a00-round" taken={[]} onValueChange={fn()} />
+          <RandomAvatarButton value="toque-fba634-crown" taken={[]} onValueChange={fn()} />
         }
-        options={<AvatarOptions value="triangle-ff8a00-round" onValueChange={fn()} />}
+        options={<AvatarOptions value="toque-fba634-crown" onValueChange={fn()} />}
       >
         <TextInputView
           id="new-agent-name"
@@ -131,7 +131,10 @@ export const Capabilities: Story = {
 export const Adding: Story = {
   args: { step: 2, busy: true, children: null },
   play: async () => {
-    await expect(await screen.findByRole("button", { name: "Adding…" })).toBeDisabled();
+    const add = await screen.findByRole("button", { name: "Add agent" });
+
+    await expect(add).toBeDisabled();
+    await expect(add).toHaveAttribute("aria-busy", "true");
   },
 };
 

@@ -7,7 +7,6 @@ import {
 } from "@chef/ui/components/dialog";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@chef/ui/components/field";
 import { Input } from "@chef/ui/components/input";
-import { Spinner } from "@chef/ui/components/spinner";
 import { useId, useState } from "react";
 
 import { userMessage } from "../../../shared/api";
@@ -101,8 +100,7 @@ export function PairedDevice({
         >
           Pair another
         </Button>
-        <Button type="submit" disabled={pending}>
-          {pending && <Spinner data-icon="inline-start" aria-hidden />}
+        <Button type="submit" loading={pending}>
           Done
         </Button>
       </DialogFooter>

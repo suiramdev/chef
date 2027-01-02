@@ -1,4 +1,4 @@
-import type { ProviderUsageWindow } from "@chef/domain";
+import { limitStatus, type ProviderUsageWindow } from "@chef/domain";
 import type { Credential } from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { Effect, Option, Schema } from "effect";
@@ -10,6 +10,7 @@ import {
   type StoredProviderAccount,
   withProviderAccount,
 } from "./provider-accounts";
+import { windowLabel } from "./quota";
 
 const timeoutMs = 10_000;
 
@@ -23,6 +24,8 @@ const AnthropicWindow = Schema.Struct({
 const AnthropicUsage = Schema.Struct({
   five_hour: Schema.optional(Schema.NullOr(AnthropicWindow)),
   seven_day: Schema.optional(Schema.NullOr(AnthropicWindow)),
+  seven_day_opus: Schema.optional(Schema.NullOr(AnthropicWindow)),
+  seven_day_sonnet: Schema.optional(Schema.NullOr(AnthropicWindow)),
 });
 
 const AnthropicProfile = Schema.Struct({
@@ -47,6 +50,50 @@ const CodexUsage = Schema.Struct({
         primary_window: Schema.optional(Schema.NullOr(CodexWindow)),
         secondary_window: Schema.optional(Schema.NullOr(CodexWindow)),
       }),
+    ),
+  ),
+});
+
+const CopilotUsage = Schema.Struct({
+  login: Schema.optional(Schema.NullOr(Schema.String)),
+  copilot_plan: Schema.optional(Schema.NullOr(Schema.String)),
+  quota_reset_date: Schema.optional(Schema.NullOr(Schema.String)),
+  quota_snapshots: Schema.optional(
+    Schema.NullOr(
+      Schema.Struct({
+        premium_interactions: Schema.optional(
+          Schema.NullOr(
+            Schema.Struct({
+              percent_remaining: Schema.optional(Schema.Number),
+              unlimited: Schema.optional(Schema.Boolean),
+              overage_permitted: Schema.optional(Schema.Boolean),
+            }),
+          ),
+        ),
+      }),
+    ),
+  ),
+});
+
+const KimiCount = Schema.optional(Schema.Union([Schema.Finite, Schema.FiniteFromString]));
+
+const KimiDetail = Schema.Struct({
+  limit: KimiCount,
+  used: KimiCount,
+  remaining: KimiCount,
+  resetTime: Schema.optional(Schema.NullOr(Schema.String)),
+});
+
+const KimiUsage = Schema.Struct({
+  usage: Schema.optional(Schema.NullOr(KimiDetail)),
+  limits: Schema.optional(
+    Schema.NullOr(
+      Schema.Array(
+        Schema.Struct({
+          window: Schema.Struct({ duration: Schema.Finite, timeUnit: Schema.String }),
+          detail: KimiDetail,
+        }),
+      ),
     ),
   ),
 });
@@ -84,11 +131,16 @@ async function anthropic(token: string): Promise<Report> {
     ),
   ]);
 
-  const window = (label: string, value: typeof AnthropicWindow.Type | null | undefined) =>
+  const window = (
+    label: string,
+    value: typeof AnthropicWindow.Type | null | undefined,
+    modelFamily?: string,
+  ) =>
     value
       ? [
           {
             label,
+            ...(modelFamily ? { modelFamily } : undefined),
             usedPercent: Math.round(value.utilization),
             resetsAt: value.resets_at === null ? null : Date.parse(value.resets_at) || null,
           },
@@ -96,7 +148,12 @@ async function anthropic(token: string): Promise<Report> {
       : [];
 
   return {
-    windows: [...window("5-hour", usage?.five_hour), ...window("Weekly", usage?.seven_day)],
+    windows: [
+      ...window("5-hour", usage?.five_hour),
+      ...window("Weekly", usage?.seven_day),
+      ...window("Weekly (Opus)", usage?.seven_day_opus, "opus"),
+      ...window("Weekly (Sonnet)", usage?.seven_day_sonnet, "sonnet"),
+    ],
     plan: planName(profile?.organization?.organization_type),
     hint: profile?.account?.email ?? undefined,
   };
@@ -136,6 +193,94 @@ async function codex(token: string, accountId: string | undefined): Promise<Repo
   };
 }
 
+const time = (value: string | null | undefined): number | null =>
+  value ? Date.parse(value) || null : null;
+
+export function copilotReport(usage: typeof CopilotUsage.Type | undefined): Report {
+  const premium = usage?.quota_snapshots?.premium_interactions;
+  const left = premium?.unlimited ? undefined : premium?.percent_remaining;
+
+  return {
+    windows:
+      left === undefined
+        ? []
+        : [
+            {
+              label: "Monthly",
+              usedPercent: Math.round(100 - left),
+              resetsAt: time(usage?.quota_reset_date),
+              ...(left <= 0 && premium?.overage_permitted
+                ? { status: "warning" as const }
+                : undefined),
+            },
+          ],
+    plan: planName(usage?.copilot_plan),
+    hint: usage?.login ?? undefined,
+  };
+}
+
+const kimiMinutes: Readonly<Record<string, number>> = {
+  TIME_UNIT_MINUTE: 1,
+  TIME_UNIT_HOUR: 60,
+  TIME_UNIT_DAY: 1_440,
+};
+
+export function kimiReport(usage: typeof KimiUsage.Type | undefined): Report {
+  const window = (label: string, detail: typeof KimiDetail.Type | null | undefined) => {
+    const limit = detail?.limit ?? 0;
+    const used =
+      detail?.used ?? (detail?.remaining === undefined ? undefined : limit - detail.remaining);
+
+    return limit > 0 && used !== undefined
+      ? [
+          {
+            label,
+            usedPercent: Math.round((used / limit) * 100),
+            resetsAt: time(detail?.resetTime),
+          },
+        ]
+      : [];
+  };
+
+  return {
+    windows: [
+      ...(usage?.limits ?? []).flatMap(({ window: { duration, timeUnit }, detail }) => {
+        const unit = kimiMinutes[timeUnit];
+
+        return unit === undefined ? [] : window(windowLabel(duration * unit, ""), detail);
+      }),
+      ...window("Weekly", usage?.usage),
+    ],
+  };
+}
+
+export const decodeCopilotUsage = Schema.decodeUnknownOption(CopilotUsage);
+
+export const decodeKimiUsage = Schema.decodeUnknownOption(KimiUsage);
+
+const copilotCredential = Schema.decodeUnknownOption(
+  Schema.Struct({ refresh: Schema.String, enterpriseUrl: Schema.optional(Schema.String) }),
+);
+
+async function copilot(credential: Credential | undefined): Promise<Report | null> {
+  const stored = Option.getOrUndefined(copilotCredential(credential));
+
+  if (!stored) return null;
+
+  const { refresh, enterpriseUrl } = stored;
+  const host = enterpriseUrl
+    ? new URL(enterpriseUrl.includes("://") ? enterpriseUrl : `https://${enterpriseUrl}`).hostname
+    : "github.com";
+
+  return copilotReport(
+    await read(
+      `https://api.${host}/copilot_internal/user`,
+      { Authorization: `token ${refresh}`, Accept: "application/json" },
+      CopilotUsage,
+    ),
+  );
+}
+
 const codexCredential = Schema.decodeUnknownOption(
   Schema.Struct({ accountId: Schema.optional(Schema.String) }),
 );
@@ -145,7 +290,24 @@ async function report(
   account: StoredProviderAccount,
   credential: Credential | undefined,
 ): Promise<Report | null> {
-  const token = (await runtime.getAuth(account.providerId))?.auth.apiKey;
+  if (account.providerId === "github-copilot") return copilot(credential);
+
+  const auth = (await runtime.getAuth(account.providerId))?.auth;
+  const token = auth?.apiKey;
+
+  if (account.providerId === "kimi-coding") {
+    const authorization = token ? `Bearer ${token}` : auth?.headers?.Authorization;
+
+    return authorization
+      ? kimiReport(
+          await read(
+            "https://api.kimi.com/coding/v1/usages",
+            { Authorization: authorization },
+            KimiUsage,
+          ),
+        )
+      : null;
+  }
 
   if (!token) return null;
 
@@ -167,19 +329,56 @@ async function refreshAccount(
 
   if (!found) return;
 
-  await accounts.measured(account, found.windows);
   await accounts.save(account, {
+    ...(found.windows.length > 0
+      ? { usage: { windows: found.windows, readAt: Date.now() } }
+      : undefined),
     ...(found.plan ? { plan: found.plan } : undefined),
     ...(found.hint ? { hint: found.hint } : undefined),
     ...(account.limited &&
     found.windows.length > 0 &&
-    found.windows.every(({ usedPercent }) => usedPercent < 100)
+    found.windows.every((window) => limitStatus(window) !== "reached")
       ? { limited: false, limitedUntil: null }
       : undefined),
   });
 }
 
-const reporting: ReadonlySet<string> = new Set(["anthropic", "openai-codex"]);
+const reporting: ReadonlySet<string> = new Set([
+  "anthropic",
+  "openai-codex",
+  "github-copilot",
+  "kimi-coding",
+]);
+
+const reports = ({ type, providerId, paused, signedOut }: StoredProviderAccount): boolean =>
+  (type === "oauth" || providerId === "kimi-coding") &&
+  !paused &&
+  !signedOut &&
+  reporting.has(providerId);
+
+export async function refreshAccountUsage(
+  runtime: ModelRuntime,
+  accounts: ProviderAccounts,
+  account: StoredProviderAccount,
+  credentialOf: CredentialReader,
+): Promise<void> {
+  if (!reports(account)) return;
+
+  await runPromise(
+    attempt(() => refreshAccount(runtime, accounts, account, credentialOf)).pipe(
+      Effect.catch((cause) =>
+        Effect.sync(() =>
+          log.warn({
+            action: "provider_usage_unavailable",
+            providerId: account.providerId,
+            accountId: account.id,
+            error: cause instanceof Error ? cause.message : "unknown",
+          }),
+        ),
+      ),
+    ),
+  );
+}
 
 export async function refreshProviderUsage(
   runtime: ModelRuntime,
@@ -187,29 +386,8 @@ export async function refreshProviderUsage(
   credentialOf: CredentialReader,
 ): Promise<void> {
   await Promise.all(
-    (await accounts.all())
-      .filter(
-        (account) =>
-          account.type === "oauth" &&
-          !account.paused &&
-          !account.signedOut &&
-          reporting.has(account.providerId),
-      )
-      .map((account) =>
-        runPromise(
-          attempt(() => refreshAccount(runtime, accounts, account, credentialOf)).pipe(
-            Effect.catch((cause) =>
-              Effect.sync(() =>
-                log.warn({
-                  action: "provider_usage_unavailable",
-                  providerId: account.providerId,
-                  accountId: account.id,
-                  error: cause instanceof Error ? cause.message : "unknown",
-                }),
-              ),
-            ),
-          ),
-        ),
-      ),
+    (await accounts.all()).map((account) =>
+      refreshAccountUsage(runtime, accounts, account, credentialOf),
+    ),
   );
 }

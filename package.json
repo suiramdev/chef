@@ -39,6 +39,7 @@
     "chef-catalog": "github:suiramdev/chef-catalog#e3fd9dd4876095f8c660d46c21e848cf86819b84",
     "effect": "4.0.5",
     "lefthook": "2.1.10",
+    "outtrue": "^1.1.0",
     "oxfmt": "^0.70.0",
     "oxlint": "1.85.0",
     "oxslop": "^0.1.2",

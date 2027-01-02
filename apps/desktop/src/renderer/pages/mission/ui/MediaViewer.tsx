@@ -40,7 +40,7 @@ export function MediaViewer({
             setSize({ width: currentTarget.naturalWidth, height: currentTarget.naturalHeight })
           }
           onError={() => setFailed(true)}
-          className="min-h-0 max-w-full object-contain"
+          className="h-full min-h-0 w-full object-scale-down"
         />
       ) : kind === "video" ? (
         <video
@@ -59,9 +59,9 @@ export function MediaViewer({
           className="w-full max-w-md"
         />
       )}
-      {size && (
-        <p className="shrink-0 text-xs text-muted-foreground tabular-nums">
-          {size.width} × {size.height}
+      {kind === "image" && (
+        <p className="shrink-0 text-caption text-muted-foreground tabular-nums">
+          {size ? `${size.width} × ${size.height}` : "\u00a0"}
         </p>
       )}
     </div>

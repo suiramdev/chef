@@ -606,6 +606,7 @@ export class AgentService {
       children: new Map(),
       ended: false,
       status: "running",
+      startedAt: new Date().toISOString(),
       threadId: root.threadId,
       agentName: options.agentName,
       agent: options.agent,

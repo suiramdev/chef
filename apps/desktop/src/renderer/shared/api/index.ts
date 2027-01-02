@@ -2,7 +2,11 @@ import {
   type ActivityDay,
   AgentAccountLogin,
   type AgentChange,
+  AiReview,
   type AgentMemoryFile,
+  type HuggingFaceModelId,
+  type SpeechSettings,
+  ReadingGuide,
   type Bot,
   TerminalEvent,
   ThreadEvent,
@@ -24,6 +28,7 @@ import {
   type ForgeStatus,
   type LocalTool,
   type MessageAttachment,
+  type MessageMatch,
   type MarketplaceCatalog,
   type DaemonSafeMode,
   type InstalledPlugin,
@@ -67,7 +72,15 @@ import {
   type ImproveDraftCommand,
   type RephrasedMention,
   type RephrasePromptCommand,
+  type Heard,
+  type SpeechCommand,
+  type FoundSpeechModel,
+  type SpeechModelId,
+  type SpeechModelKind,
+  type SpeechStatus,
   type StartMissionCommand,
+  type ReactToMessageCommand,
+  type RemoveReactionCommand,
   type SendMessageCommand,
   type SendAgentMessageCommand,
   type MessageDelivery,
@@ -87,6 +100,7 @@ import {
 } from "@chef/protocol";
 import { Match, Schema } from "effect";
 
+import { toBase64 } from "../lib/base64";
 import { requestCache } from "../lib/request-cache";
 import { AppUpdate, decodeAppUpdate, decodeUpdatedRelease, UpdatedRelease } from "./app-update";
 import {
@@ -103,6 +117,7 @@ import {
 export {
   busyMissionIds,
   DesktopStateContext,
+  listedServers,
   useBusyMissionIds,
   useDesktopState,
   type DesktopState,
@@ -174,6 +189,7 @@ declare global {
   interface Window {
     chef: {
       platform: NodeJS.Platform;
+      onboarding: boolean;
       request(command: Command): Promise<Reply>;
       requestServer(serverId: string, command: Command): Promise<Reply>;
       servers(): Promise<ReadonlyArray<typeof ServerInfo.Encoded>>;
@@ -213,11 +229,15 @@ declare global {
       showInFolder(target: string): Promise<boolean>;
       notify(notification: { missionId: string; title: string; body: string }): void;
       onNotificationClick(listener: (missionId: string) => void): () => void;
+      capsLightSupported(): Promise<boolean>;
+      setCapsLight(mode: "blink" | "test" | "off"): void;
       connectionState(): Promise<ConnectionState>;
       onSnapshotChange(listener: (snapshot: Snapshot) => void): () => void;
       onTerminalEvent(listener: (event: TerminalEvent) => void): () => void;
       onThreadEvent(listener: (push: { threadId: string; event: ThreadEvent }) => void): () => void;
       onAgentAccountLogin(listener: (login: AgentAccountLogin) => void): () => void;
+      onAiReviewChange(listener: (review: typeof AiReview.Encoded) => void): () => void;
+      onReadingGuideChange(listener: (guide: typeof ReadingGuide.Encoded) => void): () => void;
       onRemoteAccessChange(listener: (push: RemoteAccessPush) => void): () => void;
       onConnectionChange(listener: (state: ConnectionState) => void): () => void;
       appUpdate(): Promise<typeof AppUpdate.Encoded>;
@@ -229,6 +249,27 @@ declare global {
     };
   }
 }
+
+export type AiReviewCommand = Extract<
+  Command,
+  {
+    type:
+      | "start-ai-review"
+      | "stop-ai-review"
+      | "answer-ai-review"
+      | "dismiss-ai-finding"
+      | "publish-ai-review"
+      | "mark-ai-findings-published"
+      | "assign-ai-findings";
+  }
+>;
+
+export type ReadingGuideCommand = Extract<
+  Command,
+  {
+    type: "reading-guide" | "write-reading-guide" | "stop-reading-guide" | "ask-reading-guide";
+  }
+>;
 
 async function send(
   command: Command,
@@ -259,6 +300,15 @@ async function send(
   if (isPush(response)) throw new Error("Unexpected response from the local service");
 
   return response;
+}
+
+async function speechReply(command: SpeechCommand): Promise<SpeechStatus> {
+  const response = await send(command);
+
+  if (response.type !== "speech-status")
+    throw new Error("Unexpected response from the local service");
+
+  return response.status;
 }
 
 type ServerPushed = { serverId: string; push: Push };
@@ -413,6 +463,20 @@ export const desktop = {
 
     return response;
   },
+  searchMessages: async (
+    query: string,
+    serverId: string,
+  ): Promise<{ messages: ReadonlyArray<MessageMatch>; indexing: boolean }> => {
+    const response = await send(
+      { type: "search-messages", query, missionsOnly: serverId !== localServerId },
+      serverId,
+    );
+
+    if (response.type !== "message-matches")
+      throw new Error("Unexpected response from the local service");
+
+    return { messages: response.messages, indexing: response.indexing };
+  },
   sendAgentMessage: async (
     command: SendAgentMessageCommand,
   ): Promise<{ threadId: string; delivery: MessageDelivery }> => {
@@ -422,6 +486,11 @@ export const desktop = {
       throw new Error("Unexpected response from the local service");
 
     return { threadId: response.threadId, delivery: response.delivery };
+  },
+  reactToMessage: (reaction: Omit<ReactToMessageCommand, "type">): Promise<MessageDelivery> =>
+    acknowledge({ type: "react-to-message", ...reaction }),
+  removeReaction: async (reaction: Omit<RemoveReactionCommand, "type">): Promise<void> => {
+    await acknowledge({ type: "remove-reaction", ...reaction });
   },
   cancelRun: async (missionId: string | null, threadId: string): Promise<void> => {
     await acknowledge({ type: "cancel-run", missionId, threadId });
@@ -580,6 +649,36 @@ export const desktop = {
 
     if (response.type !== "ack") throw new Error("Unexpected response from the local service");
   },
+  aiReviews: async (item: ForgeItemTarget): Promise<ReadonlyArray<AiReview>> => {
+    const response = await send({ type: "ai-reviews", item });
+
+    if (response.type !== "ai-reviews")
+      throw new Error("Unexpected response from the local service");
+
+    return response.reviews;
+  },
+  aiReview: async (command: AiReviewCommand): Promise<AiReview> => {
+    const response = await send(command);
+
+    if (response.type !== "ai-review")
+      throw new Error("Unexpected response from the local service");
+
+    return response.review;
+  },
+  onAiReviewChange: (listener: (review: AiReview) => void): (() => void) =>
+    window.chef.onAiReviewChange((review) => listener(Schema.decodeUnknownSync(AiReview)(review))),
+  readingGuide: async (command: ReadingGuideCommand): Promise<ReadingGuide | null> => {
+    const response = await send(command);
+
+    if (response.type !== "reading-guide")
+      throw new Error("Unexpected response from the local service");
+
+    return response.guide;
+  },
+  onReadingGuideChange: (listener: (guide: ReadingGuide) => void): (() => void) =>
+    window.chef.onReadingGuideChange((guide) =>
+      listener(Schema.decodeUnknownSync(ReadingGuide)(guide)),
+    ),
   forgeRepositoryChoices: async (
     repository: ForgeRepositoryTarget,
   ): Promise<ForgeRepositoryChoices> => {
@@ -813,6 +912,11 @@ export const desktop = {
     changeReply(await send({ type: "agent-change", changeId })),
   undoAgentChange: async (changeId: string): Promise<AgentChange> =>
     changeReply(await send({ type: "undo-agent-change", changeId })),
+  saveRuleProposal: async (proposalId: string, rule: string): Promise<AgentChange> =>
+    changeReply(await send({ type: "save-rule-proposal", proposalId, rule })),
+  refuseRuleProposal: async (proposalId: string): Promise<void> => {
+    await acknowledge({ type: "refuse-rule-proposal", proposalId });
+  },
   skillCatalog: async (): Promise<SkillCatalog> => {
     const response = await send({ type: "skill-catalog" });
 
@@ -986,6 +1090,55 @@ export const desktop = {
       throw new Error("Unexpected response from the local service");
 
     return response;
+  },
+  speechStatus: () => speechReply({ type: "speech-status" }),
+  setSpeechSettings: (settings: SpeechSettings, apiKey?: string | null) =>
+    speechReply({ type: "set-speech-settings", settings, apiKey }),
+  downloadSpeechModel: (model: SpeechModelId) =>
+    speechReply({ type: "download-speech-model", model }),
+  cancelSpeechDownload: (model: SpeechModelId) =>
+    speechReply({ type: "cancel-speech-download", model }),
+  removeSpeechModel: (model: SpeechModelId) => speechReply({ type: "remove-speech-model", model }),
+  addSpeechModel: (kind: SpeechModelKind, model: HuggingFaceModelId) =>
+    speechReply({ type: "add-speech-model", kind, model }),
+  searchSpeechModels: async (
+    kind: SpeechModelKind,
+    query: string,
+  ): Promise<ReadonlyArray<FoundSpeechModel>> => {
+    const response = await send({ type: "search-speech-models", kind, query });
+
+    if (response.type !== "speech-models-found")
+      throw new Error("Unexpected response from the local service");
+
+    return response.models;
+  },
+  speechServerModels: async (): Promise<ReadonlyArray<string>> => {
+    const response = await send({ type: "speech-server-models" });
+
+    if (response.type !== "speech-server-models")
+      throw new Error("Unexpected response from the local service");
+
+    return response.models;
+  },
+  prepareSpeech: async (speaking: boolean): Promise<void> => {
+    await send({ type: "prepare-speech", speaking });
+  },
+  listen: async (listeningId: string, audio: Uint8Array, finish: boolean): Promise<Heard> => {
+    const response = await send({ type: "listen", listeningId, audio: toBase64(audio), finish });
+
+    if (response.type !== "heard") throw new Error("Unexpected response from the local service");
+
+    return response.heard;
+  },
+  stopListening: async (listeningId: string): Promise<void> => {
+    await send({ type: "stop-listening", listeningId });
+  },
+  speak: async (text: string): Promise<string> => {
+    const response = await send({ type: "speak", text });
+
+    if (response.type !== "spoken") throw new Error("Unexpected response from the local service");
+
+    return response.audio;
   },
   suggestPrompt: async (threadId: string): Promise<string | null> => {
     const response = await send({ type: "suggest-prompt", threadId });

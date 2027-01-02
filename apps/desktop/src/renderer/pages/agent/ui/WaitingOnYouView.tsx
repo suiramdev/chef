@@ -23,16 +23,16 @@ export function WaitingMissionView({
 }) {
   return (
     <li aria-label={`${name} waits on you`} className="flex flex-col gap-2">
-      <p className="flex min-w-0 items-center gap-2 text-sm">
+      <p className="flex min-w-0 items-center gap-2 text-body">
         <IconGitFork aria-hidden="true" className="size-4 shrink-0" />
         <Link
           to="/missions/$missionId"
           params={{ missionId }}
-          className="min-w-0 truncate font-medium underline-offset-4 hover:underline"
+          className="min-w-0 truncate weight-semibold underline-offset-4 hover:underline"
         >
           {name}
         </Link>
-        <span className="shrink-0 text-xs text-muted-foreground">needs {needs}</span>
+        <span className="shrink-0 text-caption text-muted-foreground">needs {needs}</span>
       </p>
       {children}
     </li>
@@ -57,13 +57,13 @@ export function WaitingOnYouView({
       open={open}
       onOpenChange={onOpenChange}
       render={<section aria-labelledby={`${id}-title`} />}
-      className="mx-6 mb-2 rounded-2xl border border-border/80 bg-muted/40 dark:border-border dark:bg-input/10"
+      className="mx-6 mb-2 rounded-container border border-border bg-muted"
     >
       <CollapsibleTrigger
         render={
           <button
             type="button"
-            className="flex w-full min-w-0 items-center gap-1.5 rounded-2xl px-2.5 py-1.5 text-left text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex w-full min-w-0 items-center gap-1.5 rounded-container px-2.5 py-1.5 text-left text-caption weight-semibold text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           />
         }
       >
@@ -76,9 +76,7 @@ export function WaitingOnYouView({
       </CollapsibleTrigger>
       <CollapsibleContent>
         <ScrollArea className="flex max-h-80 flex-col">
-          <ul className="flex flex-col gap-3 border-t border-border/80 p-2.5 dark:border-border">
-            {children}
-          </ul>
+          <ul className="flex flex-col gap-3 border-t border-border p-2.5">{children}</ul>
         </ScrollArea>
       </CollapsibleContent>
     </Collapsible>

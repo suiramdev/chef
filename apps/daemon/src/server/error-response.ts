@@ -11,6 +11,7 @@ import { PluginError } from "../plugins/errors";
 import { RepositoryError } from "../projects/repositories";
 import { RemoteAccessError } from "../remote/devices";
 import { SkillError } from "../skills/catalog";
+import { SpeechError } from "../speech/errors";
 import { TerminalError } from "../terminals/terminal-manager";
 import { ThreadError } from "../threads/errors";
 import { reportError } from "./report-error";
@@ -30,6 +31,7 @@ export function failureResponse(id: string, cause: unknown): Response {
       cause instanceof McpServerError ||
       cause instanceof PiExtensionError ||
       cause instanceof PluginError ||
+      cause instanceof SpeechError ||
       cause instanceof RemoteAccessError
     )
   )
@@ -51,6 +53,7 @@ export function failureResponse(id: string, cause: unknown): Response {
       cause instanceof McpServerError ||
       cause instanceof PiExtensionError ||
       cause instanceof PluginError ||
+      cause instanceof SpeechError ||
       cause instanceof RemoteAccessError
         ? cause.message
         : "Couldn't process the request. Check the fields and try again.",

@@ -25,9 +25,9 @@ export function UpdatePluginButton({
   onUpdate(): void;
 }) {
   return (
-    <Button type="button" disabled={updating} onClick={onUpdate}>
+    <Button type="button" loading={updating} onClick={onUpdate}>
       <IconArrowUpCircle data-icon="inline-start" aria-hidden="true" />
-      {updating ? "Updating…" : "Update"}
+      Update
     </Button>
   );
 }
@@ -136,7 +136,7 @@ export function PluginDetailsView({
       }
     >
       <DetailSection title="What it does">
-        <p className="text-sm">{description}</p>
+        <p className="text-body">{description}</p>
       </DetailSection>
       {children}
       <Alert role="note">

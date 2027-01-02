@@ -9,7 +9,6 @@ import {
   AlertDialogMedia,
   AlertDialogTitle,
 } from "@chef/ui/components/alert-dialog";
-import { Spinner } from "@chef/ui/components/spinner";
 import { IconArchive } from "@pixilui/icons/react/archive";
 
 export function ArchiveMissionDialogView({
@@ -50,8 +49,8 @@ export function ArchiveMissionDialogView({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-          <AlertDialogAction disabled={pending} onClick={onArchive}>
-            {pending && <Spinner />}Archive
+          <AlertDialogAction loading={pending} onClick={onArchive}>
+            Archive
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

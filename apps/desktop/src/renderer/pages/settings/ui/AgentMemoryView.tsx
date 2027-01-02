@@ -20,8 +20,8 @@ import {
 } from "@chef/ui/components/dialog";
 import { Field, FieldError, FieldLabel } from "@chef/ui/components/field";
 import { Skeleton } from "@chef/ui/components/skeleton";
-import { Spinner } from "@chef/ui/components/spinner";
 import { Textarea } from "@chef/ui/components/textarea";
+import { WithTooltip } from "@chef/ui/components/tooltip";
 import { IconAiBrain } from "@pixilui/icons/react/ai-brain";
 import { IconDelete } from "@pixilui/icons/react/delete";
 import { useId, type ReactNode } from "react";
@@ -53,7 +53,7 @@ export function MemoryError({ message, onRetry }: { message: string; onRetry(): 
 
 export function NoMemory({ agentName }: { agentName: string }) {
   return (
-    <p className="text-sm text-muted-foreground">
+    <p className="text-body text-muted-foreground">
       No memory yet. When you tell {agentName} something worth remembering in its chat, it saves it
       here.
     </p>
@@ -94,15 +94,17 @@ export function MemoryRow({
         >
           Edit
         </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`Delete ${name}`}
-          onClick={onDelete}
-        >
-          <IconDelete aria-hidden="true" />
-        </Button>
+        <WithTooltip label={`Delete ${name}`}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Delete ${name}`}
+            onClick={onDelete}
+          >
+            <IconDelete aria-hidden="true" />
+          </Button>
+        </WithTooltip>
       </SettingsRow>
     </li>
   );
@@ -185,7 +187,7 @@ export function MemoryFormView({
 
         if (!pending) onSubmit();
       }}
-      className="space-y-4"
+      className="flex flex-col gap-4"
     >
       <DialogHeader>
         <DialogTitle>Edit memory</DialogTitle>
@@ -203,8 +205,7 @@ export function MemoryFormView({
         {problem && <FieldError>{problem}</FieldError>}
       </Field>
       <DialogFooter>
-        <Button type="submit" disabled={pending}>
-          {pending && <Spinner />}
+        <Button type="submit" loading={pending}>
           Save
         </Button>
       </DialogFooter>
