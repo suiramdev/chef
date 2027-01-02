@@ -25,8 +25,11 @@ sent.on("error", refuse);
 sent.end(input);
 `;
 
-const commandScript = `import { request } from "node:http";
+const commandScript = `import { existsSync } from "node:fs";
+import { request } from "node:http";
 import { spawn } from "node:child_process";
+
+const gitBash = (process.env.ProgramFiles || "C:/Program Files") + "/Git/bin/bash.exe";
 
 const fail = (message) => {
   process.stderr.write(message + "\\n");
@@ -42,7 +45,7 @@ const sent = request(process.env.CHEF_GATEWAY + "/command/" + process.argv[2], {
 
     const { command, environment, filter } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     const windows = process.platform === "win32";
-    const child = spawn(windows ? "bash" : process.env.SHELL || "/bin/sh", ["-c", command], {
+    const child = spawn(windows ? (existsSync(gitBash) ? gitBash : "bash") : process.env.SHELL || "/bin/sh", ["-c", command], {
       env: { ...process.env, ...environment },
       stdio: ["inherit", "pipe", "pipe"],
     });

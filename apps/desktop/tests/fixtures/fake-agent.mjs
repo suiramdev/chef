@@ -273,12 +273,17 @@ const edited = (path, edits) =>
     readFileSync(path, "utf8"),
   );
 
+const shell =
+  process.platform === "win32"
+    ? resolve(process.env.ProgramFiles ?? "C:\\Program Files", "Git/bin/bash.exe")
+    : "/bin/sh";
+
 const builtin = async (name, args, { cwd }, signal) => {
   const path = resolve(cwd, args.path ?? ".");
 
   switch (name) {
     case "bash":
-      return run("/bin/sh", ["-c", args.command], cwd, signal);
+      return run(shell, ["-c", args.command], cwd, signal);
     case "read":
       return { text: readFileSync(path, "utf8") };
     case "write":
