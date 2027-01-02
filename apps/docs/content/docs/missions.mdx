@@ -45,6 +45,8 @@ The first time, open **Settings > Voice** and choose where speech runs:
 - **This computer** runs the models you download, one that listens and one that speaks. Your voice stays on your computer.
 - **Speech server** uses any server with OpenAI's audio API: OpenAI, or one you host.
 
+To talk more naturally, turn on [GPT Live](#talk-with-gpt-live) for conversations.
+
 TinyASR is the default listening model. It downloads only the languages you choose in **Languages you speak**, about 37 MB for each group of related languages. For more accuracy, or another language, choose another model:
 
 | Model                  | Best for                                                                              |
@@ -56,6 +58,20 @@ TinyASR is the default listening model. It downloads only the languages you choo
 | Qwen3-ASR              | 30 languages, such as Persian, Thai and Indonesian. It takes a few seconds to answer. |
 
 To speak, use Supertonic 3 for 31 languages, or MeloTTS for Chinese.
+
+### Talk with GPT Live
+
+With GPT Live, one OpenAI voice model listens and speaks at the same time. You can interrupt it, or keep talking while the agent works.
+
+1. Install the [Codex command line tool](https://developers.openai.com/codex/cli) and run `codex login` with your ChatGPT account. If Chef runs on a server, do this on the server.
+2. In **Settings > Voice**, set **Conversations** to **GPT Live**.
+3. In a chat or a mission, click **Start voice conversation**.
+
+The voice passes your requests to the agent you're talking with, on the model you chose for it. They appear in the chat like messages you type. The voice then tells you the agent's answers in its own words, so read the chat when the exact wording matters. Small talk with the voice isn't saved in the chat.
+
+When the agent needs an approval, the voice says so, and you still click to approve. Dictation keeps using your computer or your speech server.
+
+Calls count toward your ChatGPT plan. This uses a part of Codex that OpenAI marks as experimental, so an update of Codex can break it.
 
 ### Use a model from Hugging Face
 

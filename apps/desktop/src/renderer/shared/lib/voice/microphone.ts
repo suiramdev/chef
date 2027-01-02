@@ -4,6 +4,8 @@ import { loudnessOf } from "./loudness";
 
 export class MicrophoneError extends Error {}
 
+export class CallError extends Error {}
+
 export type Microphone = {
   level(): number;
   take(): Uint8Array;

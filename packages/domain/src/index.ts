@@ -512,8 +512,15 @@ export const localVoiceLimit = 1000;
 
 const SpeechServerField = Schema.String.check(Schema.isMaxLength(200));
 
+export const ConversationEngine = Schema.Literals(["speech", "live"]);
+
+export type ConversationEngine = typeof ConversationEngine.Type;
+
 export const SpeechSettings = Schema.Struct({
   engine: Schema.Literals(["local", "server"]),
+  conversation: ConversationEngine.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed("speech" as const)),
+  ),
   language: Schema.NullOr(SpeechLanguage),
   spokenLanguages: Schema.Array(SpeechLanguage).check(Schema.isMinLength(1)),
   listeningModel: ListeningModelId,
@@ -534,6 +541,7 @@ export type SpeechSettings = typeof SpeechSettings.Type;
 
 export const defaultSpeechSettings: SpeechSettings = {
   engine: "local",
+  conversation: "speech",
   language: null,
   spokenLanguages: ["en"],
   listeningModel: "tinyasr",

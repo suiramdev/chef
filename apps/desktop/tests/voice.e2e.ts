@@ -1,11 +1,15 @@
 import { once } from "node:events";
+import { chmod, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import path from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
+import type { LiveEvent } from "../src/renderer/shared/lib/voice/live-connection";
 import { createTeam, withPiDesktop } from "./pi-fixture";
 import { lastUserText, steps } from "./pi-model-server";
+import { startMission } from "./plugin-fixture";
 
 function beep(seconds: number): Buffer {
   const rate = 16_000;
@@ -247,4 +251,156 @@ test("Dictation fills the message box without sending it, and a conversation sen
       window.getByRole("button", { name: "Start voice conversation", exact: true }),
     ).toBeVisible();
   }).finally(speech.close);
+});
+
+const codex = `#!/usr/bin/env node
+const { appendFileSync } = require("node:fs");
+const log = process.env.CHEF_CODEX_LOG;
+const send = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
+const results = {
+  "account/read": { account: { type: "chatgpt" }, requiresOpenaiAuth: true },
+  "config/read": { config: {} },
+  "thread/start": { thread: { id: "thread" } },
+};
+require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+  const { id, method, params } = JSON.parse(line);
+  if (method === "thread/realtime/appendSpeech") appendFileSync(log, params.text + "\\n");
+  if (id === undefined) return;
+  send({ id, result: results[method] ?? {} });
+  if (method === "thread/realtime/start")
+    send({ method: "thread/realtime/sdp", params: { threadId: "thread", sdp: "answer" } });
+});
+`;
+
+async function fakeCall(window: Page) {
+  const call = await window.evaluateHandle(() => {
+    const channel = new EventTarget();
+
+    class FakePeer extends EventTarget {
+      readonly connectionState = "connected";
+      createDataChannel = () => channel;
+      addTrack = () => undefined;
+      createOffer = async () => ({ type: "offer", sdp: "offer" });
+      setLocalDescription = async () => undefined;
+      setRemoteDescription = async () => {
+        channel.dispatchEvent(new Event("open"));
+      };
+      close = () => undefined;
+    }
+
+    Object.assign(globalThis, { RTCPeerConnection: FakePeer });
+
+    return {
+      send: (event: string) => channel.dispatchEvent(new MessageEvent("message", { data: event })),
+      drop: () => channel.dispatchEvent(new Event("close")),
+    };
+  });
+
+  return {
+    send: (event: LiveEvent) =>
+      call.evaluate((fake, data) => fake.send(data), JSON.stringify(event)),
+    drop: () => call.evaluate((fake) => fake.drop()),
+  };
+}
+
+test("In a GPT Live call, the mission's agent does what you ask, waits for your approval, and the voice gets its answer", async () => {
+  test.skip(process.platform === "win32", "Uses a POSIX stand-in for Codex");
+  test.setTimeout(180_000);
+
+  await withPiDesktop(async (desktop, pi) => {
+    const command = path.join(desktop.directory, "codex");
+    const log = path.join(desktop.directory, "spoken.txt");
+
+    await writeFile(command, codex);
+    await writeFile(log, "");
+    await chmod(command, 0o755);
+
+    const spoken = async () => (await readFile(log, "utf8")).trim().split("\n").filter(Boolean);
+
+    pi.server.script(
+      "fixture:live",
+      steps(
+        { toolCall: { name: "bash", arguments: { command: "printf shelf" } } },
+        { text: "The **shelf** is stocked." },
+      ),
+    );
+
+    const { window } = await pi.launch({ CHEF_CODEX_PATH: command, CHEF_CODEX_LOG: log });
+
+    await fakeMicrophone(window);
+
+    const call = await fakeCall(window);
+    const missionId = await startMission(window, "Voice");
+
+    await window.evaluate(() => {
+      location.hash = "/settings/behavior";
+    });
+
+    const ask = window
+      .getByRole("group", { name: "Approve agent actions", exact: true })
+      .getByRole("button", { name: "Ask", exact: true });
+
+    await ask.click();
+
+    await expect(ask).toHaveAttribute("aria-pressed", "true");
+
+    await window.evaluate(() => {
+      location.hash = "/settings/voice";
+    });
+
+    await window.getByRole("button", { name: "GPT Live", exact: true }).click();
+
+    await expect(window.getByText("on your ChatGPT plan")).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("voice-settings-live.png"));
+    await window.evaluate((id) => {
+      location.hash = `/missions/${id}`;
+    }, missionId);
+
+    const start = window.getByRole("button", { name: "Start voice conversation", exact: true });
+    const status = (text: string) => window.getByRole("status").filter({ hasText: text });
+
+    await start.click();
+
+    await expect(status("Listening")).toBeVisible({ timeout: 30_000 });
+
+    await call.send({
+      type: "turn.created",
+      turn: { id: "me", role: "user", transcript: "Stock the shelf" },
+    });
+
+    await expect(window.getByText("Stock the shelf", { exact: true })).toBeVisible();
+
+    await call.send({ type: "turn.done", turn: { id: "me", role: "user" } });
+    await call.send({
+      type: "delegation.created",
+      item: { id: "one", content: [{ text: "Stock the shelf. fixture:live" }] },
+    });
+
+    const approval = window.getByRole("region", { name: "Agent approval" });
+
+    await expect(approval).toBeVisible({ timeout: 20_000 });
+
+    await expect
+      .poll(async () => (await spoken()).join(" "))
+      .toContain("needs the user's approval");
+
+    await desktop.screenshot(test.info().outputPath("live-call-approval.png"));
+
+    expect(await spoken()).toHaveLength(1);
+
+    await approval.getByRole("button", { name: "Allow once", exact: true }).click();
+
+    await expect.poll(async () => (await spoken()).at(-1)).toBe("The shelf is stocked.");
+
+    await call.send({ type: "turn.created", turn: { id: "agent", role: "assistant" } });
+
+    await expect(status("is speaking")).toBeVisible();
+
+    await desktop.screenshot(test.info().outputPath("live-call-speaking.png"));
+    await call.drop();
+
+    await expect(window.getByText("The call was cut off.")).toBeVisible();
+    await expect(start).toBeVisible();
+  });
 });
