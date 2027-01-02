@@ -109,7 +109,16 @@ test("destructive git, elevation and downloaded scripts ask", () => {
   expect(guard("git -C pantry push -fu origin x")).toContain("Force-pushes");
   expect(guard("git reset --hard origin/main")).toContain("git reset --hard");
   expect(guard("git clean -fdx")).toContain("git clean");
-  expect(guard("git checkout -- .")).toContain("git checkout .");
+  expect(guard("git checkout -- .")).toContain("git checkout");
+  expect(guard("git checkout -f")).toContain("git checkout");
+  expect(guard("git --git-dir .git push --force")).toContain("Force-pushes");
+  expect(guard("git --work-tree . reset --hard")).toContain("git reset --hard");
+  expect(guard("git push origin --delete main")).toContain("git push");
+  expect(guard("git push --mirror")).toContain("git push");
+  expect(guard("git branch -D main")).toContain("git branch -D");
+  expect(guard("git restore ./")).toContain("git restore .");
+  expect(guard("git clean -ndf")).toBeNull();
+  expect(guard("git clean --dry-run -fdx")).toBeNull();
   expect(guard("git restore .")).toContain("git restore .");
   expect(guard("git stash drop")).toContain("stashed");
   expect(guard("git stash clear")).toContain("stashed");

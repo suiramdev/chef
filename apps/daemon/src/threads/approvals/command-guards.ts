@@ -155,12 +155,26 @@ function removalGuard(shell: Shell, args: readonly Word[], recursive: boolean): 
   return null;
 }
 
+const GIT_VALUE_OPTIONS = new Set([
+  "-C",
+  "-c",
+  "--git-dir",
+  "--work-tree",
+  "--namespace",
+  "--super-prefix",
+  "--config-env",
+]);
+
+function isWorktreeRootPath(value: string): boolean {
+  return value === "." || value === "./" || value === ":/";
+}
+
 function gitGuard(shell: Shell, args: readonly Word[]): string | null {
   const values = args.map((word) => evaluate(shell, word));
   let index = 0;
 
   while (index < values.length && values[index]!.startsWith("-"))
-    index += values[index] === "-C" || values[index] === "-c" ? 2 : 1;
+    index += GIT_VALUE_OPTIONS.has(values[index]!) ? 2 : 1;
 
   const subcommand = values[index];
   const rest = values.slice(index + 1);
@@ -172,23 +186,35 @@ function gitGuard(shell: Shell, args: readonly Word[]): string | null {
           value === "--force" ||
           value.startsWith("--force-with-lease") ||
           value === "--force-if-includes" ||
+          value === "--delete" ||
+          value === "-d" ||
+          value === "--mirror" ||
           /^-[a-zA-Z]*f/.test(value) ||
           (value.startsWith("+") && value.length > 1),
       )
-        ? "Force-pushes, which can overwrite the remote branch."
+        ? "Force-pushes, deletes a remote ref, or mirrors the remote (git push)."
+        : null;
+    case "branch":
+      return rest.some((value) => /^-[a-zA-Z]*D/.test(value))
+        ? "Force-deletes a branch (git branch -D)."
         : null;
     case "reset":
       return rest.includes("--hard") ? "Discards uncommitted changes (git reset --hard)." : null;
-    case "clean":
+    case "clean": {
+      const isDryRun = rest.some((value) => value === "--dry-run" || /^-[a-zA-Z]*n/.test(value));
+      if (isDryRun) return null;
       return rest.some((value) => value === "--force" || /^-[a-zA-Z]*f/.test(value))
         ? "Deletes untracked files (git clean)."
         : null;
+    }
     case "checkout":
-      return rest.some((value) => value === "." || value === ":/")
-        ? "Discards uncommitted changes (git checkout .)."
+      return rest.some(
+        (value) => isWorktreeRootPath(value) || value === "--force" || /^-[a-zA-Z]*f/.test(value),
+      )
+        ? "Discards uncommitted changes (git checkout)."
         : null;
     case "restore":
-      return rest.some((value) => value === "." || value === ":/") &&
+      return rest.some(isWorktreeRootPath) &&
         (!rest.some((value) => value === "--staged" || value === "-S") ||
           rest.some((value) => value === "--worktree" || value === "-W"))
         ? "Discards uncommitted changes (git restore .)."
