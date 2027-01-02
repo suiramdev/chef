@@ -3,6 +3,8 @@ import { Button } from "@chef/ui/components/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@chef/ui/components/dropdown-menu";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@chef/ui/components/popover";
@@ -15,6 +17,7 @@ import { IconDollar } from "@pixilui/icons/react/dollar";
 import { IconElapsed } from "@pixilui/icons/react/elapsed";
 import { IconGitFork } from "@pixilui/icons/react/git-fork";
 import { IconMore } from "@pixilui/icons/react/more";
+import { IconReceipt } from "@pixilui/icons/react/receipt";
 import { IconServer } from "@pixilui/icons/react/server";
 import { IconSidebarRight } from "@pixilui/icons/react/sidebar-right";
 import { IconTokens } from "@pixilui/icons/react/tokens";
@@ -167,6 +170,18 @@ export function MissionDetailsView({
         </>
       )}
     </div>
+  );
+}
+
+export function ReceiptMenuItemView({ onSelect }: { onSelect(): void }) {
+  return (
+    <>
+      <DropdownMenuItem onClick={onSelect}>
+        <IconReceipt aria-hidden="true" />
+        View receipt
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+    </>
   );
 }
 

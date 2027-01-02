@@ -33,8 +33,10 @@ import {
   ModelRowView,
   OwnerRowView,
   ParentRowView,
+  ReceiptMenuItemView,
   TokensRowView,
 } from "./MissionHeaderView";
+import { MissionReceiptDialog } from "./MissionReceiptDialog";
 import { MissionCostButton, missionTokens, MissionUsageDetails } from "./MissionUsage";
 import { MissionWorkspaces } from "./MissionWorkspaces";
 
@@ -55,6 +57,7 @@ export function MissionHeader({
 }) {
   const { server } = useDesktopState();
   const [open, setOpen] = useState(false);
+  const [receipt, setReceipt] = useState(false);
   const menu = useMissionMenu(mission, () => setOpen(false));
   const shown = usePluginMission(mission);
   const buttons = usePluginHost((state) => state.additions.buttons["mission-header"]);
@@ -66,7 +69,18 @@ export function MissionHeader({
       serverName={server?.name}
       open={open}
       onOpenChange={setOpen}
-      details={<MissionDetails mission={mission} project={project} usage={usage} menu={menu} />}
+      details={
+        <MissionDetails
+          mission={mission}
+          project={project}
+          usage={usage}
+          menu={menu}
+          onViewReceipt={() => {
+            setOpen(false);
+            setReceipt(true);
+          }}
+        />
+      }
       buttons={buttons.map((button) => (
         <HeaderButtonView
           key={button.key}
@@ -76,7 +90,17 @@ export function MissionHeader({
           <PluginPartIcon part={button} />
         </HeaderButtonView>
       ))}
-      dialogs={menu.dialogs}
+      dialogs={
+        <>
+          {menu.dialogs}
+          <MissionReceiptDialog
+            mission={mission}
+            usage={usage}
+            open={receipt}
+            onOpenChange={setReceipt}
+          />
+        </>
+      }
       sidebarId={sidebarId}
       sidebarOpen={sidebarOpen}
       onSidebarOpenChange={onSidebarOpenChange}
@@ -89,11 +113,13 @@ function MissionDetails({
   project,
   usage,
   menu,
+  onViewReceipt,
 }: {
   mission: Mission;
   project: Project | null;
   usage: MissionThreadUsage;
   menu: ReturnType<typeof useMissionMenu>;
+  onViewReceipt(): void;
 }) {
   const catalog = useAccountModels(mission.agentAccountId);
   const total = useMissionUsageTotal(usage);
@@ -127,7 +153,10 @@ function MissionDetails({
         name={mission.name}
         menu={
           mission.archivedAt === null ? (
-            <MissionDropdownMenuItems mission={mission} menu={menu} />
+            <>
+              {mission.harnessId && <ReceiptMenuItemView onSelect={onViewReceipt} />}
+              <MissionDropdownMenuItems mission={mission} menu={menu} />
+            </>
           ) : extended ? (
             <PluginMissionMenuItems
               mission={mission}

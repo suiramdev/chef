@@ -123,6 +123,7 @@ import {
   HeldMessage,
   WorkspacePullRequest,
   WorkspaceChanges,
+  WorkspaceComparison,
   WorkspaceDirectoryEntry,
   WorkspaceFile,
   WorkspaceFileDiff,
@@ -1333,6 +1334,11 @@ export const Command = Schema.Union([
     repositoryId: UUID,
   }),
   Schema.Struct({
+    type: Schema.Literal("compare-workspace"),
+    missionId: UUID,
+    repositoryId: UUID,
+  }),
+  Schema.Struct({
     type: Schema.Literal("workspace-git"),
     missionId: UUID,
     repositoryId: UUID,
@@ -1518,6 +1524,7 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "mission-pull-requests": "read",
   "pull-request-branches": "read",
   "workspace-changes": "read",
+  "compare-workspace": "read",
   "workspace-file-diff": "read",
   "repository-branches": "read",
   "attachment-content": "read",
@@ -1884,6 +1891,11 @@ export const Response = Schema.Union([
     id: Schema.String,
     type: Schema.Literal("workspace-changes"),
     changes: WorkspaceChanges,
+  }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("workspace-comparison"),
+    comparison: WorkspaceComparison,
   }),
   Schema.Struct({
     id: Schema.String,

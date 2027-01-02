@@ -5,6 +5,7 @@ import type {
   MissionWorkspace,
   WorkspaceBranch,
   WorkspaceChanges,
+  WorkspaceComparison,
 } from "@chef/domain";
 import { Effect, Result } from "effect";
 
@@ -292,6 +293,64 @@ async function readBranch(
     ahead,
     behind,
     lastCommit: hash ? { hash, subject, message: message.trim() } : null,
+  };
+}
+
+export async function compareWorkspace(
+  workspace: MissionWorkspace,
+  base: string | null,
+  signal: AbortSignal,
+): Promise<WorkspaceComparison> {
+  const path = workspace.workspacePath;
+  const files = await changedFiles(workspace, signal);
+  const refs = base
+    ? await Promise.all(
+        [`refs/remotes/origin/${base}`, `refs/heads/${base}`].map((ref) =>
+          gitText(path, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], signal),
+        ),
+      )
+    : [];
+
+  const bases = refs.filter(Boolean);
+  const fork = bases.length ? await gitText(path, ["merge-base", "HEAD", ...bases], signal) : "";
+
+  if (!fork)
+    throw new RepositoryError(
+      "Couldn't find where this branch left its base branch. Choose the project's base branch in Settings.",
+    );
+
+  const tracked = parseNumstat(
+    await git(
+      path,
+      [
+        "diff",
+        "--numstat",
+        "-z",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--find-renames",
+        "--ignore-submodules=all",
+        fork,
+        "--",
+      ],
+      signal,
+      maxStatusBytes,
+      15_000,
+    ),
+  );
+
+  const untracked = await workspaceLineChanges(
+    workspace,
+    files.filter((file) => file.status === "untracked"),
+    signal,
+  );
+
+  const changes = [...tracked.values(), ...untracked].map(({ lineChanges }) => lineChanges);
+
+  return {
+    changedFiles: changes.length,
+    additions: changes.reduce((total, lines) => total + (lines?.additions ?? 0), 0),
+    deletions: changes.reduce((total, lines) => total + (lines?.deletions ?? 0), 0),
   };
 }
 
