@@ -214,8 +214,10 @@ export function VoiceSettings() {
     <VoiceSettingsView
       error={error}
       engine={settings.engine}
+      conversation={settings.conversation}
       saving={saving}
       onEngineChange={(engine) => void save({ engine })}
+      onConversationChange={(conversation) => void save({ conversation })}
       language={
         <VoiceChoiceView
           label="Language"

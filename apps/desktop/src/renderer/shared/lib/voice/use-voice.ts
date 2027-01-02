@@ -6,6 +6,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { desktop, userMessage } from "../../api";
 import { fromBase64 } from "../base64";
 import { startListening, type Listening } from "./listening";
+import { connectLive, type LiveConnection } from "./live-connection";
+import { LiveTalk, type AgentProgress } from "./live-talk";
 import { MicrophoneError, openMicrophone, type Microphone } from "./microphone";
 import { Speaker } from "./speaker";
 import { Talk, type Reply } from "./talk";
@@ -13,6 +15,7 @@ import { Talk, type Reply } from "./talk";
 export type VoiceConversation = {
   readonly name: string;
   readonly working: boolean;
+  readonly needsApproval: boolean;
   readonly activity: string | null;
   readonly replies: ReadonlyArray<Reply>;
   say(text: string, spoken: SpokenMessage): Promise<void>;
@@ -39,6 +42,11 @@ export type Voice = {
   converse(): void;
   toggleMute(): void;
   end(): void;
+};
+
+type Talking = {
+  update(progress: AgentProgress): void;
+  close(): void;
 };
 
 type Mode = "idle" | "dictating" | "finishing" | "conversation";
@@ -75,7 +83,8 @@ export function useVoice({
   const attempt = useRef(0);
   const listening = useRef<Listening | null>(null);
   const microphone = useRef<Microphone | null>(null);
-  const talk = useRef<Talk | null>(null);
+  const talk = useRef<Talking | null>(null);
+  const live = useRef<LiveConnection | null>(null);
   const speaker = useRef<Speaker | null>(null);
   const stopDictation = useRef<(() => Promise<void>) | null>(null);
   const latest = useRef({ conversation, startDictation, onSetup, onProblem });
@@ -91,6 +100,8 @@ export function useVoice({
     microphone.current = null;
     talk.current?.close();
     talk.current = null;
+    live.current?.close();
+    live.current = null;
     speaker.current = null;
     stopDictation.current = null;
     setPreparing(false);
@@ -225,25 +236,77 @@ export function useVoice({
     if (own === attempt.current) setPreparing(false);
   }, [open, fail, end]);
 
-  const converse = useCallback(async () => {
+  const say = useCallback(async (said: string, spoken: SpokenMessage) => {
+    const own = attempt.current;
+
+    setSending(true);
+
+    try {
+      await latest.current.conversation?.say(said, spoken);
+
+      return true;
+    } catch (cause) {
+      latest.current.startDictation().finish(said);
+      latest.current.onProblem(userMessage(cause));
+
+      return false;
+    } finally {
+      if (own === attempt.current) setSending(false);
+    }
+  }, []);
+
+  const call = useCallback(
+    (conversation: VoiceConversation) => {
+      const own = attempt.current;
+      const callId = crypto.randomUUID();
+      const hangUp = () => void desktop.endLiveCall(callId).catch(() => undefined);
+
+      const talking = new LiveTalk({
+        name: conversation.name,
+        alreadySaid: conversation.replies,
+        speak: (text) =>
+          void desktop.sayInLiveCall(callId, text).catch((cause: unknown) => {
+            if (own === attempt.current) fail(cause);
+          }),
+        ask: (request) =>
+          void say(request, { heard: null }).then((sent) => {
+            if (!sent && own === attempt.current) talking.failed();
+          }),
+        onChange: (state) => {
+          setHearing(state.hearing !== null);
+          setText(state.hearing ?? "");
+          setSpeaking(state.speaking);
+        },
+      });
+
+      const connection = connectLive({
+        answer: (offer) => desktop.startLiveCall(callId, offer, conversation.name),
+        onConnected: () => setPreparing(false),
+        onEvent: (event) => talking.receive(event),
+        onProblem: fail,
+      });
+
+      live.current = {
+        ...connection,
+        close: () => {
+          connection.close();
+          hangUp();
+        },
+      };
+
+      talk.current = talking;
+      setMode("conversation");
+      setPreparing(true);
+    },
+    [fail, say],
+  );
+
+  const converseByTurns = useCallback(async () => {
     const opened = await open().catch(fail);
 
     if (!opened || !latest.current.conversation) return;
     const listeningId = crypto.randomUUID();
     const own = attempt.current;
-
-    const say = async (said: string, spoken: SpokenMessage) => {
-      setSending(true);
-
-      try {
-        await latest.current.conversation?.say(said, spoken);
-      } catch (cause) {
-        latest.current.startDictation().finish(said);
-        latest.current.onProblem(userMessage(cause));
-      } finally {
-        if (own === attempt.current) setSending(false);
-      }
-    };
 
     const voice = new Speaker();
 
@@ -262,7 +325,10 @@ export function useVoice({
     });
 
     speaker.current = voice;
-    talk.current = talking;
+    talk.current = {
+      update: ({ replies }) => talking.replies(replies),
+      close: () => talking.close(),
+    };
 
     const running = startListening({
       microphone: opened,
@@ -289,16 +355,31 @@ export function useVoice({
         if (own === attempt.current) fail(cause);
       },
     );
-  }, [open, fail]);
+  }, [open, fail, say]);
+
+  const converse = useCallback(async () => {
+    claim();
+
+    const own = attempt.current;
+    const status = await desktop.speechStatus().catch(fail);
+
+    if (!status || own !== attempt.current) return;
+    if (!latest.current.conversation) return;
+    if (status.settings.conversation === "live") return call(latest.current.conversation);
+
+    return converseByTurns();
+  }, [claim, call, converseByTurns, fail]);
 
   const replies = conversation?.replies;
+  const agentWorking = conversation?.working === true;
+  const needsApproval = conversation?.needsApproval === true;
 
   useEffect(() => {
     if (mode !== "conversation" || preparing || !replies) return;
-    talk.current?.replies(replies);
-  }, [mode, preparing, replies]);
+    talk.current?.update({ replies, working: agentWorking, needsApproval });
+  }, [mode, preparing, replies, agentWorking, needsApproval]);
 
-  const working = sending || fetching || conversation?.working === true;
+  const working = sending || fetching || agentWorking;
   const state: VoiceState =
     mode !== "conversation"
       ? mode
@@ -313,7 +394,10 @@ export function useVoice({
               : "listening";
 
   const level = useCallback(
-    () => (speaking ? speaker.current?.level() : microphone.current?.level()) ?? 0,
+    () =>
+      (speaking
+        ? (speaker.current?.level() ?? live.current?.agentLevel())
+        : (microphone.current?.level() ?? live.current?.userLevel())) ?? 0,
     [speaking],
   );
 
@@ -330,6 +414,7 @@ export function useVoice({
     converse: () => void converse(),
     toggleMute: () => {
       microphone.current?.setMuted(!muted);
+      live.current?.setMuted(!muted);
       setMuted(!muted);
     },
     end,

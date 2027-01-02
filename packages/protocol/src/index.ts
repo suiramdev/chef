@@ -631,6 +631,10 @@ export const speechAudioLimit = 30 * speechSampleRate * 2;
 
 export const spokenTextLimit = 1000;
 
+export const liveOfferLimit = 64 * 1024;
+
+export const liveSpeechLimit = 4000;
+
 export const SpeechModelId = Schema.Union([ListeningModelId, SpeakingModelId]);
 
 export type SpeechModelId = typeof SpeechModelId.Type;
@@ -718,6 +722,18 @@ export const SpeechCommand = Schema.Union([
     type: Schema.Literal("speak"),
     text: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(spokenTextLimit)),
   }),
+  Schema.Struct({
+    type: Schema.Literal("start-live-call"),
+    callId: UUID,
+    offer: Schema.String.check(Schema.isMaxLength(liveOfferLimit)),
+    name: Schema.NonEmptyString.check(Schema.isMaxLength(200)),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("say-in-live-call"),
+    callId: UUID,
+    text: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(liveSpeechLimit)),
+  }),
+  Schema.Struct({ type: Schema.Literal("end-live-call"), callId: UUID }),
 ]);
 
 export type SpeechCommand = typeof SpeechCommand.Type;
@@ -1584,6 +1600,9 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "prepare-speech": "operate",
   "stop-listening": "operate",
   speak: "operate",
+  "start-live-call": "operate",
+  "say-in-live-call": "operate",
+  "end-live-call": "operate",
   "rephrase-prompt": "operate",
   "cancel-rephrase": "operate",
   "suggest-prompt": "operate",
@@ -2062,6 +2081,11 @@ export const Response = Schema.Union([
   }),
   Schema.Struct({ id: Schema.String, type: Schema.Literal("heard"), heard: Heard }),
   Schema.Struct({ id: Schema.String, type: Schema.Literal("spoken"), audio: Schema.String }),
+  Schema.Struct({
+    id: Schema.String,
+    type: Schema.Literal("live-call-started"),
+    answer: Schema.String,
+  }),
   Schema.Struct({
     id: Schema.String,
     type: Schema.Literal("prompt-suggested"),

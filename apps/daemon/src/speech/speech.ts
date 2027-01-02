@@ -21,6 +21,7 @@ import { wavOf } from "./audio";
 import { SpeechError } from "./errors";
 import { HuggingFace } from "./hugging-face";
 import { isHuggingFaceModel, nameOf, type HuggingFaceModel } from "./hugging-face-model";
+import { LiveCalls } from "./live-calls";
 import {
   listeningAids,
   speechCatalog,
@@ -60,6 +61,7 @@ const languagesOf = ({
 }: SpeechSettings): ReadonlyArray<SpeechLanguage> => (language ? [language] : spokenLanguages);
 
 export class Speech {
+  readonly calls: LiveCalls;
   private readonly huggingFace: HuggingFace;
   private readonly models: SpeechModels;
   private readonly ears: SpeechProcess;
@@ -69,6 +71,7 @@ export class Speech {
   constructor(private readonly options: SpeechOptions) {
     const directory = path.join(options.dataDirectory, "speech-models");
 
+    this.calls = new LiveCalls(options.dataDirectory);
     this.huggingFace = new HuggingFace(options.huggingFace);
 
     this.models = new SpeechModels(
@@ -237,6 +240,7 @@ export class Speech {
   }
 
   close(): void {
+    this.calls.close();
     this.models.cancelAll();
     this.ears.close();
     this.mouth.close();

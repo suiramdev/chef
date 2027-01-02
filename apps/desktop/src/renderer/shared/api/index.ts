@@ -1140,6 +1140,20 @@ export const desktop = {
 
     return response.audio;
   },
+  startLiveCall: async (callId: string, offer: string, name: string): Promise<string> => {
+    const response = await send({ type: "start-live-call", callId, offer, name });
+
+    if (response.type !== "live-call-started")
+      throw new Error("Unexpected response from the local service");
+
+    return response.answer;
+  },
+  sayInLiveCall: async (callId: string, text: string): Promise<void> => {
+    await send({ type: "say-in-live-call", callId, text });
+  },
+  endLiveCall: async (callId: string): Promise<void> => {
+    await send({ type: "end-live-call", callId });
+  },
   suggestPrompt: async (threadId: string): Promise<string | null> => {
     const response = await send({ type: "suggest-prompt", threadId });
 

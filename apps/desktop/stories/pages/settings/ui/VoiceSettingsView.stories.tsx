@@ -38,6 +38,7 @@ const meta = {
       </VoiceChoiceView>
     ),
     onEngineChange: fn(),
+    onConversationChange: fn(),
   },
 } satisfies Meta<typeof VoiceSettingsView>;
 
@@ -71,6 +72,15 @@ export const NotDownloaded: Story = {
     await expect(download).toHaveBeenCalledOnce();
     await userEvent.click(canvas.getByRole("button", { name: "Speech server" }));
     await expect(args.onEngineChange).toHaveBeenCalledWith("server");
+  },
+};
+
+export const LiveConversations: Story = {
+  args: { conversation: "live" },
+  play: async ({ args, canvas }) => {
+    await expect(canvas.getByText(/What you dictate stays on this computer/)).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Same as dictation" }));
+    await expect(args.onConversationChange).toHaveBeenCalledWith("speech");
   },
 };
 

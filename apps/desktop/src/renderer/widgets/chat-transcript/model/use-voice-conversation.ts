@@ -47,6 +47,7 @@ export function useVoiceConversation({
   return {
     name,
     working: active,
+    needsApproval: approvals.length > 0,
     activity: approvals.length > 0 ? "Waiting for your approval above" : activity,
     replies,
     say,

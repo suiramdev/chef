@@ -37,20 +37,44 @@ const engines = [
 
 type Engine = (typeof engines)[number]["value"];
 
+const conversations = [
+  { value: "speech", label: "Same as dictation" },
+  { value: "live", label: "GPT Live" },
+] as const;
+
+type Conversation = (typeof conversations)[number]["value"];
+
+const runsOn = (engine: Engine, conversation: Conversation) => {
+  const dictation = conversation === "live";
+
+  if (engine === "local")
+    return dictation
+      ? "What you dictate stays on this computer. It works offline."
+      : "Your voice stays on this computer. It works offline.";
+
+  return dictation
+    ? "What you dictate goes to the server you choose."
+    : "Your voice and the agent's answers go to the server you choose.";
+};
+
 export function VoiceSettingsView({
   engine,
+  conversation = "speech",
   saving = false,
   language,
   error,
   children,
   onEngineChange,
+  onConversationChange,
 }: {
   engine?: Engine;
+  conversation?: Conversation;
   saving?: boolean;
   language?: ReactNode;
   error?: string;
   children?: ReactNode;
   onEngineChange?(engine: Engine): void;
+  onConversationChange?(conversation: Conversation): void;
 }) {
   return (
     <SettingsPage
@@ -65,20 +89,30 @@ export function VoiceSettingsView({
             description="What turns your voice into text, and answers into a voice. Chef doesn't keep recordings."
           >
             <SettingsCard>
-              <SettingsRow
-                title="Runs on"
-                description={
-                  engine === "local"
-                    ? "Your voice stays on this computer. It works offline."
-                    : "Your voice and the agent's answers go to the server you choose."
-                }
-              >
+              <SettingsRow title="Runs on" description={runsOn(engine, conversation)}>
                 <SettingsChoice
                   label="Runs on"
                   value={engine}
                   options={engines}
                   onChoose={(next) => {
                     if (!saving && next !== engine) onEngineChange?.(next);
+                  }}
+                />
+              </SettingsRow>
+              <SettingsRow
+                title="Conversations"
+                description={
+                  conversation === "live"
+                    ? "Talk naturally, even while the agent works. Your voice goes to OpenAI, on your ChatGPT plan. Needs the Codex command line tool, signed in."
+                    : "Chef sends the agent what you said, then reads its answers aloud."
+                }
+              >
+                <SettingsChoice
+                  label="Conversations"
+                  value={conversation}
+                  options={conversations}
+                  onChoose={(next) => {
+                    if (!saving && next !== conversation) onConversationChange?.(next);
                   }}
                 />
               </SettingsRow>

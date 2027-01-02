@@ -40,6 +40,8 @@ const timeouts: Partial<Record<Command["type"], number>> = {
   "search-speech-models": 45_000,
   "add-speech-model": 45_000,
   speak: 90_000,
+  "start-live-call": 90_000,
+  "say-in-live-call": 35_000,
   "suggest-prompt": 75_000,
   "generate-commit-message": 120_000,
   "cook-assistant-turn": 150_000,

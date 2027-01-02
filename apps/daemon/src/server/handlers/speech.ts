@@ -16,6 +16,9 @@ const types = [
   "listen",
   "stop-listening",
   "speak",
+  "start-live-call",
+  "say-in-live-call",
+  "end-live-call",
 ] as const;
 
 export const isSpeechCommand = commandsOf(types);
@@ -67,6 +70,26 @@ export const speechCommand: Handler<CommandOf<(typeof types)[number]>> = (
     if (command.type === "speak") {
       const audio = yield* attempt(() => speech.speak(command.text));
       send({ id, type: "spoken", audio: audio.toString("base64") });
+
+      return sent;
+    }
+
+    if (command.type === "start-live-call") {
+      const answer = yield* attempt(() =>
+        speech.calls.start(command.callId, command.offer, command.name),
+      );
+
+      send({ id, type: "live-call-started", answer });
+
+      return sent;
+    }
+
+    if (command.type === "say-in-live-call" || command.type === "end-live-call") {
+      if (command.type === "say-in-live-call")
+        yield* attempt(() => speech.calls.say(command.callId, command.text));
+      else speech.calls.end(command.callId);
+
+      send({ id, type: "ack" });
 
       return sent;
     }
