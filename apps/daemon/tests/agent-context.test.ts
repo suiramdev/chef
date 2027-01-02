@@ -76,8 +76,8 @@ test("Each agent gets only the project instructions it doesn't read itself", asy
 
   const cwd = path.join(directory, "menu", "soup");
 
-  const claude = await projectInstructions("claude", cwd);
-  const codex = await projectInstructions("codex", cwd);
+  const claude = await projectInstructions("CLAUDE.md", cwd);
+  const codex = await projectInstructions("AGENTS.md", cwd);
 
   expect(claude).toBe(
     `<project_instructions path="${path.join(directory, "AGENTS.md")}">\nroot rules for agents\n</project_instructions>`,
@@ -87,7 +87,7 @@ test("Each agent gets only the project instructions it doesn't read itself", asy
     `<project_instructions path="${path.join(cwd, "CLAUDE.md")}">\nsoup rules for Claude\n</project_instructions>`,
   );
 
-  expect(await projectInstructions("opencode", cwd)).toBe("");
+  expect(await projectInstructions("both", cwd)).toBe("");
 });
 
 test("Changed project instructions change the fingerprint", async () => {

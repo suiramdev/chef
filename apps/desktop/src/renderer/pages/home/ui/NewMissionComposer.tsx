@@ -171,7 +171,7 @@ export function NewMissionComposer({
               ? (selectedStatus.message ??
                 "Sign-in is unverified. Check this account's connection before starting.")
               : !selectedAccount && !accountsLoading
-                ? `Connect Claude Code, Codex, OpenCode or Antigravity ${providerPlace}, then refresh providers.`
+                ? `Connect Claude Code, Codex or another agent ${providerPlace}, then refresh providers.`
                 : undefined));
 
   const catalog = useAccountModels(selectedAccount?.id ?? null);

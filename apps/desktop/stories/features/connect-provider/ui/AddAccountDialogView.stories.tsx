@@ -55,7 +55,7 @@ export const NothingInstalled: Story = {
   play: async () => {
     await userEvent.click(await screen.findByRole("combobox", { name: "Agent" }));
     await waitFor(() =>
-      expect(screen.getByText("Install Claude Code, Codex or OpenCode first.")).toBeVisible(),
+      expect(screen.getByText("Install a coding agent first, such as Claude Code.")).toBeVisible(),
     );
   },
 };

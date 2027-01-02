@@ -1,5 +1,5 @@
 import { fallbacksOf, modelOrder, routeOf } from "@chef/client-runtime/model-accounts";
-import { installUrl, isInstalled } from "@chef/client-runtime/provider-setup";
+import { installUrl, isInstalled, suggestedFirst } from "@chef/client-runtime/provider-setup";
 import { useCallback, useEffect, useState } from "react";
 
 import {
@@ -13,6 +13,7 @@ import { useEnvironmentStore } from "../../../shared/model";
 import { ProviderMark } from "../../../shared/ui/provider-logo";
 import { SettingsRow } from "../../../shared/ui/settings-card";
 import { AccountModelsSettings } from "./AccountModelsSettings";
+import { CustomAgents } from "./CustomAgents";
 import { ModelExtras } from "./ModelExtras";
 import { ModelOrder } from "./ModelOrder";
 import {
@@ -101,6 +102,9 @@ export function ModelsSettings() {
           .find(({ usable }) => usable)
       : undefined;
 
+  const builtIn = providers?.filter(({ custom }) => !custom) ?? [];
+  const shared = connected?.filter(({ custom }) => !custom) ?? [];
+
   const addAccount = () => setDialog({ kind: "add", providerId: undefined });
 
   return (
@@ -136,7 +140,7 @@ export function ModelsSettings() {
           checking={load?.loading ?? false}
           onCheck={() => refreshAccountProviders(agentAccountId)}
         >
-          {providers.map((provider) => {
+          {[...suggestedFirst(builtIn).shown, ...suggestedFirst(builtIn).more].map((provider) => {
             const url = installUrl(provider);
 
             return (
@@ -156,15 +160,20 @@ export function ModelsSettings() {
         <>
           <ModelOrder settings={settings} providers={providers} />
           <QuotaPolicy settings={settings} />
-          <ProviderAccounts
-            agentAccountId={agentAccountId}
-            providers={connected}
-            inUse={current?.account?.id}
-            onAdd={(providerId) => setDialog({ kind: "add", providerId })}
-            onSignIn={(provider, account) => setDialog({ kind: "sign-in", provider, account })}
-          />
+          {shared.length > 0 && (
+            <ProviderAccounts
+              agentAccountId={agentAccountId}
+              providers={shared}
+              inUse={current?.account?.id}
+              onAdd={(providerId) => setDialog({ kind: "add", providerId })}
+              onSignIn={(provider, account) => setDialog({ kind: "sign-in", provider, account })}
+            />
+          )}
           <ModelExtras settings={settings} catalog={catalog} />
         </>
+      )}
+      {agentAccountId && settings && providers && (
+        <CustomAgents agentAccountId={agentAccountId} providers={providers} />
       )}
     </ModelsSettingsView>
   );

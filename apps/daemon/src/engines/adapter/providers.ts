@@ -46,16 +46,20 @@ export async function agentProviders(runtime: AccountRuntime): Promise<AgentAcco
     runtime.providerAccounts.usageWithoutAccount(),
   ]);
 
-  return cliAgents.map((agent): AgentAccountProvider => {
+  return cliAgents().map((agent): AgentAccountProvider => {
     const own = accounts.filter(({ providerId }) => providerId === agent.id);
-    const present = installed.includes(agent);
+    const present = installed.some(({ id }) => id === agent.id);
     const first = own[0];
 
     const source = !present
-      ? `Not installed. Get it from ${agent.installUrl}`
-      : agent.login === null
-        ? `Uses the sign-in you set up in ${agent.name}`
-        : null;
+      ? agent.installUrl
+        ? `Not installed. Get it from ${agent.installUrl}`
+        : "Not installed"
+      : agent.approvals === "best-effort"
+        ? `Uses the sign-in you set up in ${agent.name}. Chef can't guarantee that it asks before every action`
+        : agent.login === null
+          ? `Uses the sign-in you set up in ${agent.name}`
+          : null;
 
     return {
       id: agent.id,
@@ -68,7 +72,8 @@ export async function agentProviders(runtime: AccountRuntime): Promise<AgentAcco
       source,
       signedIn: own.length > 0,
       installed: present,
-      installUrl: agent.installUrl,
+      installUrl: agent.installUrl || undefined,
+      custom: agent.custom ?? undefined,
       usage: first ? null : currentUsage(usage.get(agent.id) ?? null, Date.now()),
       accounts: own.map((account) => describeAccount(runtime.providerAccounts, account)),
     };

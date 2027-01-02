@@ -18,8 +18,14 @@ import { Effect, Option, Schema } from "effect";
 import { log } from "evlog";
 
 import { cliAgent } from "../engines/adapter/agents";
+import {
+  type CustomAgentChange,
+  CustomAgentError,
+  withCustomAgent,
+} from "../engines/adapter/custom-agents";
 import { noAgentMessage } from "../engines/adapter/driver";
 import { agentProviders } from "../engines/adapter/providers";
+import type { ChangeCustomAgents } from "../engines/adapter/runtime";
 import { type AccountRuntime, AdapterRuntime } from "../engines/adapter/runtime";
 import type { DetectedEngine, EngineDriver } from "../engines/engine";
 import { EngineRegistry } from "../engines/registry";
@@ -308,6 +314,35 @@ export class AgentAccountManager {
       throw new AgentAccountError("These accounts have changed. Check the list and try again.");
 
     runtime.providerAccounts.touch();
+
+    return this.providers(id);
+  }
+
+  async saveCustomAgent(
+    id: string,
+    { providerId, name, command, args }: CustomAgentChange,
+  ): Promise<AgentAccountProviders> {
+    return this.changeCustomAgents(id, (agents, builtIn) =>
+      withCustomAgent(agents, builtIn, { providerId, name, command, args }),
+    );
+  }
+
+  async removeCustomAgent(id: string, providerId: string): Promise<AgentAccountProviders> {
+    return this.changeCustomAgents(id, (agents) => ({
+      id: providerId,
+      agents: agents.filter((agent) => agent.id !== providerId),
+    }));
+  }
+
+  private async changeCustomAgents(
+    id: string,
+    change: ChangeCustomAgents,
+  ): Promise<AgentAccountProviders> {
+    const runtime = await this.accountRuntime(id);
+
+    await runtime.changeCustomAgents(change).catch((cause: unknown) => {
+      throw cause instanceof CustomAgentError ? new AgentAccountError(cause.message) : cause;
+    });
 
     return this.providers(id);
   }

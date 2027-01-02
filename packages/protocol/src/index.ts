@@ -82,6 +82,7 @@ import {
   ModelFallbacks,
   ProviderAccountId,
   ProviderAccountName,
+  CustomAgentCommand,
   AgentAccountSettings,
   ModelId,
   LocalTool,
@@ -836,6 +837,18 @@ export const AgentAccountProvidersCommand = Schema.Union([
     agentAccountId: UUID,
     providerId: ModelProviderId,
     accountIds: Schema.Array(ProviderAccountId),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("save-custom-agent"),
+    agentAccountId: UUID,
+    providerId: Schema.optional(ModelProviderId),
+    name: ProviderAccountName,
+    ...CustomAgentCommand.fields,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("remove-custom-agent"),
+    agentAccountId: UUID,
+    providerId: ModelProviderId,
   }),
 ]);
 
@@ -1672,6 +1685,8 @@ export const commandScopes: { readonly [Type in Command["type"]]: CommandRequire
   "refresh-provider-usage": "admin",
   "update-provider-account": "admin",
   "order-provider-accounts": "admin",
+  "save-custom-agent": "admin",
+  "remove-custom-agent": "admin",
   "create-skill": "admin",
   "update-skill": "admin",
   "delete-skill": "admin",

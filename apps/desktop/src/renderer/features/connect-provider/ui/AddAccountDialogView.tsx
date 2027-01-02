@@ -124,7 +124,7 @@ export function AddAccountDialogView({
                   <ComboboxContent>
                     <ComboboxEmpty>
                       {providerIds.length === 0
-                        ? "Install Claude Code, Codex or OpenCode first."
+                        ? "Install a coding agent first, such as Claude Code."
                         : "No agents found."}
                     </ComboboxEmpty>
                     <ComboboxList>

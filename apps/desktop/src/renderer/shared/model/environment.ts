@@ -445,7 +445,9 @@ function createEnvironment(serverId: string) {
 
         readAccount(id, true);
 
-        if (get().accountModels[id] !== undefined) readModels(id, true);
+        if (get().accountModels[id] === undefined) return;
+        modelsPending.delete(id);
+        readModels(id, true);
       },
       loadForges: () => {
         for (const provider of forgeProviders) readForge(provider, false);

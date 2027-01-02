@@ -109,7 +109,11 @@ export async function stageDaemonRuntime(resourcesDir, manifest = { type: "modul
 
   let adapterPackages = 0;
 
-  for (const name of ["@agentclientprotocol/claude-agent-acp", "@agentclientprotocol/codex-acp"])
+  for (const name of [
+    "@agentclientprotocol/claude-agent-acp",
+    "@agentclientprotocol/codex-acp",
+    "pi-acp",
+  ])
     adapterPackages += await copyPackageClosure(daemonDir, name, modulesDir);
 
   console.log(`Bundled the agent adapters with ${adapterPackages} packages.`);

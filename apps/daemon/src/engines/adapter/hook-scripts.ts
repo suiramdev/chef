@@ -4,8 +4,8 @@ import { join } from "node:path";
 const gateScript = `import { request } from "node:http";
 import { text } from "node:stream/consumers";
 
-const refuse = () => {
-  process.stderr.write("Chef could not approve this tool call.");
+const refuse = (reason) => {
+  process.stderr.write(typeof reason === "string" ? reason : "Chef could not approve this tool call.");
   process.exit(2);
 };
 
@@ -16,7 +16,10 @@ if (!url) refuse();
 
 const sent = request(url + "/hook", { method: "POST" }, (response) => {
   text(response).then(
-    (body) => (response.statusCode === 200 ? process.stdout.write(body) : refuse()),
+    (body) => {
+      if (response.statusCode === 200) process.stdout.write(body);
+      else if (response.statusCode !== 204) refuse(response.statusCode === 403 ? body : undefined);
+    },
     refuse,
   );
 });

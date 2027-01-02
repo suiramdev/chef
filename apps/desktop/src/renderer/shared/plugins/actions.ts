@@ -47,7 +47,7 @@ export const actions: Pick<
 
     if (!agentAccountId)
       throw new Error(
-        "Connect Claude Code, Codex, OpenCode or Antigravity in Settings → Models, then try again.",
+        "Connect Claude Code, Codex or another agent in Settings → Models, then try again.",
       );
 
     const started = await desktop.command(

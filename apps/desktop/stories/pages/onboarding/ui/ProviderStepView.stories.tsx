@@ -6,6 +6,7 @@ import { InstallAgentLink } from "../../../../src/renderer/features/connect-prov
 import {
   ApiKeyRowView,
   CheckAgainRowView,
+  MoreAgentsRowView,
   ConnectedView,
   ProviderListView,
   ProviderRowView,
@@ -22,6 +23,7 @@ const meta = {
   subcomponents: {
     ApiKeyRowView,
     CheckAgainRowView,
+    MoreAgentsRowView,
     ConnectedView,
     ProviderRowView,
     ProvidersLoadingView,
@@ -53,6 +55,7 @@ const meta = {
           action={<InstallAgentLink name="OpenCode" url="https://opencode.ai/docs" />}
         />
         <ApiKeyRowView disabled={false} onAdd={add} />
+        <MoreAgentsRowView count={17} onShow={check} />
         <CheckAgainRowView loading={false} onCheck={check} />
       </>
     ),

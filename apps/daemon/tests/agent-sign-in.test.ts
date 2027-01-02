@@ -17,7 +17,7 @@ beforeEach(async () => {
 afterEach(() => rm(directory, { recursive: true, force: true }));
 
 const agentNamed = (id: string) => {
-  const agent = cliAgents.find((candidate) => candidate.id === id);
+  const agent = cliAgents().find((candidate) => candidate.id === id);
 
   if (!agent) throw new Error(`There is no agent named ${id}.`);
 

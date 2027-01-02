@@ -4,6 +4,7 @@ import { IconCheck } from "@pixilui/icons/react/check";
 import { IconKey } from "@pixilui/icons/react/key";
 import { IconLock } from "@pixilui/icons/react/lock";
 import { IconSearch } from "@pixilui/icons/react/search";
+import { IconTerminal } from "@pixilui/icons/react/terminal";
 import type { ReactNode } from "react";
 
 import { SettingsCard, SettingsRow } from "../../../shared/ui/settings-card";
@@ -85,6 +86,20 @@ export function ApiKeyRowView({ disabled, onAdd }: { disabled: boolean; onAdd():
     >
       <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={onAdd}>
         Add key
+      </Button>
+    </SettingsRow>
+  );
+}
+
+export function MoreAgentsRowView({ count, onShow }: { count: number; onShow(): void }) {
+  return (
+    <SettingsRow
+      icon={<IconTerminal />}
+      title="Use another agent?"
+      description={`Chef also runs ${count} others`}
+    >
+      <Button type="button" size="sm" variant="outline" onClick={onShow}>
+        Show all
       </Button>
     </SettingsRow>
   );
