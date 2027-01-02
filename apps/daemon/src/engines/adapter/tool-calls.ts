@@ -10,10 +10,23 @@ import type { ToolKind } from "../engine";
 
 export const chefServer = "chef";
 
-const chefPrefixes = [`mcp__${chefServer}__`, `${chefServer}_`];
+const chefPrefixes = [
+  `mcp__${chefServer}__`,
+  `mcp_${chefServer}_`,
+  `mcp_${chefServer}.`,
+  `@${chefServer}/`,
+  `${chefServer}___`,
+  `${chefServer}__`,
+  `${chefServer}_`,
+  `${chefServer}-`,
+];
+
+const chefSuffix = `_${chefServer}`;
 
 const ToolInput = Schema.Struct({
   command: Schema.optional(Schema.Union([Schema.String, Schema.Array(Schema.String)])),
+  commands: Schema.optional(Schema.Array(Schema.String)),
+  input: Schema.optional(Schema.Json),
   path: Schema.optional(Schema.NullOr(Schema.String)),
   file_path: Schema.optional(Schema.String),
   filePath: Schema.optional(Schema.String),
@@ -66,6 +79,31 @@ const names: ReadonlyMap<string, string> = new Map([
   ["grep_search", "Grep"],
   ["find_by_name", "Glob"],
   ["list_dir", "Glob"],
+  ["run_terminal_command", "Bash"],
+  ["run_shell_command", "Bash"],
+  ["run_commands", "Bash"],
+  ["launch-process", "Bash"],
+  ["Shell", "Bash"],
+  ["Execute", "Bash"],
+  ["powershell", "Bash"],
+  ["create", "Write"],
+  ["Create", "Write"],
+  ["save-file", "Write"],
+  ["search_replace", "Edit"],
+  ["replace", "Edit"],
+  ["str-replace-editor", "Edit"],
+  ["editor", "Edit"],
+  ["ApplyPatch", "Edit"],
+  ["view", "Read"],
+  ["read_files", "Read"],
+  ["search_codebase", "Grep"],
+  ["grep_files", "Grep"],
+  ["find", "Glob"],
+  ["ls", "Glob"],
+  ["tree", "Glob"],
+  ["LS", "Glob"],
+  ["glob_files", "Glob"],
+  ["list_directory", "Glob"],
 ]);
 
 const internalTools: ReadonlySet<string> = new Set([
@@ -90,7 +128,20 @@ const internalTools: ReadonlySet<string> = new Set([
   "task",
   "subagent",
   "skill",
+  "agent",
+  "invoke_agent",
+  "delegate",
+  "report_intent",
+  "todo",
+  "todo_write",
+  "update_topic",
+  "activate_skill",
+  "load_skill",
 ]);
+
+const turnTools: ReadonlySet<string> = new Set(["submit", "answer", "enable_mcp"]);
+
+export const controlsTurn = (toolName: string): boolean => turnTools.has(toolName);
 
 const kinds: Readonly<Record<string, ToolKind>> = {
   Bash: "execute",
@@ -104,11 +155,13 @@ const kinds: Readonly<Record<string, ToolKind>> = {
 export function chefToolOf(toolName: string): string | undefined {
   const prefix = chefPrefixes.find((start) => toolName.startsWith(start));
 
-  return prefix === undefined ? undefined : toolName.slice(prefix.length);
+  if (prefix !== undefined) return toolName.slice(prefix.length);
+
+  return toolName.endsWith(chefSuffix) ? toolName.slice(0, -chefSuffix.length) : undefined;
 }
 
 export const toolNameOf = (toolName: string): string =>
-  chefToolOf(toolName) ?? names.get(toolName) ?? toolName;
+  chefToolOf(toolName) ?? names.get(toolName.replace(/^file_system\./, "")) ?? toolName;
 
 export const toolKindOf = (toolName: string): ToolKind =>
   Object.hasOwn(kinds, toolName) ? kinds[toolName]! : "other";
@@ -123,6 +176,17 @@ const expanded = (cwd: string, path: string): string =>
     cwd,
     path === "~" ? homedir() : path.startsWith("~/") ? join(homedir(), path.slice(2)) : path,
   );
+
+const decodeFields = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json));
+
+const pathsIn = (value: Schema.Json, named = false): string[] => {
+  if (Predicate.isString(value)) return named ? [value] : [];
+  if (Array.isArray(value)) return value.flatMap((item) => pathsIn(item, named));
+
+  return Object.entries(Option.getOrElse(decodeFields(value), () => ({}))).flatMap(([key, item]) =>
+    pathsIn(item, /path|file|dir|folder/i.test(key) && !/pattern|glob/i.test(key)),
+  );
+};
 
 export interface DescribedCall {
   readonly name: string;
@@ -139,7 +203,7 @@ export function describeCall(
 ): DescribedCall {
   const name = toolNameOf(toolName);
   const fields = Option.getOrUndefined(decodeInput(input));
-  const given = fields?.command ?? fields?.CommandLine;
+  const given = fields?.command ?? fields?.commands?.join("\n") ?? fields?.CommandLine;
   const command = given === undefined || Predicate.isString(given) ? given : given.join(" ");
   const named =
     fields?.file_path ??
@@ -154,16 +218,21 @@ export function describeCall(
     fields?.Path ??
     undefined;
 
-  const patched = name === "Edit" && command !== undefined ? patchedFiles(command) : [];
+  const patch = Predicate.isString(fields?.input) ? fields.input : command;
+  const patched = name === "Edit" && patch !== undefined ? patchedFiles(patch) : [];
+  const kind = toolKindOf(name);
+  const looked = kind === "read" || kind === "search" ? pathsIn(input ?? null) : [];
 
   return {
     name,
     command: name === "Bash" ? command : undefined,
     paths: [
       ...new Set(
-        [...(patched.length > 0 ? patched : named === undefined ? [] : [named]), ...touched].map(
-          (path) => expanded(cwd, path),
-        ),
+        [
+          ...(patched.length > 0 ? patched : named === undefined ? [] : [named]),
+          ...touched,
+          ...looked,
+        ].map((path) => expanded(cwd, path)),
       ),
     ],
     pattern: fields?.pattern ?? fields?.Pattern ?? fields?.Query,

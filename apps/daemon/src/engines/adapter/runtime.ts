@@ -1,7 +1,8 @@
-import { mkdir } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import type { QuotaPool } from "@agentclientprotocol/sdk/unstable";
+import type { McpServer, QuotaPool } from "@agentclientprotocol/sdk/unstable";
 import { methods } from "@agentclientprotocol/sdk/unstable";
 import {
   type AgentModel,
@@ -28,7 +29,9 @@ import {
   cliAgents,
   type Environment,
   findBinary,
+  loadCustomAgents,
   hookCommand,
+  type LaunchOptions,
   profileDirectory,
   profiledEnvironment,
 } from "./agents";
@@ -105,6 +108,8 @@ export interface OpenAgent {
   readonly gateway: string | null;
   readonly readOnly: boolean;
   readonly runsCommands: boolean;
+  readonly trusted: boolean;
+  readonly servers: readonly McpServer[];
   readonly handlers: ConnectionHandlers;
 }
 
@@ -127,12 +132,16 @@ export interface SignInStatus {
 export class AdapterRuntime {
   private readonly accounts = new Map<string, AccountRuntime>();
   private scripts: Promise<HookScripts> | undefined;
+  private gate: Promise<string> | undefined;
   readonly root: string;
   readonly catalogPath: string;
+  readonly customPath: string;
 
   constructor(readonly options: AdapterRuntimeOptions) {
     this.root = join(options.dataDirectory, "agents");
     this.catalogPath = join(this.root, "models.json");
+    this.customPath = join(this.root, "custom.json");
+    loadCustomAgents(this.customPath);
   }
 
   environment(): Environment {
@@ -156,13 +165,28 @@ export class AdapterRuntime {
     return this.scripts;
   }
 
+  gateId(): Promise<string> {
+    const path = join(this.root, "gate-id");
+
+    this.gate ??= readFile(path, "utf8").catch(async () => {
+      const id = randomUUID().slice(0, 12);
+
+      await mkdir(this.root, { recursive: true, mode: 0o700 });
+      await writeFile(path, id, { mode: 0o600 });
+
+      return id;
+    });
+
+    return this.gate;
+  }
+
   binary(agent: CliAgent): Promise<string | undefined> {
     return findBinary(agent, this.environment());
   }
 
   async installed(): Promise<CliAgent[]> {
     const found = await Promise.all(
-      cliAgents.map(async (agent) => ((await this.binary(agent)) ? [agent] : [])),
+      cliAgents().map(async (agent) => ((await this.binary(agent)) ? [agent] : [])),
     );
 
     return found.flat();
@@ -314,13 +338,15 @@ export class AccountRuntime {
   }
 
   async discoverModels(signal: AbortSignal): Promise<void> {
+    loadCustomAgents(this.runtime.customPath);
+
     const installed = await this.runtime.installed();
 
     const found = await Promise.all(
       installed.map(async (agent) => {
         const discovered = this.withAgent(
           agent,
-          (connection, cwd) => offeredModels(connection, cwd, signal),
+          (connection, cwd) => offeredModels(connection, agent, cwd, signal),
           { signal },
         );
 
@@ -368,6 +394,8 @@ export class AccountRuntime {
       gateway: null,
       readOnly: true,
       runsCommands: false,
+      trusted: false,
+      servers: [],
       handlers: {},
     });
 
@@ -389,28 +417,48 @@ export class AccountRuntime {
 
   async open(options: OpenAgent): Promise<AgentConnection> {
     const { agent, account } = options;
-    const [binary, scripts, profile] = await Promise.all([
+    const [binary, scripts, gateId, profile] = await Promise.all([
       this.runtime.requireBinary(agent),
       this.runtime.hookScripts(),
+      this.runtime.gateId(),
       this.profiles.open(agent, account),
     ]);
 
-    return connectAgent(
-      agent.name,
-      agent.launch({
-        binary,
-        environment: options.environment,
-        profile,
-        hook: hookCommand(scripts),
-        hooksDirectory: scripts.hooksDirectory,
-        gateway: options.gateway,
-        readOnly: options.readOnly,
-        runsCommands: options.runsCommands,
-        compactAt: compactionLimits[(await this.runtime.compaction()).window],
-      }),
-      options.cwd,
-      options.handlers,
-    );
+    const directory = join(this.runtime.root, "launches", agent.id);
+    const session = join(directory, "sessions", randomUUID());
+
+    const launch: LaunchOptions = {
+      binary,
+      environment: options.environment,
+      profile,
+      hook: hookCommand(scripts),
+      hooksDirectory: scripts.hooksDirectory,
+      gateway: options.gateway,
+      readOnly: options.readOnly,
+      runsCommands: options.runsCommands,
+      trusted: options.trusted,
+      compactAt: compactionLimits[(await this.runtime.compaction()).window],
+      directory,
+      session,
+      gateId,
+      servers: options.servers,
+    };
+
+    const forget = () => rm(session, { recursive: true, force: true }).catch(() => undefined);
+
+    const opening = async () => {
+      await agent.prepare?.(launch);
+
+      return connectAgent(agent.name, agent.launch(launch), options.cwd, options.handlers);
+    };
+
+    const connection = await opening().catch(async (cause: unknown) => {
+      await forget();
+
+      throw cause;
+    });
+
+    return { ...connection, close: () => connection.close().finally(forget) };
   }
 
   async historyDirectories(agent: CliAgent, environment: Environment): Promise<string[]> {
@@ -531,13 +579,11 @@ export class AccountRuntime {
     const binary = await this.runtime.binary(agent);
     const unknown: SignInStatus = { signedIn: false, email: null, plan: null };
 
-    if (!binary || !agent.login) return unknown;
+    if (!binary || !agent.status) return unknown;
 
     const environment = profiledEnvironment(agent, this.runtime.environment(), profile);
 
-    const args = agent.id === "claude" ? ["auth", "status", "--json"] : ["login", "status"];
-
-    const result = await runCommandLine(binary, args, {
+    const result = await runCommandLine(binary, agent.status, {
       environment,
       timeoutMs: statusTimeoutMs,
     });
@@ -578,7 +624,7 @@ export class AccountRuntime {
 
   async adoptNativeSignIns(): Promise<void> {
     for (const agent of await this.runtime.installed()) {
-      if (!agent.login || (await this.providerAccounts.of(agent.id)).length > 0) continue;
+      if (!agent.status || (await this.providerAccounts.of(agent.id)).length > 0) continue;
 
       const status = await this.signInStatus(agent, nativeProfile);
 

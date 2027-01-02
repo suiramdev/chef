@@ -7,20 +7,48 @@ description: Connect your coding CLIs and decide what happens when a quota runs 
 
 Chef has no model of its own. It runs the coding CLIs installed on the same computer, and lists their models:
 
-| CLI                                                  | Sign in        | API key                                          |
-| ---------------------------------------------------- | -------------- | ------------------------------------------------ |
-| [Claude Code](https://code.claude.com/docs/en/setup) | From Chef      | Anthropic                                        |
-| [Codex](https://developers.openai.com/codex/cli)     | From Chef      | OpenAI                                           |
-| [OpenCode](https://opencode.ai/docs)                 | In OpenCode    | OpenRouter, Anthropic, OpenAI, Google and others |
-| [Antigravity](https://antigravity.google/download)   | In Antigravity | No                                               |
+| CLI                                                                                      | Sign in        | API key                                          |
+| ---------------------------------------------------------------------------------------- | -------------- | ------------------------------------------------ |
+| [Claude Code](https://code.claude.com/docs/en/setup)                                     | From Chef      | Anthropic                                        |
+| [Codex](https://developers.openai.com/codex/cli)                                         | From Chef      | OpenAI                                           |
+| [Grok Build](https://x.ai/cli)                                                           | From Chef      | xAI                                              |
+| [OpenCode](https://opencode.ai/docs)                                                     | In OpenCode    | OpenRouter, Anthropic, OpenAI, Google and others |
+| [Kilo Code](https://kilo.ai/docs/cli)                                                    | In Kilo Code   | The same as OpenCode                             |
+| [Antigravity](https://antigravity.google/download)                                       | In Antigravity | No                                               |
+| [GitHub Copilot](https://docs.github.com/copilot/how-tos/copilot-cli/set-up-copilot-cli) | In Copilot     | GitHub token                                     |
+| [Pi](https://pi.dev)                                                                     | In Pi          | In Pi                                            |
+| [fx](https://fx.sh/docs/getting-started/installation)                                    | In fx          | Vercel AI Gateway, Google Gemini                 |
+| [Gemini CLI](https://geminicli.com/docs/get-started/installation/)                       | In Gemini CLI  | Google Gemini                                    |
+| [Kimi Code](https://www.kimi.com/code/docs/en/)                                          | In Kimi Code   | In Kimi Code                                     |
+| [Qwen Code](https://qwenlm.github.io/qwen-code-docs/)                                    | In Qwen Code   | Alibaba Cloud                                    |
+| [goose](https://goose-docs.ai/docs/getting-started/installation)                         | In goose       | In goose                                         |
+| [Mistral Vibe](https://docs.mistral.ai/mistral-vibe/introduction/install)                | In Vibe        | Mistral                                          |
+| [Cline](https://docs.cline.bot/cline-cli/installation)                                   | In Cline       | Cline                                            |
+| [Kiro](https://kiro.dev/docs/cli/installation/)                                          | In Kiro        | Kiro                                             |
+| [Junie](https://junie.jetbrains.com/docs/junie-cli.html)                                 | In Junie       | JetBrains                                        |
+| [Augment Code](https://docs.augmentcode.com/cli/overview)                                | In Auggie      | Augment session                                  |
 
-Chef finds them on your `PATH` and in their usual install folders. To use another copy, set `CHEF_CLAUDE_PATH`, `CHEF_CODEX_PATH`, `CHEF_OPENCODE_PATH` or `CHEF_ANTIGRAVITY_PATH` to its full path before you start Chef.
+Chef finds them on your `PATH` and in their usual install folders. To use another copy, set `CHEF_CLAUDE_PATH`, `CHEF_COPILOT_PATH` and so on to its full path before you start Chef. To keep Chef from starting some of them, list the ones it may use in `CHEF_AGENTS`, such as `claude,codex,pi`.
+
+### Agents with weaker approvals
+
+Chef also runs Cursor (`cursor-agent`), Factory Droid (`droid`), Devin (`devin`), Qoder (`qodercli`) and Amp (through [`amp-acp`](https://github.com/tao12345666333/amp-acp)). Chef passes on the approvals they ask for, but can't guarantee that they ask before every action. Chef doesn't use them for read-only runs or in projects you haven't trusted.
+
+### Your own agent
+
+Any agent that speaks the [Agent Client Protocol](https://agentclientprotocol.com) over standard input and output can run in Chef, with the same weaker approvals. Describe it in `agents/custom.json`, in [Chef's data folder](./data.mdx):
+
+```json
+[{ "id": "my-agent", "name": "My agent", "command": "/usr/local/bin/my-agent", "args": ["acp"] }]
+```
+
+Then refresh the models in **Settings > Models**.
 
 ## Add an account
 
 If you are already signed in to Claude Code or Codex, Chef uses that account. To add one, open **Settings > Models**, click **Add account** and choose the CLI. Signing in opens the CLI's own sign-in, which keeps it. Chef encrypts the API keys you enter.
 
-You can add several accounts for Claude Code and Codex. Each one has its own folder, apart from the CLI you use outside Chef.
+You can add several accounts for Claude Code, Codex and Grok Build. Each one has its own folder, apart from the CLI you use outside Chef.
 
 <Callout type="info" title="Your plan's terms still apply">
   Google [explicitly allows](https://antigravity.google/docs/faq) other apps to run its command this

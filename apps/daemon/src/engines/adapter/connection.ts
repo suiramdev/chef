@@ -262,6 +262,50 @@ export interface SelectOption {
   }>;
 }
 
+export const legacyModels = "legacy-models";
+
+const decodeLegacyModels = Schema.decodeUnknownOption(
+  Schema.Struct({
+    models: Schema.Struct({
+      currentModelId: Schema.String,
+      availableModels: Schema.Array(
+        Schema.Struct({
+          modelId: Schema.String,
+          name: Schema.String,
+          description: Schema.optional(Schema.NullOr(Schema.String)),
+        }),
+      ),
+    }),
+  }),
+);
+
+export const sessionOptions = (opened: {
+  readonly configOptions?: ReadonlyArray<SessionConfigOption> | null | undefined;
+}): SelectOption[] => {
+  const options = selectOptions(opened.configOptions);
+
+  if (options.some(({ id, category }) => category === "model" || id === "model")) return options;
+
+  return [
+    ...options,
+    ...Option.match(decodeLegacyModels(opened), {
+      onNone: () => [],
+      onSome: ({ models }) => [
+        {
+          id: legacyModels,
+          category: "model",
+          current: models.currentModelId,
+          values: models.availableModels.map(({ modelId, name, description }) => ({
+            value: modelId,
+            name,
+            description: description ?? undefined,
+          })),
+        },
+      ],
+    }),
+  ];
+};
+
 export const selectOptions = (
   options: ReadonlyArray<SessionConfigOption> | null | undefined,
 ): SelectOption[] =>

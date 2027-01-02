@@ -238,6 +238,8 @@ export function chefDesktop(): BrowserProvider {
         env.GH_CONFIG_DIR = path.join(directory, "gh");
         env.GLAB_CONFIG_DIR = path.join(directory, "glab");
 
+        env.CHEF_AGENTS = "claude,codex,opencode,antigravity";
+
         for (const agent of ["CLAUDE", "CODEX", "OPENCODE", "ANTIGRAVITY"])
           env[`CHEF_${agent}_PATH`] = path.join(directory, "agents", agent.toLowerCase());
 

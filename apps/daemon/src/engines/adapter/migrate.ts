@@ -139,7 +139,7 @@ export async function moveEarlierModels(
   database: MigrationDatabase,
   available: ReadonlyArray<AgentModel>,
 ): Promise<void> {
-  const known = new Set(cliAgents.map(({ id }) => id));
+  const known = new Set(cliAgents().map(({ id }) => id));
   const earlier = (await database.modelsInUse()).filter(
     (model) => !known.has(splitModel(model)?.agent ?? ""),
   );

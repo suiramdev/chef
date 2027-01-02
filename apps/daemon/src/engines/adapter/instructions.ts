@@ -45,23 +45,23 @@ export async function contextFingerprint(cwd: string): Promise<string> {
     .digest("hex");
 }
 
-const unread: Readonly<Record<string, (typeof contextNames)[number]>> = {
-  claude: "AGENTS.md",
-  codex: "CLAUDE.md",
-};
+export type ReadsInstructions = "AGENTS.md" | "CLAUDE.md" | "both" | "neither";
 
-export async function projectInstructions(agentId: string, cwd: string): Promise<string> {
-  const missing = unread[agentId];
-
-  if (missing === undefined) return "";
+export async function projectInstructions(reads: ReadsInstructions, cwd: string): Promise<string> {
+  if (reads === "both") return "";
 
   const files = await contextFiles(cwd);
 
   return files
     .filter(
       ({ name, directory }) =>
-        name === missing &&
-        !files.some((other) => other.directory === directory && other.name !== missing),
+        name !== reads &&
+        !files.some(
+          (other) =>
+            other.directory === directory &&
+            other.name !== name &&
+            (reads === "neither" ? other.name === "AGENTS.md" : other.name === reads),
+        ),
     )
     .map(
       ({ path, text }) => `<project_instructions path="${path}">\n${text}\n</project_instructions>`,

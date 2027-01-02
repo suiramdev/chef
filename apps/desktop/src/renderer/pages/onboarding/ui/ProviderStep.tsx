@@ -1,4 +1,4 @@
-import { installUrl, isInstalled } from "@chef/client-runtime/provider-setup";
+import { installUrl, isInstalled, suggestedFirst } from "@chef/client-runtime/provider-setup";
 import type { AgentAccountProvider } from "@chef/domain";
 import { Button } from "@chef/ui/components/button";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -15,6 +15,7 @@ import { useSetupNavigation } from "../model/navigation";
 import { usePreviewModel } from "../model/preview-model";
 import {
   CheckAgainRowView,
+  MoreAgentsRowView,
   ConnectedView,
   ApiKeyRowView,
   ProviderListView,
@@ -45,6 +46,8 @@ export function ProviderStep() {
   );
 
   const [adding, setAdding] = useState(false);
+  const [showsAll, setShowsAll] = useState(false);
+  const { shown, more } = suggestedFirst(providers ?? []);
   const login = loginLoad?.login;
   const flow = login?.status === "waiting" ? login.provider : null;
   const attempted = loginLoad?.provider?.providerId;
@@ -147,7 +150,10 @@ export function ProviderStep() {
     >
       {providers ? (
         <ProviderListView>
-          {providers.map(row)}
+          {(showsAll ? [...shown, ...more] : shown).map(row)}
+          {!showsAll && more.length > 0 && (
+            <MoreAgentsRowView count={more.length} onShow={() => setShowsAll(true)} />
+          )}
           {takesKeys && <ApiKeyRowView disabled={flow !== null} onAdd={() => setAdding(true)} />}
           {missing && <CheckAgainRowView loading={loading} onCheck={checkAgain} />}
         </ProviderListView>

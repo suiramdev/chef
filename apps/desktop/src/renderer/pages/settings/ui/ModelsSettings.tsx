@@ -1,5 +1,5 @@
 import { fallbacksOf, modelOrder, routeOf } from "@chef/client-runtime/model-accounts";
-import { installUrl, isInstalled } from "@chef/client-runtime/provider-setup";
+import { installUrl, isInstalled, suggestedFirst } from "@chef/client-runtime/provider-setup";
 import { useCallback, useEffect, useState } from "react";
 
 import {
@@ -136,19 +136,21 @@ export function ModelsSettings() {
           checking={load?.loading ?? false}
           onCheck={() => refreshAccountProviders(agentAccountId)}
         >
-          {providers.map((provider) => {
-            const url = installUrl(provider);
+          {[...suggestedFirst(providers).shown, ...suggestedFirst(providers).more].map(
+            (provider) => {
+              const url = installUrl(provider);
 
-            return (
-              <SettingsRow
-                key={provider.id}
-                icon={<ProviderMark providerId={provider.id} name={provider.name} />}
-                title={provider.name}
-              >
-                {url && <InstallAgentLink name={provider.name} url={url} />}
-              </SettingsRow>
-            );
-          })}
+              return (
+                <SettingsRow
+                  key={provider.id}
+                  icon={<ProviderMark providerId={provider.id} name={provider.name} />}
+                  title={provider.name}
+                >
+                  {url && <InstallAgentLink name={provider.name} url={url} />}
+                </SettingsRow>
+              );
+            },
+          )}
         </NoAgents>
       ) : connected.length === 0 ? (
         <NoAccounts onAdd={addAccount} />

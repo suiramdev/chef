@@ -41,6 +41,11 @@ const launch = (id: string, options: Partial<LaunchOptions> = {}) =>
     readOnly: false,
     runsCommands: true,
     compactAt: null,
+    trusted: true,
+    directory: "/chef/launches/agent",
+    session: "/chef/launches/agent/sessions/one",
+    gateId: "gate",
+    servers: [],
     ...options,
   });
 
@@ -222,4 +227,20 @@ test("OpenCode asks Chef before every tool, in both of its major versions", () =
   });
 
   expect(content({ gateway: null })).not.toHaveProperty("mcp");
+});
+
+test("A best-effort agent never gets the guarantee of an enforced one", () => {
+  for (const id of ["cursor", "droid", "devin", "amp", "qoder"])
+    expect(agentNamed(id).approvals).toBe("best-effort");
+
+  for (const id of ["claude", "codex", "opencode", "copilot", "grok", "pi", "fx"])
+    expect(agentNamed(id).approvals).toBe("enforced");
+});
+
+test("The shell can't switch off an agent's questions", () => {
+  const environment = { ...shell, COPILOT_ALLOW_ALL: "true", QWEN_CODE_SAFE_MODE: "1" };
+
+  expect(launch("copilot", { environment }).environment["COPILOT_ALLOW_ALL"]).toBeUndefined();
+  expect(launch("qwen", { environment }).environment["QWEN_CODE_SAFE_MODE"]).toBeUndefined();
+  expect(launch("goose").environment["GOOSE_MODE"]).toBe("approve");
 });

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import {
   type ContentBlock,
+  type ToolCallContent,
   type InitialSessionConfigOption,
   methods,
   type NewSessionRequest,
@@ -42,18 +43,31 @@ import {
 } from "../engine";
 import { EngineOptionUnsupported } from "../options";
 import type { CliAgent } from "./agents";
-import { effortOption, effortValue, splitModel } from "./catalog";
+import { effortOption, effortValue, modelOption, ownModel, splitModel } from "./catalog";
 import { compactionLimits } from "./compaction";
-import { type AgentConnection, agentFailure, type SelectOption, selectOptions } from "./connection";
+import {
+  type AgentConnection,
+  agentFailure,
+  legacyModels,
+  type SelectOption,
+  selectOptions,
+  sessionOptions,
+} from "./connection";
 import { isConnectionFailure } from "./connection-failure";
-import { type GatewayHandlers, type HookAnswer, type HookEvent, openGateway } from "./gateway";
+import {
+  type GatewayHandlers,
+  type HookAnswer,
+  type HookEvent,
+  type HookResult,
+  openGateway,
+} from "./gateway";
 import { carryTranscript } from "./history";
 import { runs } from "./hook-scripts";
 import { contextFingerprint, projectInstructions, skillInstructions } from "./instructions";
 import { chefMcpServer, noMcp, sessionServers } from "./mcp";
 import type { Candidate, OpenAgent } from "./runtime";
 import { sessionTools } from "./session-tools";
-import { chefToolOf, describeCall, gateOf } from "./tool-calls";
+import { chefToolOf, controlsTurn, describeCall, gateOf, toolNameOf } from "./tool-calls";
 import {
   type ChefBridge,
   messagingGuidance,
@@ -105,6 +119,22 @@ const refusedCallsPerTurn = 10;
 
 const afterRefusal = (reason: string) =>
   `<system_reminder>\nYour last tool call was refused. ${reason} Continue this turn without that call. Don't try it again in another form.\n</system_reminder>`;
+
+const spokenInput = (
+  tool: string,
+  title: string,
+  content: ReadonlyArray<ToolCallContent>,
+): Schema.JsonObject => {
+  const texts = content.flatMap((item) =>
+    item.type === "content" && item.content.type === "text" ? [item.content.text] : [],
+  );
+
+  if (tool !== "Bash") return texts.length === 0 ? {} : { details: texts.join("\n") };
+
+  return toolNameOf(title) === "Bash"
+    ? { command: texts[0] ?? "", details: texts.slice(1).join("\n") }
+    : { command: title, details: texts.join("\n") };
+};
 
 const failureOf = (cause: unknown) => (cause instanceof Error ? cause : new Error(String(cause)));
 
@@ -164,6 +194,14 @@ export function parseToken(
     : undefined;
 }
 
+const refreshed = (
+  previous: readonly SelectOption[],
+  next: readonly SelectOption[],
+): readonly SelectOption[] => [...next, ...previous.filter(({ id }) => id === legacyModels)];
+
+const takesSystemPrompt = (agent: CliAgent, { capabilities }: AgentConnection) =>
+  agent.takesSystemPrompt && capabilities.systemPrompt;
+
 const images = (input: TurnInput): ContentBlock[] =>
   (input.images ?? []).map(({ base64, mediaType }) => ({
     type: "image",
@@ -208,7 +246,7 @@ export const openAdapterSession = (
     if (!model)
       return yield* new EngineUnavailable({
         message:
-          "Chef found no agent it can use. Install Claude Code, Codex or OpenCode, sign in to it in Settings › Models, then try again.",
+          "Chef found no agent it can use. Install one, such as Claude Code or Codex, sign in to it, then try again.",
       });
 
     let queue = yield* Queue.unbounded<Envelope>();
@@ -337,7 +375,11 @@ export const openAdapterSession = (
 
         return reply;
       },
-      runsCommands: () => live?.candidate.agent.gate === "permission",
+      runsCommands: () => {
+        const agent = live?.candidate.agent;
+
+        return agent?.gate === "permission" || (agent?.replies ?? null) !== null;
+      },
       cwd,
     });
 
@@ -351,7 +393,14 @@ export const openAdapterSession = (
       touched: readonly string[] = [],
     ): Promise<AgentApprovalDecision> => {
       if (turn?.ended) return { decision: "deny", message: "This turn has ended. Stop here." };
-      if (toolsByName.has(chefToolOf(toolName) ?? "")) return { decision: "allow" };
+      if (controlsTurn(toolName) || toolsByName.has(chefToolOf(toolName) ?? ""))
+        return { decision: "allow" };
+
+      if (live?.candidate.agent.refusedTools.includes(toolName))
+        return {
+          decision: "deny",
+          message: `Chef doesn't support ${toolName}. Do the work yourself.`,
+        };
 
       const call = describeCall(toolName, args, cwd, touched);
       const sandboxed = live?.candidate.agent.id === "codex" && call.name === "Bash";
@@ -383,11 +432,10 @@ export const openAdapterSession = (
       return { decision: "allow" };
     };
 
-    const beforeTool = async (event: HookEvent, signal: AbortSignal): Promise<HookAnswer> => {
-      const decision = await approve(event.tool_name, event.tool_input, event.tool_use_id, signal);
-
-      if (decision.decision === "allow" && event.tool_use_id) allowedCalls.add(event.tool_use_id);
-
+    const beforeTool = async (
+      event: HookEvent,
+      decision: AgentApprovalDecision,
+    ): Promise<HookAnswer> => {
       if (decision.decision === "deny")
         return hookReply({
           permissionDecision: "deny",
@@ -444,6 +492,28 @@ export const openAdapterSession = (
             decision: "block",
             reason: Predicate.isString(hidden) ? hidden : JSON.stringify(hidden),
           };
+    };
+
+    const answerHook = async (event: HookEvent, signal: AbortSignal): Promise<HookResult> => {
+      if (event.type === "after") return { type: "answer", answer: await afterTool(event) };
+
+      const decision = await approve(event.tool_name, event.tool_input, event.tool_use_id, signal);
+
+      if (decision.decision === "allow" && event.tool_use_id) allowedCalls.add(event.tool_use_id);
+
+      const replies = live?.candidate.agent.replies;
+
+      if (!replies) return { type: "answer", answer: await beforeTool(event, decision) };
+
+      if (decision.decision === "allow")
+        return replies.allowed === null
+          ? { type: "allowed" }
+          : { type: "answer", answer: replies.allowed };
+
+      const reason = decision.message ?? "The user denied this request.";
+      const answer = replies.refused(reason);
+
+      return answer === null ? { type: "refused", reason } : { type: "answer", answer };
     };
 
     const endedBy = new Set<string>();
@@ -508,8 +578,7 @@ export const openAdapterSession = (
         : noMcp;
 
     const handlers: GatewayHandlers = {
-      hook: (event, signal) =>
-        event.hook_event_name === "PreToolUse" ? beforeTool(event, signal) : afterTool(event),
+      hook: answerHook,
       tools: () => tools,
       call,
       redactor: loadRedactor,
@@ -532,6 +601,8 @@ export const openAdapterSession = (
       (opened) => Effect.sync(opened.close),
     );
 
+    const sentInputs = new Map<string, unknown>();
+
     const permitted = async (
       request: RequestPermissionRequest,
       signal: AbortSignal,
@@ -540,10 +611,14 @@ export const openAdapterSession = (
       const agent = live?.candidate.agent;
 
       if (!agent) return false;
-      if (agent.gate === "hook" && restricted) return false;
-      if (agent.gate === "hook") return allowedCalls.has(toolCall.toolCallId);
+      if (agent.gate === "hook" && agent.replies === null)
+        return !restricted && allowedCalls.has(toolCall.toolCallId);
 
-      const named = toolCall.name ?? toolCall.title ?? "Tool";
+      if (agent.gate === "hook" && agent.approvals === "enforced") return true;
+      if (allowedCalls.has(toolCall.toolCallId)) return true;
+
+      const title = toolCall.title ?? "";
+      const named = toolCall.name ?? /^([\w.-]+): /.exec(title)?.[1] ?? (title || "Tool");
 
       if (toolsByName.has(chefToolOf(named) ?? "")) return true;
 
@@ -556,11 +631,17 @@ export const openAdapterSession = (
         search: "grep",
       };
 
-      const name = (toolCall.kind && kinds[toolCall.kind]) ?? named;
+      const remote =
+        [named, title, toolCall.toolCallId].some((text) => /^mcp[_:.]/i.test(text)) ||
+        [named, title].some((text) => /^[\w-]+__/.test(text));
+
+      const name = (!remote && toolCall.kind && kinds[toolCall.kind]) || named;
       const path = toolCall.locations?.[0]?.path;
       const given = Option.getOrElse(
-        Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Unknown))(toolCall.rawInput),
-        () => ({}),
+        Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Unknown))(
+          toolCall.rawInput ?? sentInputs.get(toolCall.toolCallId),
+        ),
+        () => spokenInput(toolNameOf(name), title, toolCall.content ?? []),
       );
 
       const args = { ...(path ? { path } : undefined), ...given };
@@ -587,12 +668,13 @@ export const openAdapterSession = (
       return [
         messaging ? `## Talking to the user\n${messagingGuidance}` : "",
         messaging ? steeringGuidance : "",
+        agent.toolsHint,
         input.credentials && !restricted ? credentialGuidance : "",
         input.instructions ?? "",
         input.systemPrompt !== undefined
           ? ""
           : skillInstructions(skills, input.skills, input.agentSkills),
-        untrusted ? "" : await projectInstructions(agent.id, cwd),
+        untrusted ? "" : await projectInstructions(agent.reads, cwd),
         input.schema ? resultInstruction : "",
       ]
         .filter(Boolean)
@@ -602,6 +684,13 @@ export const openAdapterSession = (
     const openLive = async (candidate: Candidate): Promise<Live & { readonly fresh: boolean }> => {
       const { agent, account } = candidate;
 
+      if (agent.approvals === "best-effort" && (restricted || untrusted))
+        throw new Error(
+          `${agent.name} can't be used here, because Chef can't guarantee its approvals. Choose another agent.`,
+        );
+
+      const servers = sessionServers(gateway.url, mcp, agent.serverPrefix);
+
       const options: OpenAgent = {
         agent,
         account,
@@ -610,11 +699,20 @@ export const openAdapterSession = (
         gateway: gateway.url,
         readOnly,
         runsCommands,
+        trusted: !untrusted,
+        servers,
         handlers: {
           update: (sessionId, update) => {
             if (live && live.sessionId !== sessionId) return;
             if (update.sessionUpdate === "config_option_update" && live)
-              live.options = selectOptions(update.configOptions);
+              live.options = refreshed(live.options, selectOptions(update.configOptions));
+
+            if (
+              (update.sessionUpdate === "tool_call" ||
+                update.sessionUpdate === "tool_call_update") &&
+              update.rawInput
+            )
+              sentInputs.set(update.toolCallId, update.rawInput);
 
             const mapped = activity.map(update);
 
@@ -646,18 +744,17 @@ export const openAdapterSession = (
         if (agent.trustsHooks) await trustHooks(connection, scripts.gate);
 
         const appended = await appendedPrompt(agent);
-        const configOptions: InitialSessionConfigOption[] = [
-          { configId: "model", value: candidate.model },
-        ];
+        const configOptions: InitialSessionConfigOption[] =
+          candidate.model === ownModel ? [] : [{ configId: "model", value: candidate.model }];
 
         const shared = {
           cwd,
           mcpServers: [
             ...(agent.configuresTools ? [] : [chefMcpServer(gateway.url)]),
-            ...sessionServers(gateway.url, mcp, agent.id === "opencode" ? "mcp_" : ""),
+            ...(agent.takesServers ? servers : []),
           ],
           configOptions,
-          ...(connection.capabilities.systemPrompt
+          ...(takesSystemPrompt(agent, connection)
             ? {
                 systemPrompt: {
                   mode:
@@ -685,7 +782,7 @@ export const openAdapterSession = (
           candidate,
           connection,
           sessionId: opened.sessionId,
-          options: selectOptions(opened.configOptions),
+          options: sessionOptions(opened),
         };
 
         await chooseModel(next, candidate.model);
@@ -767,11 +864,27 @@ export const openAdapterSession = (
         { sessionId: target.sessionId, configId, value },
       );
 
-      target.options = selectOptions(configOptions);
+      target.options = refreshed(target.options, selectOptions(configOptions));
     };
 
     const chooseModel = async (target: Live, value: string) => {
-      const option = target.options.find(({ id }) => id === "model");
+      const option = modelOption(target.options);
+
+      if (value === ownModel && !option?.values.some((offered) => offered.value === value)) return;
+      if (option?.id === legacyModels) {
+        if (option.current === value) return;
+
+        await target.connection.agent.request<unknown>("session/set_model", {
+          sessionId: target.sessionId,
+          modelId: value,
+        });
+
+        target.options = target.options.map((item) =>
+          item === option ? { ...item, current: value } : item,
+        );
+
+        return;
+      }
 
       if (option && option.current !== value) await configure(target, option.id, value);
     };
@@ -1129,7 +1242,7 @@ export const openAdapterSession = (
             : "";
 
           const appended =
-            fresh && !current.connection.capabilities.systemPrompt
+            fresh && !takesSystemPrompt(next.agent, current.connection)
               ? `<system_reminder>\n${[input.systemPrompt, await appendedPrompt(next.agent)].filter(Boolean).join("\n\n")}\n</system_reminder>\n\n`
               : "";
 
@@ -1153,7 +1266,7 @@ export const openAdapterSession = (
 
           for (
             let refusals = 0;
-            response.stopReason === "cancelled" &&
+            (response.stopReason === "cancelled" || next.agent.stopsOnRefusal) &&
             owner.refused !== undefined &&
             refusals < refusedCallsPerTurn &&
             !settles(owner) &&
@@ -1217,7 +1330,9 @@ export const openAdapterSession = (
 
             if (candidates.length === 1 && failure.kind === "signed-out")
               throw new Error(
-                `${nameOf(next)} is signed out. Sign in again in Settings › Models, then retry.`,
+                next.agent.login
+                  ? `${nameOf(next)} is signed out. Sign in again in Settings › Models, then retry.`
+                  : `${nameOf(next)} is signed out. Sign in with ${next.agent.binary} in a terminal${next.agent.keys.length > 0 ? " or add a key in Settings › Models" : ""}, then retry.`,
               );
 
             moved = true;
@@ -1292,6 +1407,7 @@ export const openAdapterSession = (
           rejected = 0;
           endedBy.clear();
           allowedCalls.clear();
+          sentInputs.clear();
           activity.begin();
 
           offer({ type: "turn.started" }, { type: "generation.started", sessionId: token ?? null });

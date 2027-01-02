@@ -12,20 +12,50 @@ import { endsTurn } from "./tools/tool-reply";
 const keepAliveMs = 15_000;
 const protocolVersion = "2025-06-18";
 
-const HookEvent = Schema.Struct({
-  hook_event_name: Schema.String,
-  tool_name: Schema.String,
+const SentHook = Schema.Struct({
+  hook_event_name: Schema.optional(Schema.String),
+  event: Schema.optional(Schema.String),
+  tool_name: Schema.optional(Schema.String),
+  toolName: Schema.optional(Schema.String),
   tool_input: Schema.optional(Schema.Json),
+  toolArgs: Schema.optional(Schema.Json),
   tool_response: Schema.optional(Schema.Unknown),
   tool_use_id: Schema.optional(Schema.String),
-  agent_id: Schema.optional(Schema.NullOr(Schema.String)),
+  tool_call_id: Schema.optional(Schema.String),
+  toolCallId: Schema.optional(Schema.String),
 });
 
-export type HookEvent = typeof HookEvent.Type;
+export interface HookEvent {
+  readonly type: "before" | "after";
+  readonly tool_name: string;
+  readonly tool_input: Schema.Json | undefined;
+  readonly tool_response: unknown;
+  readonly tool_use_id: string | undefined;
+}
 
 export type HookAnswer = { readonly [key: string]: Schema.Json };
 
-const decodeHook = Schema.decodeUnknownSync(Schema.fromJsonString(HookEvent));
+export type HookResult =
+  | { readonly type: "answer"; readonly answer: Schema.Json }
+  | { readonly type: "allowed" }
+  | { readonly type: "refused"; readonly reason: string };
+
+const decodeHook = Schema.decodeUnknownSync(Schema.fromJsonString(SentHook));
+
+const hookEvent = (text: string): HookEvent => {
+  const sent = decodeHook(text);
+  const name = sent.tool_name ?? sent.toolName;
+
+  if (name === undefined) throw new Error("The agent's hook named no tool.");
+
+  return {
+    type: /^post/i.test(sent.hook_event_name ?? sent.event ?? "") ? "after" : "before",
+    tool_name: name,
+    tool_input: sent.tool_input ?? sent.toolArgs,
+    tool_response: sent.tool_response,
+    tool_use_id: sent.tool_use_id ?? sent.tool_call_id ?? sent.toolCallId,
+  };
+};
 
 const Call = Schema.Struct({
   jsonrpc: Schema.Literal("2.0"),
@@ -58,7 +88,7 @@ export interface RemoteServer {
 }
 
 export interface GatewayHandlers {
-  readonly hook: (event: HookEvent, signal: AbortSignal) => Promise<HookAnswer>;
+  readonly hook: (event: HookEvent, signal: AbortSignal) => Promise<HookResult>;
   readonly tools: () => readonly ChefTool[];
   readonly call: (
     tool: ChefTool,
@@ -100,7 +130,11 @@ export async function openGateway(handlers: GatewayHandlers): Promise<Gateway> {
   const hook = async (request: IncomingMessage, response: ServerResponse) => {
     const signal = closing(request, response);
 
-    json(response, 200, await handlers.hook(decodeHook(await text(request)), signal));
+    const result = await handlers.hook(hookEvent(await text(request)), signal);
+
+    if (result.type === "answer") json(response, 200, result.answer);
+    else if (result.type === "allowed") response.writeHead(204).end();
+    else response.writeHead(403, { "content-type": "text/plain" }).end(result.reason);
   };
 
   const mcp = async (request: IncomingMessage, response: ServerResponse) => {

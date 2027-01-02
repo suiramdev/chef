@@ -6,7 +6,7 @@ import { judges } from "./judge";
 import { openAdapterSession } from "./session";
 
 export const noAgentMessage =
-  "Chef found no agent on this computer. Install Claude Code, Codex, OpenCode or Antigravity.";
+  "Chef found no agent on this computer. Install one, such as Claude Code or Codex.";
 
 const ready: DetectedEngine = { available: true, version: null, message: null };
 

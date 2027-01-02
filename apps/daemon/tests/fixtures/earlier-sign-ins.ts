@@ -8,7 +8,7 @@ import { openDatabase } from "@chef/database";
 import type { AgentModel } from "@chef/domain";
 import Sqlite from "better-sqlite3";
 
-import { cliAgents } from "../../src/engines/adapter/agents";
+import { cliAgent } from "../../src/engines/adapter/agents";
 import { moveEarlierKeys, moveEarlierModels } from "../../src/engines/adapter/migrate";
 import { ProfileStore } from "../../src/engines/adapter/profiles";
 import { ProviderAccounts } from "../../src/engines/adapter/provider-accounts";
@@ -85,15 +85,17 @@ async function check(): Promise<void> {
   const moved = async () =>
     Object.fromEntries(
       await Promise.all(
-        cliAgents.map(async (agent) => [
-          agent.id,
-          await Promise.all(
-            (await accounts.of(agent.id)).map(async (account) => ({
-              name: account.name,
-              profile: await profiles.read(account),
-            })),
-          ),
-        ]),
+        ["claude", "codex", "opencode", "antigravity"]
+          .map((id) => cliAgent(id)!)
+          .map(async (agent) => [
+            agent.id,
+            await Promise.all(
+              (await accounts.of(agent.id)).map(async (account) => ({
+                name: account.name,
+                profile: await profiles.read(account),
+              })),
+            ),
+          ]),
       ),
     );
 

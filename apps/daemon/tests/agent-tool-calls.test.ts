@@ -184,3 +184,29 @@ test("An edit asks for every file the agent says it touches", () => {
     ],
   });
 });
+
+test("Chef recognises its own tools under each agent's naming", () => {
+  for (const name of [
+    "mcp__chef__send_message",
+    "mcp_chef_send_message",
+    "mcp_chef.send_message",
+    "chef__send_message",
+    "chef___send_message",
+    "chef_send_message",
+    "chef-send_message",
+    "@chef/send_message",
+    "send_message_chef",
+  ])
+    expect(chefToolOf(name)).toBe("send_message");
+
+  expect(chefToolOf("mcp__kitchen__send_message")).toBeUndefined();
+});
+
+test("A read asks when any path it names is protected", () => {
+  const call = (input: Parameters<typeof describeCall>[1]) =>
+    gateOf("read_files", describeCall("read_files", input, cwd), workspace).type;
+
+  expect(call({ files: [{ path: "menu.txt" }] })).toBe("allow");
+  expect(call({ files: [{ path: "menu.txt" }, { path: path.join(secrets, "key") }] })).toBe("ask");
+  expect(call({ operations: [{ mode: "Line", path: path.join(secrets, "key") }] })).toBe("ask");
+});

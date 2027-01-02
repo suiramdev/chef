@@ -543,9 +543,7 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
       "Thread Project",
     );
 
-    await expect(
-      window.getByText(/^Connect Claude Code, Codex, OpenCode or Antigravity /),
-    ).toBeVisible();
+    await expect(window.getByText(/^Connect Claude Code, Codex or another agent /)).toBeVisible();
 
     await expect(prompt).toBeFocused();
     await expect(form.getByRole("combobox", { name: "Repository", exact: true })).toHaveCount(0);
@@ -673,9 +671,7 @@ test("New Mission mentions repositories and files inline, preserves unavailable-
     await window.getByRole("menuitemradio", { name: "Existing checkout", exact: true }).click();
 
     await expect(window.getByText("Provider needs attention", { exact: true })).toBeVisible();
-    await expect(
-      window.getByText(/^Connect Claude Code, Codex, OpenCode or Antigravity /),
-    ).toBeVisible();
+    await expect(window.getByText(/^Connect Claude Code, Codex or another agent /)).toBeVisible();
 
     await form.getByRole("button", { name: "Start mission", exact: true }).click();
 

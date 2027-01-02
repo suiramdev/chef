@@ -6,7 +6,12 @@ import { methods } from "@agentclientprotocol/sdk/unstable";
 import { type AgentModel, EffortLevel } from "@chef/domain";
 import { Option, Schema } from "effect";
 
-import { type AgentConnection, type SelectOption, selectOptions } from "./connection";
+import {
+  type AgentConnection,
+  type SelectOption,
+  selectOptions,
+  sessionOptions,
+} from "./connection";
 
 const effortScanLimit = 24;
 
@@ -56,23 +61,28 @@ const effortsOf = (options: readonly SelectOption[]): EffortLevel[] =>
     return isEffortLevel(level) ? [level] : [];
   });
 
+export const ownModel = "default";
+
 export async function offeredModels(
   connection: AgentConnection,
+  { name: agentName, scansEfforts }: { readonly name: string; readonly scansEfforts: boolean },
   cwd: string,
   signal: AbortSignal,
 ): Promise<CatalogModel[]> {
   const { agent } = connection;
-  const { sessionId, configOptions } = await agent.request(methods.agent.session.new, {
+  const opened = await agent.request(methods.agent.session.new, {
     cwd,
     mcpServers: [],
   });
 
-  const initial = selectOptions(configOptions);
+  const { sessionId } = opened;
+  const initial = sessionOptions(opened);
   const models = modelOption(initial);
 
-  if (!models) return [];
+  if (!models || models.values.length === 0)
+    return [{ value: ownModel, name: `${agentName} default`, efforts: effortsOf(initial) }];
 
-  const scanned = models.values.length <= effortScanLimit;
+  const scanned = scansEfforts && models.values.length <= effortScanLimit;
   const found: CatalogModel[] = [];
 
   for (const { value, name, description } of models.values) {

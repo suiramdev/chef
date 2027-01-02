@@ -12,6 +12,7 @@ export const externals = [
   "sherpa-onnx-node",
   "@agentclientprotocol/claude-agent-acp",
   "@agentclientprotocol/codex-acp",
+  "pi-acp",
 ];
 
 const wasmRuntime = fileURLToPath(

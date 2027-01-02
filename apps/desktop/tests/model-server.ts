@@ -419,6 +419,7 @@ export const fixtureAgentPath = (dataDirectory: string) =>
   path.join(agentDirectory(dataDirectory), "opencode.mjs");
 
 export const agentEnvironment = (dataDirectory: string) => ({
+  CHEF_AGENTS: "claude,codex,opencode,antigravity",
   CHEF_OPENCODE_PATH: fixtureAgentPath(dataDirectory),
   CHEF_CLAUDE_PATH: path.join(agentDirectory(dataDirectory), "missing-claude"),
   CHEF_CODEX_PATH: path.join(agentDirectory(dataDirectory), "missing-codex"),

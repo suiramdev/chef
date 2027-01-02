@@ -45,7 +45,7 @@ const allow: HookAnswer = {
 
 async function open(handlers: Partial<GatewayHandlers> = {}): Promise<Gateway> {
   const gateway = await openGateway({
-    hook: async () => allow,
+    hook: async () => ({ type: "answer", answer: allow }),
     tools: () => [],
     call: (tool, callId, params, signal) =>
       tool.execute(callId, params, signal, { abort: () => undefined }),
@@ -101,7 +101,7 @@ test("The tool hook passes Chef's answer to the agent", async () => {
     hook: async (received) => {
       seen.push(received);
 
-      return answers.shift() ?? {};
+      return { type: "answer", answer: answers.shift() ?? {} };
     },
   });
 
@@ -112,7 +112,51 @@ test("The tool hook passes Chef's answer to the agent", async () => {
     expect(code).toBe(0);
   }
 
-  expect(seen).toEqual([JSON.parse(event), JSON.parse(event)]);
+  const received = {
+    type: "before",
+    tool_name: "Bash",
+    tool_input: { command: "ls" },
+    tool_response: undefined,
+    tool_use_id: "call-1",
+  };
+
+  expect(seen).toEqual([received, received]);
+});
+
+test("The tool hook reads other agents' events, and answers with its exit code", async () => {
+  const seen: unknown[] = [];
+
+  const gateway = await open({
+    hook: async (received) => {
+      seen.push(received);
+
+      return received.tool_name === "view"
+        ? { type: "allowed" }
+        : { type: "refused", reason: "Not in this kitchen." };
+    },
+  });
+
+  const copilot = (toolName: string) =>
+    JSON.stringify({ toolCallId: "call-2", toolName, toolArgs: { path: "menu.txt" } });
+
+  expect(await ran(script(scripts.gate, gateway.url), copilot("view"))).toEqual({
+    output: "",
+    error: "",
+    code: 0,
+  });
+
+  expect(await ran(script(scripts.gate, gateway.url), copilot("create"))).toEqual({
+    output: "",
+    error: "Not in this kitchen.",
+    code: 2,
+  });
+
+  expect(seen[0]).toMatchObject({
+    type: "before",
+    tool_name: "view",
+    tool_input: { path: "menu.txt" },
+    tool_use_id: "call-2",
+  });
 });
 
 test("The tool hook blocks the call whenever Chef can't answer", async () => {

@@ -104,8 +104,8 @@ export function ModelsView({
         <Loading label="Loading accounts" />
       ) : noAgent ? (
         <Note>
-          Chef found no coding agent on this server. Install Claude Code, Codex, OpenCode or
-          Antigravity there, then sign in here.
+          Chef found no coding agent on this server. Install one there, such as Claude Code or
+          Codex, then sign in here.
         </Note>
       ) : (
         <Group>

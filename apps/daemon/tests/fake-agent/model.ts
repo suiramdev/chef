@@ -248,6 +248,7 @@ export async function startFakeAgent(
   return {
     CHEF_OPENCODE_PATH: binary,
     CHEF_CLAUDE_PATH: path.join(directory, "missing-claude"),
+    CHEF_AGENTS: "claude,codex,opencode,antigravity",
     CHEF_CODEX_PATH: path.join(directory, "missing-codex"),
     CHEF_ANTIGRAVITY_PATH: path.join(directory, "missing-antigravity"),
     FAKE_MODEL_URL: `http://127.0.0.1:${port}/`,

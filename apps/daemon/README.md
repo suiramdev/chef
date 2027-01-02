@@ -23,7 +23,7 @@ This page covers running the daemon by itself as a server, and adding that serve
 | `linux-arm64`  | Linux on ARM64 with glibc 2.31 or later                                              |
 | `darwin-arm64` | macOS on Apple silicon                                                               |
 
-The tarball contains its own Node.js runtime, so the host doesn't need Node. The daemon still needs the tools it drives: `git`, at least one coding CLI to run the agents (`claude`, `codex`, `opencode` or `agy`), plus `gh` for GitHub pull requests. Install and sign in to them as the user that runs the daemon. `chef-daemon doctor` tells you what is missing.
+The tarball contains its own Node.js runtime, so the host doesn't need Node. The daemon still needs the tools it drives: `git`, at least one coding CLI to run the agents, such as `claude`, `codex` or `opencode` ([the full list](https://docs.usechef.sh/docs/models)), plus `gh` for GitHub pull requests. Install and sign in to them as the user that runs the daemon. `chef-daemon doctor` tells you what is missing.
 
 ## Install
 
@@ -255,6 +255,8 @@ Set these in the environment, or in `~/.config/chef/daemon.env` for the service 
 | `CHEF_CODEX_PATH`             | The same for `codex`.                                                                                        |
 | `CHEF_OPENCODE_PATH`          | The same for `opencode`.                                                                                     |
 | `CHEF_ANTIGRAVITY_PATH`       | The same for `agy`.                                                                                          |
+| `CHEF_<AGENT>_PATH`           | The same for any other agent, by its id: `CHEF_COPILOT_PATH`, `CHEF_PI_PATH` and so on.                      |
+| `CHEF_AGENTS`                 | Comma-separated ids of the agents Chef may run. By default, every one it finds.                              |
 
 ## Build the artifacts
 
