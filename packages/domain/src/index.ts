@@ -842,6 +842,13 @@ export const ProviderAccount = Schema.Struct({
 
 export type ProviderAccount = typeof ProviderAccount.Type;
 
+export const CustomAgentCommand = Schema.Struct({
+  command: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(4_096)),
+  args: Schema.Array(Schema.String.check(Schema.isMaxLength(4_096))).check(Schema.isMaxLength(64)),
+});
+
+export type CustomAgentCommand = typeof CustomAgentCommand.Type;
+
 export const AgentAccountProvider = Schema.Struct({
   id: ModelProviderId,
   name: Schema.String,
@@ -854,6 +861,7 @@ export const AgentAccountProvider = Schema.Struct({
   signedIn: Schema.Boolean,
   installed: Schema.optional(Schema.Boolean),
   installUrl: Schema.optional(Schema.String),
+  custom: Schema.optional(CustomAgentCommand),
   accounts: Schema.optional(Schema.Array(ProviderAccount)),
   usage: Schema.optional(Schema.NullOr(ProviderUsage)),
 });

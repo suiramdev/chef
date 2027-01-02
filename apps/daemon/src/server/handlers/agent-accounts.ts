@@ -10,6 +10,8 @@ const types = [
   "refresh-provider-usage",
   "update-provider-account",
   "order-provider-accounts",
+  "save-custom-agent",
+  "remove-custom-agent",
   "agent-account-status",
   "start-agent-account-login",
   "answer-agent-account-login-prompt",
@@ -43,7 +45,9 @@ export const agentAccountCommand: Handler<CommandOf<(typeof types)[number]>> = (
       command.type === "sign-out-agent-account-provider" ||
       command.type === "refresh-provider-usage" ||
       command.type === "update-provider-account" ||
-      command.type === "order-provider-accounts"
+      command.type === "order-provider-accounts" ||
+      command.type === "save-custom-agent" ||
+      command.type === "remove-custom-agent"
     ) {
       const providers = yield* Match.value(command).pipe(
         Match.when({ type: "agent-account-providers" }, ({ agentAccountId }) =>
@@ -68,6 +72,12 @@ export const agentAccountCommand: Handler<CommandOf<(typeof types)[number]>> = (
           { type: "order-provider-accounts" },
           ({ agentAccountId, providerId, accountIds }) =>
             attempt(() => accounts.orderProviderAccounts(agentAccountId, providerId, accountIds)),
+        ),
+        Match.when({ type: "save-custom-agent" }, ({ agentAccountId, ...agent }) =>
+          attempt(() => accounts.saveCustomAgent(agentAccountId, agent)),
+        ),
+        Match.when({ type: "remove-custom-agent" }, ({ agentAccountId, providerId }) =>
+          attempt(() => accounts.removeCustomAgent(agentAccountId, providerId)),
         ),
         Match.exhaustive,
       );

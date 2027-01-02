@@ -2,8 +2,10 @@ import { access, constants, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
 
+import { log } from "evlog";
+
 import { type AgentProfile, type CliAgent, type Environment, profiled } from "./cli-agent";
-import { readCustomAgents } from "./custom-agents";
+import { type CustomAgent, customAgent, readCustomAgents } from "./custom-agents";
 import { type HookScripts, runs } from "./hook-scripts";
 import { antigravity } from "./vendors/antigravity";
 import { auggie } from "./vendors/auggie";
@@ -65,12 +67,21 @@ const builtInAgents: readonly CliAgent[] = [
   qoder,
 ];
 
-const builtInIds: ReadonlySet<string> = new Set(builtInAgents.map(({ id }) => id));
+export const builtInIds: ReadonlySet<string> = new Set(builtInAgents.map(({ id }) => id));
+
+const offered = (entry: CustomAgent, index: number, all: readonly CustomAgent[]): CliAgent[] => {
+  if (!builtInIds.has(entry.id) && all.findIndex(({ id }) => id === entry.id) === index)
+    return [customAgent(entry)];
+
+  log.warn({ action: "custom_agent_skipped", agent: entry.id, reason: "This id is taken." });
+
+  return [];
+};
 
 let customAgents: readonly CliAgent[] = [];
 
 export const loadCustomAgents = (path: string): void => {
-  customAgents = readCustomAgents(path, builtInIds);
+  customAgents = (readCustomAgents(path) ?? []).flatMap(offered);
 };
 
 export const cliAgents = (): readonly CliAgent[] => [...builtInAgents, ...customAgents];

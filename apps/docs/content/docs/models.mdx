@@ -36,13 +36,15 @@ Chef also runs Cursor (`cursor-agent`), Factory Droid (`droid`), Devin (`devin`)
 
 ### Your own agent
 
-Any agent that speaks the [Agent Client Protocol](https://agentclientprotocol.com) over standard input and output can run in Chef, with the same weaker approvals. Describe it in `agents/custom.json`, in [Chef's data folder](./data.mdx):
+Any agent that speaks the [Agent Client Protocol](https://agentclientprotocol.com) over standard input and output can run in Chef, with the same weaker approvals. In **Settings > Models**, under **Custom agents**, click **Add agent** and enter its name, its command and its arguments. Chef starts it once to read its models, and says so if it can't find or start it.
+
+Chef keeps the list in `agents/custom.json`, in [its data folder](./data.mdx), which you can also edit yourself:
 
 ```json
 [{ "id": "my-agent", "name": "My agent", "command": "/usr/local/bin/my-agent", "args": ["acp"] }]
 ```
 
-Then refresh the models in **Settings > Models**.
+After you edit the file, refresh the models in **Settings > Models > Models in the picker**.
 
 ## Add an account
 

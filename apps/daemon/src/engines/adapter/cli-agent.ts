@@ -1,4 +1,5 @@
 import type { McpServer, NewSessionRequest } from "@agentclientprotocol/sdk/unstable";
+import type { CustomAgentCommand } from "@chef/domain";
 import type { Schema } from "effect";
 
 import type { ReadsInstructions } from "./instructions";
@@ -57,6 +58,7 @@ export interface CliAgent {
   readonly binary: string;
   readonly variable: string | undefined;
   readonly installUrl: string;
+  readonly custom: CustomAgentCommand | null;
   readonly planLabel: string | null;
   readonly keys: readonly AgentKey[];
   readonly profileVariable: string | null;
@@ -122,6 +124,7 @@ type Described = Pick<CliAgent, "id" | "name" | "binary" | "installUrl" | "launc
 
 export const describeAgent = (agent: Described): CliAgent => ({
   variable: `CHEF_${agent.id.toUpperCase()}_PATH`,
+  custom: null,
   planLabel: null,
   keys: [],
   profileVariable: null,

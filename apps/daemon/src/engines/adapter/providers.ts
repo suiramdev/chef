@@ -48,7 +48,7 @@ export async function agentProviders(runtime: AccountRuntime): Promise<AgentAcco
 
   return cliAgents().map((agent): AgentAccountProvider => {
     const own = accounts.filter(({ providerId }) => providerId === agent.id);
-    const present = installed.includes(agent);
+    const present = installed.some(({ id }) => id === agent.id);
     const first = own[0];
 
     const source = !present
@@ -73,6 +73,7 @@ export async function agentProviders(runtime: AccountRuntime): Promise<AgentAcco
       signedIn: own.length > 0,
       installed: present,
       installUrl: agent.installUrl || undefined,
+      custom: agent.custom ?? undefined,
       usage: first ? null : currentUsage(usage.get(agent.id) ?? null, Date.now()),
       accounts: own.map((account) => describeAccount(runtime.providerAccounts, account)),
     };

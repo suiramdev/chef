@@ -8,6 +8,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { openFooterLink } from "./desktop-fixture";
 import { chooseEffort, chefAccount, fixtureModel, withModelDesktop } from "./model-fixture";
 import {
+  fixtureAgentPath,
   images,
   isResumed,
   lastUserText,
@@ -1147,4 +1148,68 @@ test("Attachments and file references reach the Run, round-trip in the transcrip
       }),
     ).toMatchObject({ type: "error", field: "attachment" });
   });
+});
+
+test("A custom agent added in Settings offers its models until it is removed", async () => {
+  await withModelDesktop(
+    async (desktop, fixture) => {
+      const { window } = await fixture.launch();
+      const file = path.join(desktop.dataDirectory, "agents", "custom.json");
+
+      await openModelSettings(window, "models");
+
+      const section = window.getByRole("region", { name: "Custom agents", exact: true });
+
+      await section.getByRole("button", { name: "Add agent", exact: true }).click();
+
+      const adding = window.getByRole("dialog", { name: "Add a custom agent", exact: true });
+
+      await expect(adding.getByLabel("Name")).toBeFocused();
+
+      await adding.getByLabel("Name").fill("Sous-chef");
+      await adding.getByLabel("Command").fill("/nowhere/sous-chef");
+      await window.keyboard.press("Enter");
+
+      await expect(adding).toBeHidden();
+      await expect(section.getByText("Chef can't find this command")).toBeVisible();
+
+      await section.getByRole("button", { name: "Edit Sous-chef", exact: true }).click();
+
+      const editing = window.getByRole("dialog", { name: "Edit custom agent", exact: true });
+
+      await editing.getByLabel("Command").fill(fixtureAgentPath(desktop.dataDirectory));
+      await editing.getByLabel("Arguments").fill("acp\n--quiet");
+      await editing.getByRole("button", { name: "Save", exact: true }).click();
+
+      await expect(editing).toBeHidden();
+      await expect(section.getByText("Chef can't find this command")).toBeHidden();
+
+      expect(JSON.parse(await readFile(file, "utf8"))).toEqual([
+        {
+          id: "sous-chef",
+          name: "Sous-chef",
+          command: fixtureAgentPath(desktop.dataDirectory),
+          args: ["acp", "--quiet"],
+        },
+      ]);
+
+      await openModelSettings(window, "available");
+
+      const offered = window.getByText("sous-chef/fixture-opus", { exact: true });
+
+      await expect(offered).toBeVisible({ timeout: 20_000 });
+
+      await openModelSettings(window, "models");
+      await section.getByRole("button", { name: "Remove Sous-chef", exact: true }).click();
+      await window.getByRole("button", { name: "Remove agent", exact: true }).click();
+
+      await expect(section.getByText("No custom agents yet.")).toBeVisible();
+      expect(JSON.parse(await readFile(file, "utf8"))).toEqual([]);
+
+      await openModelSettings(window, "available");
+
+      await expect(offered).toBeHidden();
+    },
+    { models },
+  );
 });

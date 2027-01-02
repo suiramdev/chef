@@ -29,6 +29,7 @@ import {
   cliAgents,
   type Environment,
   findBinary,
+  builtInIds,
   loadCustomAgents,
   hookCommand,
   type LaunchOptions,
@@ -46,6 +47,12 @@ import {
 import { runCommandLine } from "./command-line";
 import { compactionLimits } from "./compaction";
 import { type AgentConnection, type ConnectionHandlers, connectAgent } from "./connection";
+import {
+  CustomAgentError,
+  type CustomAgents,
+  readCustomAgents,
+  writeCustomAgents,
+} from "./custom-agents";
 import { type HookScripts, writeHookScripts } from "./hook-scripts";
 import { judge, type Judgement, type JudgeQuestion } from "./judge";
 import type { McpScope, SessionMcp } from "./mcp";
@@ -129,6 +136,11 @@ export interface SignInStatus {
   readonly plan: string | null;
 }
 
+export type ChangeCustomAgents = (
+  agents: CustomAgents,
+  builtIn: ReadonlySet<string>,
+) => { readonly id: string; readonly agents: CustomAgents };
+
 export class AdapterRuntime {
   private readonly accounts = new Map<string, AccountRuntime>();
   private scripts: Promise<HookScripts> | undefined;
@@ -136,12 +148,37 @@ export class AdapterRuntime {
   readonly root: string;
   readonly catalogPath: string;
   readonly customPath: string;
+  private changingAgents: Promise<unknown> = Promise.resolve();
+  customRevision = 0;
 
   constructor(readonly options: AdapterRuntimeOptions) {
     this.root = join(options.dataDirectory, "agents");
     this.catalogPath = join(this.root, "models.json");
     this.customPath = join(this.root, "custom.json");
     loadCustomAgents(this.customPath);
+  }
+
+  async changeCustomAgents(change: ChangeCustomAgents): Promise<string> {
+    const next = this.changingAgents.then(async () => {
+      const current = readCustomAgents(this.customPath);
+
+      if (!current)
+        throw new CustomAgentError(
+          `Chef can't read ${this.customPath}. Fix or delete it, then try again.`,
+        );
+
+      const { id, agents } = change(current, builtInIds);
+
+      await writeCustomAgents(this.customPath, agents);
+      loadCustomAgents(this.customPath);
+      this.customRevision += 1;
+
+      return id;
+    });
+
+    this.changingAgents = next.catch(() => undefined);
+
+    return next;
   }
 
   environment(): Environment {
@@ -197,7 +234,9 @@ export class AdapterRuntime {
 
     if (!binary)
       throw new Error(
-        `Chef can't find ${agent.name} on this computer. Install it from ${agent.installUrl}, then try again.`,
+        `Chef can't find ${agent.name} on this computer. ${
+          agent.installUrl ? `Install it from ${agent.installUrl}` : "Check its command in Settings"
+        }, then try again.`,
       );
 
     return binary;
@@ -337,7 +376,17 @@ export class AccountRuntime {
     return (await this.availableModel(id))?.effortLevels ?? [];
   }
 
+  async changeCustomAgents(change: ChangeCustomAgents): Promise<void> {
+    const changed = await this.runtime.changeCustomAgents(change);
+    const { [changed]: _forgotten, ...catalog } = await this.models();
+
+    this.catalog = Promise.resolve(catalog);
+    await writeCatalog(this.runtime.catalogPath, catalog);
+  }
+
   async discoverModels(signal: AbortSignal): Promise<void> {
+    const revision = this.runtime.customRevision;
+
     loadCustomAgents(this.runtime.customPath);
 
     const installed = await this.runtime.installed();
@@ -360,7 +409,9 @@ export class AccountRuntime {
           return [];
         });
 
-        return models.length > 0 ? [[agent.id, models] as const] : [];
+        const outdated = agent.custom !== null && revision !== this.runtime.customRevision;
+
+        return models.length > 0 && !outdated ? [[agent.id, models] as const] : [];
       }),
     );
 
