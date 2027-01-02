@@ -101,6 +101,11 @@ const unanswered: AgentApprovalDecision = {
 const continuing =
   "Chef moved this conversation to another account because the previous one reached its limit. Continue the work exactly where it stopped. Don't repeat steps that are already done, and don't mention the move.";
 
+const refusedCallsPerTurn = 10;
+
+const afterRefusal = (reason: string) =>
+  `<system_reminder>\nYour last tool call was refused. ${reason} Continue this turn without that call. Don't try it again in another form.\n</system_reminder>`;
+
 const failureOf = (cause: unknown) => (cause instanceof Error ? cause : new Error(String(cause)));
 
 const withdrawn = (signal: AbortSignal) =>
@@ -135,6 +140,7 @@ interface Turn {
   reason: unknown;
   finishing: boolean;
   ended: boolean;
+  refused: string | undefined;
   prompted: PromiseWithResolvers<void>;
   usage: RunUsage["models"][number];
 }
@@ -342,11 +348,12 @@ export const openAdapterSession = (
       args: Schema.Json | undefined,
       callId: string | undefined,
       signal: AbortSignal,
+      touched: readonly string[] = [],
     ): Promise<AgentApprovalDecision> => {
       if (turn?.ended) return { decision: "deny", message: "This turn has ended. Stop here." };
       if (toolsByName.has(chefToolOf(toolName) ?? "")) return { decision: "allow" };
 
-      const call = describeCall(toolName, args, cwd);
+      const call = describeCall(toolName, args, cwd, touched);
       const sandboxed = live?.candidate.agent.id === "codex" && call.name === "Bash";
 
       if (input.tools && !input.tools.includes(call.name) && !sandboxed)
@@ -558,7 +565,14 @@ export const openAdapterSession = (
 
       const args = { ...(path ? { path } : undefined), ...given };
 
-      return (await approve(name, args, toolCall.toolCallId, signal)).decision === "allow";
+      const touched = (toolCall.locations ?? []).map((location) => location.path);
+
+      const decision = await approve(name, args, toolCall.toolCallId, signal, touched);
+
+      if (decision.decision === "deny" && turn)
+        turn.refused = decision.message ?? "The user denied this request.";
+
+      return decision.decision === "allow";
     };
 
     const appendedPrompt = async (agent: CliAgent): Promise<string> => {
@@ -639,7 +653,7 @@ export const openAdapterSession = (
         const shared = {
           cwd,
           mcpServers: [
-            ...(agent.id === "codex" ? [] : [chefMcpServer(gateway.url)]),
+            ...(agent.configuresTools ? [] : [chefMcpServer(gateway.url)]),
             ...sessionServers(gateway.url, mcp, agent.id === "opencode" ? "mcp_" : ""),
           ],
           configOptions,
@@ -1119,17 +1133,41 @@ export const openAdapterSession = (
               ? `<system_reminder>\n${[input.systemPrompt, await appendedPrompt(next.agent)].filter(Boolean).join("\n\n")}\n</system_reminder>\n\n`
               : "";
 
-          const spentBefore = activity.cost ?? 0;
-          const responding = current.connection.agent.request(methods.agent.session.prompt, {
-            sessionId: current.sessionId,
-            prompt: [{ type: "text", text: appended + earlier + text }, ...images(owner.input)],
-          });
+          let spentBefore = activity.cost ?? 0;
+          const send = (prompt: ContentBlock[]) =>
+            current.connection.agent.request(methods.agent.session.prompt, {
+              sessionId: current.sessionId,
+              prompt,
+            });
+
+          const responding = send([
+            { type: "text", text: appended + earlier + text },
+            ...images(owner.input),
+          ]);
 
           owner.prompted.resolve();
 
-          const response = await responding;
+          let response = await responding;
 
           count(owner, response, next, spentBefore);
+
+          for (
+            let refusals = 0;
+            response.stopReason === "cancelled" &&
+            owner.refused !== undefined &&
+            refusals < refusedCallsPerTurn &&
+            !settles(owner) &&
+            !owner.ended &&
+            rejected < resultAttempts;
+            refusals += 1
+          ) {
+            const reason = owner.refused;
+
+            owner.refused = undefined;
+            spentBefore = activity.cost ?? 0;
+            response = await send([{ type: "text", text: afterRefusal(reason) }]);
+            count(owner, response, next, spentBefore);
+          }
 
           if (next.account) await runtime.providerAccounts.working(next.account);
 
@@ -1235,6 +1273,7 @@ export const openAdapterSession = (
             reason: undefined,
             finishing: false,
             ended: false,
+            refused: undefined,
             prompted: Promise.withResolvers<void>(),
             usage: {
               model: model!,

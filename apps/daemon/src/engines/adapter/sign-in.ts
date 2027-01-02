@@ -1,8 +1,8 @@
-import { spawn } from "node:child_process";
 import { stripVTControlCharacters } from "node:util";
 
 import type { AgentProfile, CliAgent, Environment } from "./agents";
 import { profiledEnvironment } from "./agents";
+import { startCommandLine } from "./command-line";
 
 const linkPattern = /https:\/\/[^\s"'<>]+/g;
 const deviceCodePattern = /^\s*([A-Z0-9]{4,5}-[A-Z0-9]{4,6})\s*$/m;
@@ -31,18 +31,16 @@ export async function runSignIn(
   prompts: SignInPrompts,
 ): Promise<void> {
   const ended = new AbortController();
-  const child = spawn(binary, [...args], {
+  const { child, stdin, stdout, stderr } = startCommandLine(binary, args, {
     env: { ...profiledEnvironment(agent, environment, profile), BROWSER: "true", NO_COLOR: "1" },
     signal: prompts.signal,
-    stdio: ["pipe", "pipe", "pipe"],
-    shell: process.platform === "win32" && binary.endsWith(".cmd"),
   });
 
   let output = "";
   let linked = false;
   let asked = false;
 
-  child.stdin.on("error", () => undefined);
+  stdin.on("error", () => undefined);
 
   const read = (data: Buffer) => {
     output = (output + stripVTControlCharacters(data.toString("utf8"))).slice(-keptOutput);
@@ -66,14 +64,14 @@ export async function runSignIn(
     if (!asked && /paste code here/i.test(output)) {
       asked = true;
       prompts.code(AbortSignal.any([ended.signal, prompts.signal])).then(
-        (code) => child.stdin.write(`${code}\n`),
+        (code) => stdin.write(`${code}\n`),
         () => undefined,
       );
     }
   };
 
-  child.stdout.on("data", read);
-  child.stderr.on("data", read);
+  stdout.on("data", read);
+  stderr.on("data", read);
 
   try {
     const code = await new Promise<number | null>((resolve, reject) => {

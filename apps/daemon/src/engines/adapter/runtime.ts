@@ -1,7 +1,5 @@
-import { execFile } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { promisify } from "node:util";
 
 import type { QuotaPool } from "@agentclientprotocol/sdk/unstable";
 import { methods } from "@agentclientprotocol/sdk/unstable";
@@ -42,6 +40,7 @@ import {
   splitModel,
   writeCatalog,
 } from "./catalog";
+import { runCommandLine } from "./command-line";
 import { compactionLimits } from "./compaction";
 import { type AgentConnection, type ConnectionHandlers, connectAgent } from "./connection";
 import { type HookScripts, writeHookScripts } from "./hook-scripts";
@@ -60,8 +59,6 @@ import {
   type StoredProviderAccount,
 } from "./provider-accounts";
 import { quotaWindows } from "./usage";
-
-const execute = promisify(execFile);
 
 const statusTimeoutMs = 15_000;
 
@@ -540,22 +537,10 @@ export class AccountRuntime {
 
     const args = agent.id === "claude" ? ["auth", "status", "--json"] : ["login", "status"];
 
-    const result = await execute(binary, args, {
-      env: environment,
-      timeout: statusTimeoutMs,
-    }).then(
-      ({ stdout }) => ({ ok: true, stdout }),
-      (cause: unknown) => ({
-        ok: false,
-        stdout: Option.getOrElse(
-          Option.map(
-            Schema.decodeUnknownOption(Schema.Struct({ stdout: Schema.String }))(cause),
-            ({ stdout }) => stdout,
-          ),
-          () => "",
-        ),
-      }),
-    );
+    const result = await runCommandLine(binary, args, {
+      environment,
+      timeoutMs: statusTimeoutMs,
+    });
 
     if (agent.id !== "claude") return { ...unknown, signedIn: result.ok };
 
@@ -576,16 +561,17 @@ export class AccountRuntime {
     const profile = await this.profiles.read(account);
     const binary = await this.runtime.binary(agent);
 
-    if (profile?.type === "oauth" && profile.directory !== null && binary && agent.logout)
-      await execute(binary, [...agent.logout], {
-        env: profiledEnvironment(agent, this.runtime.environment(), {
+    if (profile?.type === "oauth" && profile.directory !== null && binary && agent.logout) {
+      const { ok } = await runCommandLine(binary, agent.logout, {
+        environment: profiledEnvironment(agent, this.runtime.environment(), {
           directory: profile.directory,
           variables: {},
         }),
-        timeout: statusTimeoutMs,
-      }).catch((cause: unknown) =>
-        log.warn({ action: "agent_sign_out_failed", agent: agent.id, error: String(cause) }),
-      );
+        timeoutMs: statusTimeoutMs,
+      });
+
+      if (!ok) log.warn({ action: "agent_sign_out_failed", agent: agent.id });
+    }
 
     await this.profiles.remove(agent, accountId);
   }

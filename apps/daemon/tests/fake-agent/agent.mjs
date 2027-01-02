@@ -9,6 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 const modelUrl = process.env.FAKE_MODEL_URL;
 const store = join(process.env.HOME, "fake-agent-sessions");
 const permissions = JSON.parse(process.env.OPENCODE_PERMISSION ?? "{}");
+const config = JSON.parse(process.env.OPENCODE_CONFIG_CONTENT ?? "{}");
 
 const builtins = ["read", "edit", "write", "bash", "grep", "glob"]
   .filter((name) => permissions[name === "write" ? "edit" : name] !== "deny")
@@ -113,7 +114,7 @@ const open = async (id, messages, params) => {
     record(`start ${workspace}`);
   }
 
-  const chef = params.mcpServers?.find(({ name }) => name === "chef");
+  const chef = config.mcp?.chef;
   const session = {
     id,
     messages,
@@ -240,7 +241,7 @@ const callTool = async (session, tools, { id, name, arguments: args }, signal) =
         });
 
         result = await builtin(name, args, session, signal);
-      } else result = { text: "The user refused this tool call.", isError: true };
+      } else result = { text: "The user refused this tool call.", isError: true, refused: true };
     }
   } catch (cause) {
     result = { text: cause.message, isError: true };
@@ -338,6 +339,13 @@ const turn = async (session, prompt, signal) => {
         const result = await callTool(session, tools, call, signal);
 
         if (signal.aborted) break;
+
+        if (result?.refused) {
+          save(session);
+
+          return { stopReason: "cancelled", usage };
+        }
+
         ended ||= result?.ends === true;
       }
 

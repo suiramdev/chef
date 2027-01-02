@@ -59,6 +59,7 @@ export interface CliAgent {
   readonly gate: "hook" | "permission";
   readonly trustsHooks: boolean;
   readonly compacts: boolean;
+  readonly configuresTools: boolean;
   readonly login: readonly string[] | null;
   readonly logout: readonly string[] | null;
   readonly launch: (options: LaunchOptions) => AgentLaunch;
@@ -127,6 +128,7 @@ const claude: CliAgent = {
   gate: "hook",
   trustsHooks: false,
   compacts: true,
+  configuresTools: false,
   login: ["auth", "login"],
   logout: ["auth", "logout"],
   launch: (options) => ({
@@ -186,6 +188,7 @@ const codex: CliAgent = {
   gate: "hook",
   trustsHooks: true,
   compacts: true,
+  configuresTools: true,
   login: ["login"],
   logout: ["logout"],
   launch: (options) => ({
@@ -225,21 +228,26 @@ const codex: CliAgent = {
 const openCodeTools = [
   "*",
   "bash",
+  "shell",
+  "execute",
   "read",
   "edit",
+  "write",
+  "patch",
   "glob",
   "grep",
   "list",
-  "task",
+  "subagent",
   "skill",
   "webfetch",
   "websearch",
   "external_directory",
   "doom_loop",
   "todowrite",
-  "question",
   "lsp",
 ];
+
+const openCodeCommands: ReadonlySet<string> = new Set(["bash", "shell"]);
 
 const openCodeReads: ReadonlySet<string> = new Set(["read", "glob", "grep", "list"]);
 
@@ -247,14 +255,23 @@ const openCodePermission = ({
   readOnly,
   runsCommands,
 }: Pick<LaunchOptions, "readOnly" | "runsCommands">) => ({
+  task: "deny",
   ...Object.fromEntries(
     openCodeTools.map((tool) => [
       tool,
-      (tool === "bash" ? runsCommands : !readOnly || openCodeReads.has(tool)) ? "ask" : "deny",
+      (openCodeCommands.has(tool) ? runsCommands : !readOnly || openCodeReads.has(tool))
+        ? "ask"
+        : "deny",
     ]),
   ),
+  question: "deny",
   "chef_*": "allow",
 });
+
+const openCodePolicies = [
+  { action: "experimental.tool.auto", effect: "deny", resource: "*" },
+  { action: "experimental.tool.auto", effect: "allow", resource: "chef_*" },
+];
 
 const opencode: CliAgent = {
   id: "opencode",
@@ -281,6 +298,7 @@ const opencode: CliAgent = {
   gate: "permission",
   trustsHooks: false,
   compacts: false,
+  configuresTools: true,
   login: null,
   logout: null,
   launch: (options) => {
@@ -295,10 +313,24 @@ const opencode: CliAgent = {
         CHEF_GATEWAY: options.gateway ?? "",
         OPENCODE_CONFIG_CONTENT: JSON.stringify({
           permission,
+          policies: openCodePolicies,
           default_agent: "build",
           agent: Object.fromEntries(
             ["build", "plan", "general", "explore"].map((name) => [name, { permission }]),
           ),
+          ...(options.gateway === null
+            ? undefined
+            : {
+                mcp: {
+                  chef: {
+                    type: "remote",
+                    url: `${options.gateway}/mcp`,
+                    oauth: false,
+                    codemode: false,
+                    timeout: waitForUserSeconds * 1000,
+                  },
+                },
+              }),
         }),
         OPENCODE_PERMISSION: JSON.stringify(permission),
       },
@@ -321,6 +353,7 @@ const antigravity: CliAgent = {
   gate: "hook",
   trustsHooks: false,
   compacts: false,
+  configuresTools: false,
   login: null,
   logout: null,
   launch: (options) => ({

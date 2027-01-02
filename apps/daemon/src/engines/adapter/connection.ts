@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { Readable, Writable } from "node:stream";
 
 import {
@@ -16,6 +15,7 @@ import {
 import { Effect, Option, Predicate, Schema } from "effect";
 
 import type { AgentLaunch } from "./agents";
+import { endProcessTree, startCommandLine } from "./command-line";
 
 const stderrKept = 4000;
 const exitGraceMs = 3000;
@@ -125,17 +125,16 @@ export async function connectAgent(
   handlers: ConnectionHandlers,
 ): Promise<AgentConnection> {
   const grouped = process.platform !== "win32";
-  const child = spawn(launch.command, [...launch.args], {
+  const { child, stdin, stdout, stderr } = startCommandLine(launch.command, launch.args, {
     cwd,
     env: { ...launch.environment },
-    stdio: ["pipe", "pipe", "pipe"],
     detached: grouped,
   });
 
   let errors = "";
   let spawnFailure: Error | undefined;
 
-  child.stderr.on("data", (chunk: Buffer) => {
+  stderr.on("data", (chunk: Buffer) => {
     errors = (errors + chunk.toString("utf8")).slice(-stderrKept);
   });
 
@@ -147,7 +146,7 @@ export async function connectAgent(
     });
   });
 
-  child.stdin.on("error", () => undefined);
+  stdin.on("error", () => undefined);
 
   const connection = client({ name: "chef" })
     .onNotification(methods.client.session.update, ({ params }) =>
@@ -168,13 +167,13 @@ export async function connectAgent(
           : { outcome: "cancelled" as const },
       };
     })
-    .connect(ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout)));
+    .connect(ndJsonStream(Writable.toWeb(stdin), Readable.toWeb(stdout)));
 
   const kill = (signal: NodeJS.Signals) => {
     if (child.pid === undefined || child.exitCode !== null) return;
 
     if (grouped) signalGroup(child.pid, signal);
-    else child.kill(signal);
+    else endProcessTree(child.pid);
   };
 
   const close = async () => {

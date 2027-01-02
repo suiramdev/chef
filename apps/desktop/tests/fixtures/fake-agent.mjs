@@ -16,6 +16,11 @@ const {
 } = JSON.parse(readFileSync(join(home, "models.json"), "utf8"));
 
 const permissions = JSON.parse(process.env.OPENCODE_PERMISSION ?? "{}");
+
+const configured = Object.entries(
+  JSON.parse(process.env.OPENCODE_CONFIG_CONTENT ?? "{}").mcp ?? {},
+).map(([name, { url }]) => ({ type: "http", name, url, headers: [] }));
+
 const apiKey = process.env.OPENROUTER_API_KEY;
 
 const builtins = ["bash", "read", "edit", "write", "grep", "glob", "list"].filter(
@@ -189,7 +194,7 @@ const open = async (
   { messages, spent },
   { cwd, mcpServers = [], systemPrompt, configOptions = [] },
 ) => {
-  const connected = await Promise.allSettled(mcpServers.map(connectServer));
+  const connected = await Promise.allSettled([...configured, ...mcpServers].map(connectServer));
   const instructions = join(cwd, "AGENTS.md");
 
   const session = {

@@ -88,6 +88,7 @@ const internalTools: ReadonlySet<string> = new Set([
   "todowrite",
   "todoread",
   "task",
+  "subagent",
   "skill",
 ]);
 
@@ -134,6 +135,7 @@ export function describeCall(
   toolName: string,
   input: Schema.Json | undefined,
   cwd: string,
+  touched: readonly string[] = [],
 ): DescribedCall {
   const name = toolNameOf(toolName);
   const fields = Option.getOrUndefined(decodeInput(input));
@@ -157,9 +159,13 @@ export function describeCall(
   return {
     name,
     command: name === "Bash" ? command : undefined,
-    paths: (patched.length > 0 ? patched : named === undefined ? [] : [named]).map((path) =>
-      expanded(cwd, path),
-    ),
+    paths: [
+      ...new Set(
+        [...(patched.length > 0 ? patched : named === undefined ? [] : [named]), ...touched].map(
+          (path) => expanded(cwd, path),
+        ),
+      ),
+    ],
     pattern: fields?.pattern ?? fields?.Pattern ?? fields?.Query,
   };
 }

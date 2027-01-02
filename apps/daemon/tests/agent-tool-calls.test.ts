@@ -172,3 +172,15 @@ test("A tool call is shown by its command, its file or its pattern", () => {
     command: "x".repeat(1023),
   });
 });
+
+test("An edit asks for every file the agent says it touches", () => {
+  const call = describeCall("patch", { path: "soup.md" }, cwd, ["soup.md", "/etc/hosts"]);
+
+  expect(gateOf("patch", call, { cwd, protectedDirectories: [] })).toEqual({
+    type: "ask",
+    actions: [
+      { kind: "file-edit", path: path.join(cwd, "soup.md") },
+      { kind: "file-edit", path: "/etc/hosts" },
+    ],
+  });
+});

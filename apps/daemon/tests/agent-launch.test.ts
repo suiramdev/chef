@@ -155,10 +155,11 @@ test("OpenCode is refused what a run can't do and asks for the rest", () => {
 
   const full = permissions({});
 
-  expect(full["chef_*"]).toBe("allow");
-  expect(
-    Object.entries(full).filter(([name, rule]) => name !== "chef_*" && rule !== "ask"),
-  ).toEqual([]);
+  expect(Object.entries(full).filter(([, rule]) => rule !== "ask")).toEqual([
+    ["task", "deny"],
+    ["question", "deny"],
+    ["chef_*", "allow"],
+  ]);
 
   expect(permissions({ readOnly: true, runsCommands: false })).toMatchObject({
     "*": "deny",
@@ -200,4 +201,25 @@ test("Codex needs Chef's tools only when Chef serves them, so its models can be 
 
   expect(serversOf("http://127.0.0.1:1/secret")).toBeDefined();
   expect(serversOf(null)).toBeUndefined();
+});
+
+test("OpenCode asks Chef before every tool, in both of its major versions", () => {
+  const content = (options: Partial<LaunchOptions> = {}) =>
+    decodeJson(launch("opencode", options).environment["OPENCODE_CONFIG_CONTENT"]);
+
+  expect(content()).toMatchObject({
+    permission: { "*": "ask", bash: "ask", shell: "ask", execute: "ask", subagent: "ask" },
+    policies: [
+      { action: "experimental.tool.auto", effect: "deny", resource: "*" },
+      { action: "experimental.tool.auto", effect: "allow", resource: "chef_*" },
+    ],
+    mcp: { chef: { url: "http://127.0.0.1:1/secret/mcp", codemode: false } },
+  });
+
+  expect(content()).toHaveProperty("permission.task", "deny");
+  expect(content({ readOnly: true, runsCommands: false })).toMatchObject({
+    permission: { shell: "deny", execute: "deny", write: "deny", subagent: "deny", read: "ask" },
+  });
+
+  expect(content({ gateway: null })).not.toHaveProperty("mcp");
 });
