@@ -524,7 +524,8 @@ await runPromise(
 
         await serve(headCommit, "mallory/app");
         script(
-          act(bash("fork", "node src/total.js"), submit("fork-confirmed", [finding()])),
+          act(bash("fork", "node src/total.js")),
+          act(submit("fork-confirmed", [finding()])),
           act(submit("fork-valid", [unchecked])),
         );
 
@@ -648,7 +649,8 @@ await runPromise(
         script(
           act(section("too-early", 1, [])),
           act(outline("outline", ["What this changes", null], ["The total", null])),
-          act(bash("guide-bash", "git log"), section("overview", 1, [])),
+          act(bash("guide-bash", "git log")),
+          act(section("overview", 1, [])),
           act(section("unknown", 2, ["src/other.js"])),
           act(section("total", 2, ["src/total.js"])),
         );
